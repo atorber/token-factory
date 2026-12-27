@@ -19,6 +19,48 @@ export function setToken(t: string) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+// v2 error contract: {"code","message","traceId","retryable","details"}.
+export interface ApiErrorBody {
+  code?: string;
+  message?: string;
+  traceId?: string;
+  retryable?: boolean;
+  details?: Record<string, unknown>;
+}
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  traceId?: string;
+  retryable?: boolean;
+  details?: Record<string, unknown>;
+  constructor(status: number, msg: string, body: ApiErrorBody = {}) {
+    super(msg || `HTTP ${status}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = body.code || '';
+    this.traceId = body.traceId;
+    this.retryable = body.retryable;
+    this.details = body.details;
+  }
+}
+
+// On 403 the app clears its cached token so the next navigation re-reads the
+// current identity context instead of repeating a stale session.
+let onForbidden: (() => void) | null = null;
+export function setForbiddenHandler(fn: (() => void) | null) {
+  onForbidden = fn;
+}
+
+export function genIdempotencyKey(): string {
+  try {
+    if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+      return globalThis.crypto.randomUUID();
+    }
+  } catch {}
+  return 'idem-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
 export async function apiFetch<T = any>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {
@@ -37,10 +79,34 @@ export async function apiFetch<T = any>(path: string, init?: RequestInit): Promi
     data = { raw: text };
   }
   if (!res.ok) {
-    const msg = data?.error?.message || data?.error || `HTTP ${res.status}`;
-    throw new Error(msg);
+    const msg = data?.message || data?.error?.message || data?.error || `HTTP ${res.status}`;
+    if (res.status === 403) {
+      onForbidden?.();
+    }
+    throw new ApiError(res.status, typeof msg === 'string' ? msg : `HTTP ${res.status}`, {
+      code: data?.code,
+      traceId: data?.traceId,
+      retryable: data?.retryable,
+      details: data?.details,
+    });
   }
   return data as T;
+}
+
+// apiV2 adds the Idempotency-Key / If-Match headers the v2 write surface
+// requires and surfaces the structured error body as ApiError.
+export async function apiV2<T = any>(
+  path: string,
+  init?: RequestInit & { idempotencyKey?: string; ifMatch?: string | number }
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  if (init?.idempotencyKey) headers['Idempotency-Key'] = init.idempotencyKey;
+  if (init?.ifMatch !== undefined) headers['If-Match'] = `"${init.ifMatch}"`;
+  const { idempotencyKey: _ik, ifMatch: _im, ...rest } = init || {};
+  return apiFetch<T>(path, { ...rest, headers });
 }
 
 export async function streamPost(

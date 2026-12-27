@@ -1,0 +1,151 @@
+package identity
+
+import (
+	"context"
+	"errors"
+
+	"token-factory/internal/domain"
+)
+
+// ErrForbidden is returned when a subject may not perform the action over the
+// requested scope and fields (default deny).
+var ErrForbidden = errors.New("forbidden")
+
+// scopeMatches reports whether a grant's scope covers the requested scope.
+// factoryId must be equal; an empty tenantId/projectId/resourceId on the grant
+// means "any within the allowed parent" (wildcard).
+func scopeMatches(g, want domain.Scope) bool {
+	if g.FactoryID != want.FactoryID {
+		return false
+	}
+	if g.TenantID != "" && g.TenantID != want.TenantID {
+		return false
+	}
+	if g.ProjectID != "" && g.ProjectID != want.ProjectID {
+		return false
+	}
+	if g.ResourceID != "" && g.ResourceID != want.ResourceID {
+		return false
+	}
+	return true
+}
+
+// matchGrants returns the allow/deny grants that currently apply to
+// (subject, action, scope) within st: grant not revoked, subject holds an
+// enabled membership in the grant's department, action and scope match.
+func matchGrants(st domain.IdentityState, subject, action string, scope domain.Scope) (allow, deny []domain.RoleGrant) {
+	enabled := make(map[string]bool)
+	for _, m := range st.Members {
+		if m.Subject == subject && m.Enabled {
+			enabled[m.Department] = true
+		}
+	}
+	for _, g := range st.Grants {
+		if g.Revoked || g.Subject != subject || g.Action != action {
+			continue
+		}
+		if !enabled[g.Department] {
+			continue
+		}
+		if !scopeMatches(g.Scope, scope) {
+			continue
+		}
+		if g.Effect == "deny" {
+			deny = append(deny, g)
+		} else {
+			allow = append(allow, g)
+		}
+	}
+	return allow, deny
+}
+
+// authorizeState evaluates the authorization policy purely against a state
+// snapshot so it can be re-checked inside a write transaction.
+func authorizeState(st domain.IdentityState, subject, action string, scope domain.Scope, fields []string) error {
+	allow, deny := matchGrants(st, subject, action, scope)
+	if len(allow) == 0 {
+		return ErrForbidden
+	}
+	for _, g := range deny {
+		if len(g.Fields) == 0 {
+			return ErrForbidden // whole-action deny
+		}
+	}
+	allowed := unionFields(allow)
+	for _, d := range deny {
+		for _, f := range d.Fields {
+			delete(allowed, f)
+		}
+	}
+	for _, f := range fields {
+		if _, ok := allowed[f]; !ok {
+			return ErrForbidden
+		}
+	}
+	return nil
+}
+
+// unionFields merges the visible-field whitelists across allow grants for the
+// same object+action. A field-less action grant contributes no fields.
+func unionFields(grants []domain.RoleGrant) map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, g := range grants {
+		for _, f := range g.Fields {
+			out[f] = struct{}{}
+		}
+	}
+	return out
+}
+
+// Authorize implements platform.Authorizer against the latest committed state.
+func (s *Service) Authorize(_ context.Context, subject, action string, scope domain.Scope, fields []string) error {
+	var err error
+	s.db.ReadIdentity(func(st domain.IdentityState) {
+		err = authorizeState(st, subject, action, scope, fields)
+	})
+	return err
+}
+
+// AllowedFields returns the field whitelist a subject may access for an action
+// over a scope. whole=true means a field-less grant allows the action without
+// any per-field restriction; ok=false means the action is not permitted.
+func (s *Service) AllowedFields(subject, action string, scope domain.Scope) (fields []string, whole bool, ok bool) {
+	s.db.ReadIdentity(func(st domain.IdentityState) {
+		fields, whole, ok = fieldsState(st, subject, action, scope)
+	})
+	return fields, whole, ok
+}
+
+func fieldsState(st domain.IdentityState, subject, action string, scope domain.Scope) (fields []string, whole bool, ok bool) {
+	allow, deny := matchGrants(st, subject, action, scope)
+	if len(allow) == 0 {
+		return nil, false, false
+	}
+	for _, g := range deny {
+		if len(g.Fields) == 0 {
+			return nil, false, false
+		}
+	}
+	set := make(map[string]struct{})
+	for _, g := range allow {
+		if len(g.Fields) == 0 {
+			whole = true
+		}
+		for _, f := range g.Fields {
+			set[f] = struct{}{}
+		}
+	}
+	for _, d := range deny {
+		for _, f := range d.Fields {
+			delete(set, f)
+		}
+	}
+	if whole {
+		return nil, true, true
+	}
+	out := make([]string, 0, len(set))
+	for f := range set {
+		out = append(out, f)
+	}
+	return out, false, len(out) > 0
+}

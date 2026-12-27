@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { apiFetch, getToken, setToken, UserClaims } from './api';
+import { apiFetch, getToken, setToken, setForbiddenHandler, UserClaims } from './api';
 import { FLOW, NAV } from './nav';
 import {
   ResClusterPage, ResNodePage, ModelListPage, ModelDeployPage, ModelEndpointPage, ModelEvalPage,
@@ -13,6 +13,9 @@ import {
 import {
   OpsOverviewPage, OpsFlowPage, OpsTenantPage, OpsAlertPage, OpsAuditPage,
 } from './pages/OpsPages';
+import {
+  FactoryPage, DepartmentsPage, MembersPage, RolesPage, AuditPage,
+} from './identity/IdentityPages';
 
 interface ToastItem {
   id: number;
@@ -66,6 +69,16 @@ export default function App() {
   }, []);
 
   useEffect(() => { bootstrapAuth(); }, [bootstrapAuth]);
+
+  // On a 403 the API layer clears the cached token so the next navigation
+  // re-reads the current identity context instead of repeating a stale session.
+  useEffect(() => {
+    setForbiddenHandler(() => {
+      setToken('');
+      setUser(null);
+    });
+    return () => setForbiddenHandler(null);
+  }, []);
 
   // Real SSE live subscription to Go backend /api/v1/stream
   useEffect(() => {
@@ -225,6 +238,11 @@ export default function App() {
       case 'ops-tenant': return <OpsTenantPage {...commonProps} />;
       case 'ops-alert': return <OpsAlertPage {...commonProps} />;
       case 'ops-audit': return <OpsAuditPage {...commonProps} />;
+      case 'identity-factory': return <FactoryPage {...commonProps} />;
+      case 'identity-departments': return <DepartmentsPage {...commonProps} />;
+      case 'identity-members': return <MembersPage {...commonProps} />;
+      case 'identity-roles': return <RolesPage {...commonProps} />;
+      case 'identity-audit': return <AuditPage {...commonProps} />;
       default: return <OpsOverviewPage {...commonProps} />;
     }
   };
