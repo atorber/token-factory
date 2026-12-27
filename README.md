@@ -1,97 +1,108 @@
-# Token 工厂 · 交互原型 V1.0
+# Token 工厂管理平台
 
-基于资源底座建设「企业级 Token 生产与交易生态平台」的前端原型，用于评审业务流程和页面交互。**纯前端演示，不含后端、数据库和真实接口。**
+基于 [Token工厂-SOW-V1.0.md](docs/Token工厂-SOW-V1.0.md) 与原交互原型（已归档至 `prototype/`）升级建设的**企业级 Token 生产、供应、交易与消费一体化管理平台**。
 
-**在线预览：** <https://atorber.github.io/token-factory-prototype/>
+当前版本采用 **Go 零外部依赖模块化单体（控制面 + OpenAI-compatible 推理网关 + 异步 Worker）+ React 19 / TypeScript / Vite 前端**，**单机免数据库、免中间件一键启动**，通过清晰的接口抽象支持后续平滑接入 PostgreSQL、Redis、ClickHouse、Kafka 与真实算力底座。
 
-- 单文件、零依赖：`dist/` 下只有一个 HTML，下载后双击即可在浏览器中打开
-- 23 个页面，覆盖需求清单的 V1 核心闭环
-- 运营视角与企业视角两种角色，可随时切换
-- 10 步业务闭环引导，把「算力接入 → 模型注册 → … → 账单结算」串成一条可点击的演示路径
+## 核心能力
 
-## 如何体验
-
-| 方式 | 操作 | 适用场景 |
-|---|---|---|
-| 直接打开 | 下载 `dist/Token工厂-原型V1.0.html`，双击用浏览器打开 | 演示、评审、分享给他人 |
-| 开发模式 | 用浏览器打开 `src/index.html` | 修改原型；改完刷新即可看到效果，无需打包 |
-
-原型按桌面端浏览器设计（1366 像素及以上宽度），未适配手机。
-
-## 页面范围
-
-| 模块 | 页面 |
-|---|---|
-| 运营管理 | 运营总览、闭环流程演示 |
-| S01 算力接入 | 集群与资源池、节点监控 |
-| S02 模型工厂 | 模型仓库、模型部署、推理服务 Endpoint、模型评测 |
-| S03 Token 生产工厂 | 在线 Token 生产、批量 Token 生产、智能调度、产能管理 |
-| S04 商品与供应 | Token 商品管理、定价管理、套餐管理 |
-| S06 企业 Token 服务 | 商品市场、我的订单、API Key 管理、用量分析、账单与充值 |
-| 平台运营 | 企业客户管理、告警中心、审计日志 |
-
-S05 交易与结算没有做独立页面，相关能力分散在「我的订单」和「账单与充值」中。完整的功能需求见 [需求清单](docs/Token工厂-SOW-V1.0.md)。
-
-## 演示要点
-
-1. **切换角色**：右上角在「运营视角」和「企业视角」之间切换。企业视角只显示企业门户的页面，导航随之收窄。
-2. **闭环流程演示**：进入「闭环流程演示」，沿顶部的 10 步引导条依次点击，走完一笔 Token 业务从算力接入到账单结算的全过程。
-3. **实时数据流**：「在线 Token 生产」页每隔几秒追加一条模拟请求，产能指标随之变化，可以暂停。
-4. **详情与操作**：点击列表行打开右侧抽屉；各页的「新建」「配置」「支付」等按钮会打开弹窗，确认后界面上的模拟数据随之更新。
-5. 按 `Esc` 关闭弹窗和抽屉。
+- **全链路 23 个业务页面（前后端真实打通）**：
+  - **S01 算力资源接入**：Mock 算力底座适配器（`ComputeProvider` 接口）、集群/资源池管理、节点监控与隔离恢复
+  - **S02 模型工厂**：模型仓库、Tokenizer 与后端实时 Token 预估、模型部署与扩缩容、**可配置真实 OpenAI-compatible 上游端点**（vLLM / SGLang / DeepSeek / 通义千问 / OpenAI）的 Endpoint 管理与在线流式测试、模型评测与准入
+  - **S03 Token 生产工厂**：实时在线 Token 生产（SSE 实时推送 + 全链路追踪 + 计量冲正）、离线批量 JSONL 推理引擎（Worker 异步执行 + 断点重试 + 结果文件下载）、三级智能调度与自动熔断、产能管理与专属预留
+  - **S04 商品与供应**：Token 商品 SKU（与模型解耦）、版本化定价管理（标准价/阶梯价/客户合同价/审批生效）、套餐管理
+  - **S05/S06 企业服务与交易结算**：商品市场、采购订单状态机、SHA-256 哈希 API Key 管理、多维用量分析、账单/充值/发票、**请求日志 / Usage / 账单三方实时对账**与不可变账本流水
+  - **S07/S08 平台运营与安全底座**：运营驾驶舱、10 步业务闭环演示、企业客户准入与额度发放、告警中心、不可篡改审计日志、JWT + RBAC 多租户权限隔离
+- **真实 OpenAI-Compatible 数据面网关（`/v1/*`）**：
+  - `GET /v1/models`
+  - `POST /v1/chat/completions`（支持真实流式 SSE 与非流式）
+  - `POST /v1/completions`
+  - `POST /v1/embeddings`
+  - `POST /v1/batches` / `GET /v1/batches/{id}`
+  - `GET /v1/usage`
 
 ## 目录结构
 
-```
-token-factory-prototype/
-├── dist/                              # 打包产物：单文件原型
-│   └── Token工厂-原型V1.0.html
-├── src/                               # 开发源码，修改这里
-│   ├── index.html                     # 页面骨架和全部样式
-│   ├── data.js                        # 模拟数据、图表函数
-│   ├── core.js                        # 路由、全局状态、通用组件（表格、弹窗、抽屉、提示）
-│   ├── pages-model.js                 # S01 算力接入、S02 模型工厂
-│   ├── pages-prod.js                  # S03 Token 生产工厂、S04 商品与供应
-│   ├── pages-ent.js                   # S06 企业 Token 服务
-│   └── pages-ops.js                   # 运营管理、平台运营
+```text
+token-factory/
+├── backend/              # Go 1.24 后端（零第三方依赖，内嵌存储与推理网关）
+│   ├── cmd/server/       # 启动入口（同时托管编译后的前端静态产物）
+│   └── internal/
+│       ├── domain/       # 核心领域实体与状态机（遵循 SOW 第十八章七大原则）
+│       ├── store/        # 并发安全内存存储 + data/state.json 原子持久化
+│       ├── auth/         # HS256 JWT + RBAC + API Key SHA-256 哈希与 CIDR 白名单
+│       ├── compute/      # S01 ComputeProvider 接口 + Mock 算力底座实现
+│       ├── gateway/      # S03 OpenAI-compatible 网关 + 三级路由 + 滑动窗口限流 + 熔断 + 真实上游代理
+│       ├── metering/     # S05 幂等计量 + 三口径分离 + 套餐优先扣减 + 不可变账本 + 三方对账
+│       ├── worker/       # 异步部署推进、批量 JSONL 执行、定时指标采集
+│       ├── sse/          # 进程内 EventBus + SSE 实时推送
+│       └── api/          # S01-S08 全域控制面 REST API
+├── web/                  # React 19 + TypeScript + Vite 前端（全部 23 个页面）
 ├── docs/
-│   └── Token工厂-SOW-V1.0.md        # 需求清单（功能基线）
-├── scripts/
-│   └── build.py                       # 打包脚本
-└── tests/                             # 回归测试，可选安装
+│   ├── Token工厂-SOW-V1.0.md  # 功能需求基线（SOW）
+│   └── ARCHITECTURE.md        # 架构设计与中间件演进映射
+├── prototype/            # 历史单文件交互原型归档
+└── Makefile              # 一键构建、启动与测试
 ```
 
-## 修改与打包
+## 快速启动（单机零依赖）
 
-修改 `src/` 下的文件后重新打包，`dist/` 的单文件才会更新：
+前置环境：Go 1.24+、Node 20+。无需安装 MySQL / PostgreSQL / Redis / Kafka。
+
+### 方式一：单进程一键构建并运行（推荐体验）
 
 ```bash
-python3 scripts/build.py          # 打包，写入 dist/
-python3 scripts/build.py --check  # 只检查 dist/ 是否与 src/ 一致
+make run
 ```
 
-打包只依赖 Python 3 标准库。提交修改时请把 `dist/` 的新产物一并提交。
+启动后直接访问：<http://localhost:8080>
 
-## 回归测试
+### 方式二：前后端开发热更新模式
 
-`tests/` 下是一组无头浏览器测试，修改原型后可以用它们确认没有改坏现有的页面和交互：
-
-| 脚本 | 检查内容 |
-|---|---|
-| `smoke.js` | 逐个打开全部 23 个路由，检查渲染结果和 JS 报错 |
-| `interact.js` | 81 项交互：29 个弹窗、15 个抽屉、Tab 与筛选、角色切换、闭环引导、实时数据流、变更操作、搜索输入、流式响应等 |
-| `visual.js` | 逐页检查元素越界、字号过小、空卡片、图表尺寸、文字裁切、卡片重叠 |
-| `resp.js` | 1366、1440、1920 三种分辨率下有无横向溢出 |
+终端 1（启动 Go 后端 + 推理网关，监听 `:8080`）：
 
 ```bash
-cd tests
-npm install      # 只安装 puppeteer-core
-npm test         # 依次运行以上四项
+make dev-api
 ```
 
-测试使用本机的 Chrome 或 Chromium，不会下载浏览器。浏览器不在默认路径时，用环境变量 `CHROME_PATH` 指定可执行文件路径。
+终端 2（启动 Vite 前端，监听 `:5173` 并自动代理 `/api` 与 `/v1`）：
 
-## 说明
+```bash
+make dev-web
+```
 
-- 页面中的数据都是内置的模拟数据，出现的机构名称、金额、用量仅用于界面示意。所有操作只改变浏览器内存中的数据，刷新页面即还原。
-- 计量、计费、产能等业务概念沿用需求清单中的定义，例如计费用量与模型用量的区分、Token 额度与账户金额作为两种资产分别管理。
+## 内置演示账号与实测 API Key
+
+| 账号 | 密码 | 角色 | 说明 |
+|---|---|---|---|
+| `admin` | `admin123` | 平台运营管理员 | 拥有 S01–S08 全部管理与运营视角权限 |
+| `guosen` | `guosen123` | 企业管理员（国信证券） | 仅可见企业服务门户，多租户数据隔离 |
+| `cmb` | `cmb123` | 企业管理员（招商银行） | 仅可见招商银行订单、密钥、用量与账单 |
+
+系统预置了可直接调用 `/v1/*` 推理网关的演示 API Key（国信证券）：
+
+```bash
+curl http://localhost:8080/v1/chat/completions \
+  -H "Authorization: Bearer sk-tf-demo-guosen-8f3a9b2c1d4e5f6a91c" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "tf-general",
+    "messages": [{"role": "user", "content": "介绍一下 Token 工厂的核心架构"}],
+    "stream": false
+  }'
+```
+
+### 对接真实 OpenAI-compatible 模型端点
+
+1. 进入左侧菜单 **「模型工厂 → 推理服务 Endpoint」**；
+2. 点击任意 Endpoint 的 **「上游配置」**，切换为 **「真实 OpenAI-compatible 上游端点」**；
+3. 填写上游 `Base URL`（如本地 `http://localhost:8000/v1`、DeepSeek 或通义千问兼容端点）、`API Key` 与上游模型名并保存；
+4. 点击 **「测试」** 或使用 OpenAI SDK 调用本平台 `/v1/chat/completions`，即可完成真实流式代理、TTFT 观测、Usage 提取、额度扣减与账单生成。
+
+## 测试与验证
+
+```bash
+make test
+```
+
+数据默认持久化到 `data/state.json`（删除该文件或点击右上角「重置数据」即可恢复初始基线）。详细架构与后续数据库/中间件演进指南见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

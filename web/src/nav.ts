@@ -1,0 +1,85 @@
+export interface NavItem {
+  id: string;
+  ic: string;
+  tx: string;
+  badge?: string;
+}
+
+export interface NavGroup {
+  group: string;
+  items: NavItem[];
+}
+
+export const NAV: NavGroup[] = [
+  {
+    group: '运营概览',
+    items: [
+      { id: 'ops-overview', ic: '📊', tx: '运营总览' },
+      { id: 'ops-flow', ic: '🧭', tx: '闭环流程演示', badge: '引导' },
+    ],
+  },
+  {
+    group: '算力接入',
+    items: [
+      { id: 'res-cluster', ic: '🖥️', tx: '集群与资源池' },
+      { id: 'res-node', ic: '🔲', tx: '节点监控' },
+    ],
+  },
+  {
+    group: '模型工厂',
+    items: [
+      { id: 'model-list', ic: '🧠', tx: '模型仓库' },
+      { id: 'model-deploy', ic: '🚀', tx: '模型部署' },
+      { id: 'model-endpoint', ic: '🔌', tx: '推理服务 Endpoint' },
+      { id: 'model-eval', ic: '📐', tx: '模型评测' },
+    ],
+  },
+  {
+    group: 'Token 生产工厂',
+    items: [
+      { id: 'prod-realtime', ic: '⚡', tx: '在线 Token 生产', badge: '实时' },
+      { id: 'prod-batch', ic: '📦', tx: '批量 Token 生产' },
+      { id: 'prod-route', ic: '🔀', tx: '智能调度' },
+      { id: 'prod-capacity', ic: '📈', tx: '产能管理' },
+    ],
+  },
+  {
+    group: '商品与供应',
+    items: [
+      { id: 'goods-list', ic: '🏷️', tx: 'Token 商品管理' },
+      { id: 'goods-price', ic: '💰', tx: '定价管理' },
+      { id: 'goods-package', ic: '🎁', tx: '套餐管理' },
+    ],
+  },
+  {
+    group: '企业 Token 服务',
+    items: [
+      { id: 'ent-market', ic: '🛒', tx: '商品市场' },
+      { id: 'ent-order', ic: '📄', tx: '我的订单' },
+      { id: 'ent-key', ic: '🔑', tx: 'API Key 管理' },
+      { id: 'ent-usage', ic: '📉', tx: '用量分析' },
+      { id: 'ent-bill', ic: '🧾', tx: '账单与充值' },
+    ],
+  },
+  {
+    group: '平台运营',
+    items: [
+      { id: 'ops-tenant', ic: '🏢', tx: '企业客户管理' },
+      { id: 'ops-alert', ic: '🔔', tx: '告警中心' },
+      { id: 'ops-audit', ic: '📋', tx: '审计日志' },
+    ],
+  },
+];
+
+export const FLOW = [
+  { id: 'res-cluster', short: '算力接入', name: 'S01 算力资源接入', desc: '发现资源底座集群与资源池' },
+  { id: 'model-list', short: '模型注册', name: 'S02 模型工厂', desc: '注册模型与 Tokenizer' },
+  { id: 'model-deploy', short: '模型部署', name: 'S02 模型部署', desc: '申请算力并启动推理' },
+  { id: 'model-endpoint', short: '服务发布', name: 'S02 Endpoint', desc: '发布/配置真实上游推理服务' },
+  { id: 'goods-list', short: '商品上架', name: 'S04 商品供应', desc: '定义 SKU 与价格版本' },
+  { id: 'ent-market', short: '企业采购', name: 'S06 商品市场', desc: '选购并下单开通' },
+  { id: 'ent-key', short: 'API Key', name: 'S06 密钥管理', desc: '创建哈希安全调用凭证' },
+  { id: 'prod-realtime', short: '调用生产', name: 'S03 在线生产', desc: '网关推理并幂等计量 Token' },
+  { id: 'ent-usage', short: '用量计量', name: 'S06 用量分析', desc: '多维用量统计与预算' },
+  { id: 'ent-bill', short: '账单结算', name: 'S06 账单', desc: '三方对账、账单与不可变账本' },
+];

@@ -1,0 +1,324 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { apiFetch, getToken, setToken, UserClaims } from './api';
+import { FLOW, NAV } from './nav';
+import {
+  ResClusterPage, ResNodePage, ModelListPage, ModelDeployPage, ModelEndpointPage, ModelEvalPage,
+} from './pages/ComputeModelPages';
+import {
+  ProdRealtimePage, ProdBatchPage, ProdRoutePage, ProdCapacityPage, GoodsListPage, GoodsPricePage, GoodsPackagePage,
+} from './pages/ProdCatalogPages';
+import {
+  EntMarketPage, EntOrderPage, EntKeyPage, EntUsagePage, EntBillPage,
+} from './pages/EnterprisePages';
+import {
+  OpsOverviewPage, OpsFlowPage, OpsTenantPage, OpsAlertPage, OpsAuditPage,
+} from './pages/OpsPages';
+
+interface ToastItem {
+  id: number;
+  msg: string;
+  type: '' | 'ok' | 'err' | 'warn';
+}
+
+export default function App() {
+  const [user, setUser] = useState<UserClaims | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [route, setRoute] = useState('ops-overview');
+  const [sideCollapsed, setSideCollapsed] = useState(false);
+  const [flowOn, setFlowOn] = useState(true);
+  const [flowDone, setFlowDone] = useState<Set<string>>(new Set());
+  const [liveOn, setLiveOn] = useState(true);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [liveTick, setLiveTick] = useState(0);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  // Login form
+  const [username, setUsername] = useState('admin');
+  const [password, setPassword] = useState('admin123');
+  const [loginErr, setLoginErr] = useState('');
+
+  const notify = useCallback((msg: string, type: '' | 'ok' | 'err' | 'warn' = '') => {
+    const id = Date.now() + Math.random();
+    setToasts(prev => [...prev, { id, msg, type }]);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 2600);
+  }, []);
+
+  const bootstrapAuth = useCallback(async () => {
+    try {
+      if (!getToken()) {
+        // Auto-sign into demo platform ops account for zero-friction single-machine launch
+        const res = await apiFetch<{ token: string; user: UserClaims }>('/api/v1/auth/switch-demo', {
+          method: 'POST',
+          body: JSON.stringify({ username: 'admin' }),
+        });
+        setToken(res.token);
+        setUser(res.user);
+      } else {
+        const me = await apiFetch<{ user: UserClaims }>('/api/v1/auth/me');
+        setUser(me.user);
+      }
+    } catch {
+      setToken('');
+      setUser(null);
+    } finally {
+      setAuthReady(true);
+    }
+  }, []);
+
+  useEffect(() => { bootstrapAuth(); }, [bootstrapAuth]);
+
+  // Real SSE live subscription to Go backend /api/v1/stream
+  useEffect(() => {
+    if (!user || !liveOn) {
+      setSseConnected(false);
+      return;
+    }
+    const es = new EventSource('/api/v1/stream');
+    es.onopen = () => setSseConnected(true);
+    es.onmessage = () => {
+      setLiveTick(t => t + 1);
+    };
+    es.onerror = () => setSseConnected(false);
+    return () => {
+      es.close();
+      setSseConnected(false);
+    };
+  }, [user, liveOn]);
+
+  const isOps = user?.role === 'platform_admin' || user?.role === 'ops_operator';
+
+  const go = useCallback((id: string, opts?: { flowStep?: boolean }) => {
+    setRoute(id);
+    if (opts?.flowStep) {
+      setFlowOn(true);
+      const idx = FLOW.findIndex(f => f.id === id);
+      if (idx > 0) {
+        setFlowDone(prev => {
+          const next = new Set(prev);
+          for (let i = 0; i < idx; i++) next.add(FLOW[i].id);
+          return next;
+        });
+      }
+    }
+  }, []);
+
+  const switchRole = async (targetUsername: 'admin' | 'guosen') => {
+    try {
+      const res = await apiFetch<{ token: string; user: UserClaims }>('/api/v1/auth/switch-demo', {
+        method: 'POST',
+        body: JSON.stringify({ username: targetUsername }),
+      });
+      setToken(res.token);
+      setUser(res.user);
+      const entRoutes = ['ent-market', 'ent-order', 'ent-key', 'ent-usage', 'ent-bill', 'ops-flow'];
+      if (targetUsername === 'guosen' && !entRoutes.includes(route)) {
+        setRoute('ent-market');
+      } else if (targetUsername === 'admin' && entRoutes.includes(route) && route !== 'ops-flow') {
+        setRoute('ops-overview');
+      }
+      notify(`已切换真实 JWT 会话：${res.user.name}（${res.user.tname}）`, 'ok');
+    } catch (e: any) {
+      notify(e.message, 'err');
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginErr('');
+    try {
+      const res = await apiFetch<{ token: string; user: UserClaims }>('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      setToken(res.token);
+      setUser(res.user);
+      setRoute(res.user.role === 'platform_admin' ? 'ops-overview' : 'ent-market');
+      notify(`欢迎回来，${res.user.name}`, 'ok');
+    } catch (err: any) {
+      setLoginErr(err.message);
+    }
+  };
+
+  const logout = () => {
+    setToken('');
+    setUser(null);
+    notify('已退出登录');
+  };
+
+  const resetData = async () => {
+    try {
+      await apiFetch('/api/v1/system/reset', { method: 'POST' });
+      notify('平台内存与持久化快照已重置为初始基线', 'ok');
+      setLiveTick(t => t + 1);
+    } catch (e: any) {
+      notify(e.message, 'err');
+    }
+  };
+
+  if (!authReady) {
+    return <div className="login-page"><div style={{ color: '#fff' }}>正在连接 Token 工厂 Go 服务…</div></div>;
+  }
+
+  if (!user) {
+    return (
+      <div className="login-page">
+        <div className="login-card">
+          <div className="flex-c gap12 mb16">
+            <div style={{ width: 38, height: 38, borderRadius: 9, background: 'linear-gradient(135deg,#4d86ff,#7a5af8)', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700 }}>TF</div>
+            <div>
+              <div style={{ fontSize: 18, fontWeight: 600 }}>Token 工厂管理平台</div>
+              <div className="sub">企业级 Token 生产、供应、交易与消费一体化平台</div>
+            </div>
+          </div>
+          {loginErr && <div className="alert err"><span className="ai">⛔</span><div>{loginErr}</div></div>}
+          <form onSubmit={handleLogin}>
+            <div className="mb12">
+              <div className="sub mb8">账号</div>
+              <input className="inp w-full" value={username} onChange={e => setUsername(e.target.value)} />
+            </div>
+            <div className="mb16">
+              <div className="sub mb8">密码</div>
+              <input className="inp w-full" type="password" value={password} onChange={e => setPassword(e.target.value)} />
+            </div>
+            <button className="btn pri lg w-full" type="submit">登录平台</button>
+          </form>
+          <div className="hr" />
+          <div className="sub mb8">内置演示账号（点击快速填充）：</div>
+          <div className="flex gap8 wrap">
+            <button className="btn sm" onClick={() => { setUsername('admin'); setPassword('admin123'); }}>运营管理员 admin</button>
+            <button className="btn sm" onClick={() => { setUsername('guosen'); setPassword('guosen123'); }}>国信证券 guosen</button>
+            <button className="btn sm" onClick={() => { setUsername('cmb'); setPassword('cmb123'); }}>招商银行 cmb</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  let curGroup = '';
+  let curTitle = '';
+  NAV.forEach(g => g.items.forEach(i => { if (i.id === route) { curGroup = g.group; curTitle = i.tx; } }));
+
+  const commonProps = { go, notify, liveTick };
+
+  const renderPage = () => {
+    switch (route) {
+      case 'ops-overview': return <OpsOverviewPage {...commonProps} />;
+      case 'ops-flow': return <OpsFlowPage {...commonProps} flowDone={flowDone} onResetFlow={() => { setFlowDone(new Set()); notify('已重置演示进度'); }} />;
+      case 'res-cluster': return <ResClusterPage {...commonProps} />;
+      case 'res-node': return <ResNodePage {...commonProps} />;
+      case 'model-list': return <ModelListPage {...commonProps} />;
+      case 'model-deploy': return <ModelDeployPage {...commonProps} />;
+      case 'model-endpoint': return <ModelEndpointPage {...commonProps} />;
+      case 'model-eval': return <ModelEvalPage {...commonProps} />;
+      case 'prod-realtime': return <ProdRealtimePage {...commonProps} />;
+      case 'prod-batch': return <ProdBatchPage {...commonProps} />;
+      case 'prod-route': return <ProdRoutePage {...commonProps} />;
+      case 'prod-capacity': return <ProdCapacityPage {...commonProps} />;
+      case 'goods-list': return <GoodsListPage {...commonProps} />;
+      case 'goods-price': return <GoodsPricePage {...commonProps} />;
+      case 'goods-package': return <GoodsPackagePage {...commonProps} />;
+      case 'ent-market': return <EntMarketPage {...commonProps} />;
+      case 'ent-order': return <EntOrderPage {...commonProps} />;
+      case 'ent-key': return <EntKeyPage {...commonProps} />;
+      case 'ent-usage': return <EntUsagePage {...commonProps} />;
+      case 'ent-bill': return <EntBillPage {...commonProps} />;
+      case 'ops-tenant': return <OpsTenantPage {...commonProps} />;
+      case 'ops-alert': return <OpsAlertPage {...commonProps} />;
+      case 'ops-audit': return <OpsAuditPage {...commonProps} />;
+      default: return <OpsOverviewPage {...commonProps} />;
+    }
+  };
+
+  return (
+    <div className="app">
+      <aside className={`side ${sideCollapsed ? 'collapsed' : ''}`}>
+        <div className="side-logo">
+          <div className="mark">TF</div>
+          <span className="t">Token 工厂平台</span>
+        </div>
+        <nav className="side-nav">
+          {NAV.map(g => {
+            const items = g.items.filter(i => isOps || i.id.startsWith('ent-') || i.id === 'ops-flow');
+            if (!items.length) return null;
+            return (
+              <div className="nav-group" key={g.group}>
+                <div className="gt">{g.group}</div>
+                {items.map(i => (
+                  <button key={i.id} className={`nav-item ${route === i.id ? 'active' : ''}`} onClick={() => go(i.id)} title={i.tx}>
+                    <span className="ic">{i.ic}</span>
+                    <span className="tx">{i.tx}</span>
+                    {i.badge && <span className="bd">{i.badge}</span>}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </nav>
+        <div className="side-foot">
+          <i className={`live-dot ${sseConnected ? '' : 'off'}`} />
+          <span>{sseConnected ? 'Go 后端已连接 · SSE 实时' : 'SSE 已暂停/重连中'}</span>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header className="top">
+          <button className="tb-btn" onClick={() => setSideCollapsed(!sideCollapsed)} title="折叠侧边栏">☰</button>
+          <div className="crumb"><span>{curGroup}</span><span>/</span><b>{curTitle}</b></div>
+          <div className="sp" />
+          <div className="role-sw" title="切换真实 JWT 演示身份">
+            <button className={isOps ? 'on' : ''} onClick={() => switchRole('admin')}>运营视角 (admin)</button>
+            <button className={!isOps ? 'on' : ''} onClick={() => switchRole('guosen')}>企业视角 (国信证券)</button>
+          </div>
+          <button className={`tb-btn ${flowOn ? 'on' : ''}`} onClick={() => setFlowOn(!flowOn)}>🧭 闭环引导</button>
+          <button className="tb-btn" onClick={() => setLiveOn(!liveOn)}>{liveOn ? '⏸ 暂停 SSE' : '▶ 开启 SSE'}</button>
+          {isOps && <button className="tb-btn" onClick={resetData} title="重置测试数据">↺ 重置数据</button>}
+          <button className="avatar" title={`${user.name} · ${user.tname}（点击退出登录）`} onClick={logout}>{user.avatar}</button>
+        </header>
+
+        <main className="content">
+          {flowOn && (
+            <div className="flowbar">
+              <span className="ft">业务闭环</span>
+              {FLOW.map((f, i) => {
+                const on = f.id === route;
+                const done = flowDone.has(f.id);
+                const disabled = !isOps && !f.id.startsWith('ent-');
+                return (
+                  <React.Fragment key={f.id}>
+                    {i > 0 && <span className="fa">›</span>}
+                    <button
+                      className={`fs ${on ? 'on' : done ? 'done' : ''}`}
+                      style={disabled ? { opacity: 0.45 } : undefined}
+                      onClick={() => {
+                        if (disabled) {
+                          notify('该步骤属于平台运营视角，请先切换到运营视角', 'warn');
+                          return;
+                        }
+                        go(f.id, { flowStep: true });
+                      }}
+                      title={`${f.name}：${f.desc}`}
+                    >
+                      {done && !on ? '✓ ' : ''}{f.short}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+              <button className="fx" onClick={() => setFlowOn(false)}>收起 ✕</button>
+            </div>
+          )}
+
+          {renderPage()}
+        </main>
+      </div>
+
+      <div className="toast-wrap">
+        {toasts.map(t => (
+          <div key={t.id} className={`toast ${t.type}`}>
+            <span>{{ ok: '✓', err: '✕', warn: '!', '': 'ℹ' }[t.type]}</span>
+            <span>{t.msg}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
