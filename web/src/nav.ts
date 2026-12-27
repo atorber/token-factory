@@ -70,6 +70,15 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    group: '生产批次 M1',
+    items: [
+      { id: 'm1-supply', ic: '🏗️', tx: '供应与试租', badge: 'M1' },
+      { id: 'm1-quality', ic: '🧪', tx: '配方与 QA', badge: 'M1' },
+      { id: 'm1-line', ic: '🏭', tx: '产线管理', badge: 'M1' },
+      { id: 'm1-capacity', ic: '📈', tx: '容量管理', badge: 'M1' },
+    ],
+  },
+  {
     group: '系统管理',
     items: [
       { id: 'identity-factory', ic: '🏭', tx: '工厂' },
