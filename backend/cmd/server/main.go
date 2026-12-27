@@ -12,13 +12,13 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"token-factory/internal/domain"
-	"token-factory/internal/identity"
 
 	"token-factory/internal/api"
 	"token-factory/internal/auth"
 	"token-factory/internal/compute"
+	"token-factory/internal/domain"
 	"token-factory/internal/gateway"
+	"token-factory/internal/identity"
 	"token-factory/internal/metering"
 	"token-factory/internal/sse"
 	"token-factory/internal/store"
@@ -103,6 +103,9 @@ func run() (result error) {
 	done := wk.Start(ctx)
 
 	srv := api.NewServer(st, mgr, compProvider, meterEngine, gw, wk, broker, webDistDir)
+	if demo {
+		srv.EnableDemo()
+	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
 		Handler:           svc.Wrap(srv.RoutesWith(svc.Register)),

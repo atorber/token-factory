@@ -37,7 +37,8 @@ export default function App() {
 
   // Login form
   const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  const [password, setPassword] = useState('');
+  const [demo, setDemo] = useState(false);
   const [loginErr, setLoginErr] = useState('');
 
   const notify = useCallback((msg: string, type: '' | 'ok' | 'err' | 'warn' = '') => {
@@ -48,7 +49,10 @@ export default function App() {
 
   const bootstrapAuth = useCallback(async () => {
     try {
+      const config = await apiFetch<{demo: boolean}>('/healthz');
+      setDemo(config.demo === true);
       if (!getToken()) {
+        if (!config.demo) return;
         // Auto-sign into demo platform ops account for zero-friction single-machine launch
         const res = await apiFetch<{ token: string; user: UserClaims }>('/api/v1/auth/switch-demo', {
           method: 'POST',
@@ -86,14 +90,39 @@ export default function App() {
       setSseConnected(false);
       return;
     }
-    const es = new EventSource('/api/v1/stream');
-    es.onopen = () => setSseConnected(true);
-    es.onmessage = () => {
-      setLiveTick(t => t + 1);
+    // EventSource cannot attach a bearer header. Keep the JWT out of URLs.
+    const controller = new AbortController();
+    const { signal } = controller;
+    let retry: number | undefined;
+    const connect = async () => {
+      try {
+        const res = await fetch('/api/v1/stream', {
+          headers: { Authorization: 'Bearer ' + getToken() }, signal,
+        });
+        if (res.status === 401 || res.status === 403) return;
+        if (!res.ok || !res.body) throw new Error('SSE unavailable');
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        setSseConnected(true);
+        let buffer = '';
+        while (!signal.aborted) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+          if (frames.some(frame => frame.startsWith('data:'))) setLiveTick(t => t + 1);
+        }
+      } catch {
+        // Retry transient transport errors while the same session is active.
+      } finally {
+        if (!signal.aborted) setSseConnected(false);
+      }
+      if (!signal.aborted) retry = window.setTimeout(connect, 3000);
     };
-    es.onerror = () => setSseConnected(false);
+    void connect();
     return () => {
-      es.close();
+      controller.abort();
+      window.clearTimeout(retry);
       setSseConnected(false);
     };
   }, [user, liveOn]);
@@ -195,13 +224,6 @@ export default function App() {
             </div>
             <button className="btn pri lg w-full" type="submit">登录平台</button>
           </form>
-          <div className="hr" />
-          <div className="sub mb8">内置演示账号（点击快速填充）：</div>
-          <div className="flex gap8 wrap">
-            <button className="btn sm" onClick={() => { setUsername('admin'); setPassword('admin123'); }}>运营管理员 admin</button>
-            <button className="btn sm" onClick={() => { setUsername('guosen'); setPassword('guosen123'); }}>国信证券 guosen</button>
-            <button className="btn sm" onClick={() => { setUsername('cmb'); setPassword('cmb123'); }}>招商银行 cmb</button>
-          </div>
         </div>
       </div>
     );
@@ -283,13 +305,13 @@ export default function App() {
           <button className="tb-btn" onClick={() => setSideCollapsed(!sideCollapsed)} title="折叠侧边栏">☰</button>
           <div className="crumb"><span>{curGroup}</span><span>/</span><b>{curTitle}</b></div>
           <div className="sp" />
-          <div className="role-sw" title="切换真实 JWT 演示身份">
+          {demo && <div className="role-sw" title="切换真实 JWT 演示身份">
             <button className={isOps ? 'on' : ''} onClick={() => switchRole('admin')}>运营视角 (admin)</button>
             <button className={!isOps ? 'on' : ''} onClick={() => switchRole('guosen')}>企业视角 (国信证券)</button>
-          </div>
+          </div>}
           <button className={`tb-btn ${flowOn ? 'on' : ''}`} onClick={() => setFlowOn(!flowOn)}>🧭 闭环引导</button>
           <button className="tb-btn" onClick={() => setLiveOn(!liveOn)}>{liveOn ? '⏸ 暂停 SSE' : '▶ 开启 SSE'}</button>
-          {isOps && <button className="tb-btn" onClick={resetData} title="重置测试数据">↺ 重置数据</button>}
+          {demo && isOps && <button className="tb-btn" onClick={resetData} title="重置测试数据">↺ 重置数据</button>}
           <button className="avatar" title={`${user.name} · ${user.tname}（点击退出登录）`} onClick={logout}>{user.avatar}</button>
         </header>
 

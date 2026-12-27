@@ -326,7 +326,7 @@ export function EntKeyPage({ notify }: PageProps) {
   };
 
   const baseUrl = `${window.location.origin}/v1`;
-  const sampleKey = demoKeys.guosen || 'sk-tf-demo-guosen-8f3a9b2c1d4e5f6a91c';
+  const sampleKey = demoKeys.guosen || '<YOUR_API_KEY>';
 
   return (
     <>
@@ -341,9 +341,9 @@ export function EntKeyPage({ notify }: PageProps) {
         </div>
       </div>
 
-      <AlertBar type="warn">
+      {demoKeys.guosen && <AlertBar type="warn">
         <b>本机可直接实测：</b>预置演示密钥 <span className="mono">{sampleKey}</span>（国信证券）已激活，直接用 OpenAI SDK 或下方 curl 命令即可调用真实 Go 推理网关。
-      </AlertBar>
+      </AlertBar>}
 
       <Card noPad className="mb16">
         <div className="tbl-wrap">

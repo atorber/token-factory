@@ -22,6 +22,7 @@ import (
 )
 
 type Server struct {
+	demo       bool
 	st         *store.Store
 	authMgr    *auth.Manager
 	compute    compute.Provider
@@ -53,6 +54,9 @@ func NewServer(
 		webDistDir: webDistDir,
 	}
 }
+
+// EnableDemo is only called for an explicitly configured dev deployment.
+func (s *Server) EnableDemo() { s.demo = true }
 
 func (s *Server) Routes() http.Handler {
 	return s.RoutesWith()
@@ -244,6 +248,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwitchDemo(w http.ResponseWriter, r *http.Request) {
+	if !s.demo {
+		writeError(w, 403, "演示功能已关闭")
+		return
+	}
 	var body struct {
 		Username string `json:"username"` // admin, guosen, cmb
 	}
@@ -278,6 +286,10 @@ func (s *Server) handleSwitchDemo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFromContext(r.Context())
+	if !s.demo {
+		writeJSON(w, 200, map[string]any{"user": claims})
+		return
+	}
 	var accounts []map[string]any
 	s.st.Read(func(st *store.State) {
 		for _, u := range st.Users {
@@ -302,6 +314,10 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
+	if !s.demo {
+		writeError(w, 403, "演示功能已关闭")
+		return
+	}
 	if err := s.st.Reset(); err != nil {
 		writeFailure(w, http.StatusInternalServerError, err)
 		return
