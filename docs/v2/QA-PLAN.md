@@ -74,24 +74,24 @@ qa/scripts/               可复跑脚本（基线冒烟、容量基准）
 
 ### 5.17 T17 的 M0 可测拆分
 
-- **现在可测（旧版基线，见 M0 基线证据）**：租户级越权查询拒绝（企业接口按 `TenantID` 过滤）；`/api/v1/ops/*`、`/production/requests` 等运营路由对企业角色 403；Key 关闭/撤销后 `/v1/*` 立即 401；审计含 user/category/action/target/result/traceId；日志/审计无明文 Key 与提示词正文。
-- **待 A 实现（pending）**：工厂/部门/字段级隔离、deny 优先、多角色不拼范围、SSE 逐事件复核、批次下载归属校验（旧版 `handleDownloadBatch` 仅 `requireAuth` 缺归属过滤）、角色撤销生效、生产模式关闭演示身份。
-- **T17 证据**：Go 断言（自动化）+ 浏览器按角色跑链路截图/操作轨迹（待人工，`web/tests/m0/`）。
+- **旧版基线可测（见 M0 基线证据）**：租户级越权查询拒绝；运营路由对企业角色 403；Key 关闭/撤销后 `/v1/*` 立即 401；审计含 traceId；日志/审计无明文 Key 与提示词正文。
+- **M0 落地后已实现并验证（`d8b7f8c`，见 M0-RESULTS）**：工厂/部门/字段级隔离、deny 优先、多角色不拼范围、legacy 行级归属/字段过滤、SSE 逐事件复核与撤销断开、批次下载归属校验（同租户 200/跨租户 403/无 export 403）、角色撤销即时生效、生产模式关闭演示身份、重放重新鉴权+字段收窄过滤。**pending 剩余：0**。
+- **T17 证据**：Go 断言（自动化，17/17 通过）+ 浏览器按角色跑链路截图/操作轨迹（待人工，`web/tests/m0/`）。
 
 ### 5.18 T18 范围调整（架构评审）
 
-M0 只记**权限子项**：授权人员 `price.publish` 鉴权通过并审计留痕；越权 `discount.submit` 拒绝；不产生审批任务。**实际价格定时生效与折扣执行 → M3 验收**。旧版无独立 discount 端点，`discount.submit` 为契约新动作，pending 至身份/商业模块落地。
+M0 只记**权限子项**：授权人员经真实价格写路由 `price.publish` 鉴权通过并写入 identity 审计（actor/reason/before/after/traceId）；折扣入口 `POST /api/v1/pricing/discounts` 对越权 `discount.submit` 返回 403 + 审计 `decision=denied/approvalTask=false`，授权销售返回 200 `approvalTask=false/execution=deferred-m3`；不产生审批任务。**实际价格定时生效与折扣执行 → M3 验收**。已落地并验证（TestT18 5/5 通过）。
 
 ## 6. M0 验收清单（TestT17 / TestT18 / TestT20 / TestMigration）
 
-| 入口 | M0 验证点 | 现状 |
+| 入口 | M0 验证点 | 现状（基线 main `d8b7f8c`） |
 |---|---|---|
-| `TestT17` | `RoutesWith` + `Wrap`；跨厂/部门/租户/项目/字段的请求详情、导出、SSE、批次下载同策略；多角色不拼范围、deny 优先；撤销后既有订阅失效；生产演示关闭；日志无正文与 Key | 租户隔离/密钥即时撤销/审计无正文现在可测；其余 pending A |
-| `TestT18` | `price.publish` 授权与审计；越权 `discount.submit` 拒绝；无审批任务；定时生效/折扣执行留 M3 | pending（无 discount 端点、无价格发布授权粒度） |
-| `TestT20` | `store.Open` + 四注入点（beforeAppend/beforeSync/afterSync/beforeRename）；损坏双快照、截尾、乱序、重复事件、重复 key、重启重试、已提交可恢复、无重复入账、无种子覆盖、失败不报成功 | 计量幂等/快照回读/全新建目录播种现在可测；`store.Open` 与注入点 pending B |
-| `TestMigration` | 旧样本恢复、check/dry-run 两模式、报告 schema、双跑一致、未知归属不提权、缺对象及金额差异阻断、源摘要不变 | 报告 schema/旧样本恢复/未知归属扫描/幂等重跑现在可测；`migration.Run` 与 `cmd/migrate` pending C |
+| `TestT17` | `RoutesWith` + `Wrap`；跨厂/部门/租户/项目/字段的请求详情、导出、SSE、批次下载同策略；多角色不拼范围、deny 优先；撤销后既有订阅失效；生产演示关闭；日志无正文与 Key | **17/17 通过**（全部真实断言） |
+| `TestT18` | `price.publish` 授权与审计；越权 `discount.submit` 拒绝；无审批任务；定时生效/折扣执行留 M3 | **5/5 通过** |
+| `TestT20` | `store.Open` + 四注入点（beforeAppend/beforeSync/afterSync/beforeRename）；损坏双快照、截尾、乱序、重复事件、重复 key、重启重试、已提交可恢复、无重复入账、无种子覆盖、失败不报成功 | **13/13 通过** |
+| `TestMigration` | 旧样本恢复、check/dry-run 两模式、报告 schema、双跑一致、未知归属不提权、缺对象及金额差异阻断、源摘要不变 | **10/10 通过** |
 
-pending 约定：Go 用例统一加 `//go:build m0`，未实现子项用 `t.Skipf("pending: <契约依据> ...")`，不改生产代码、不阻塞基线 `go test ./...`。详见 [acceptance/m0/README.md](acceptance/m0/README.md) 的 pending 矩阵。
+**pending 剩余：0**（原 19 项固定 pendingSkip 已全部替换为真实断言，`skip=0`；`go test -race -tags=m0 ./acceptance/m0/...` 叶子用例 56 通过 / 0 失败 / 0 跳过）。完整证据见 [acceptance/m0/M0-RESULTS.md](acceptance/m0/M0-RESULTS.md)。
 
 ## 7. 回归范围
 
@@ -105,10 +105,10 @@ pending 约定：Go 用例统一加 `//go:build m0`，未实现子项用 `t.Skip
 
 ## 8. 架构评审补项（纳入 M0 验收/证据）
 
-1. **隔离与升级边界**：旧版回归证据与 V2 新目录证据分册记录（`evidence/M0-baseline-regression.md` vs `evidence/M0-v2-contract.md`）。验证旧 `state.json` 启动只读预检 + 拒写提示：不隐式升级、不播种、不改写旧 `state.json/objects`；验证 `cmd/migrate` 的 `--mode apply` 在 M0 被明确拒绝（exit≠ready）。→ pending C 落地后断言。
-2. **幂等重放安全**：同 key 重放按最新权限重新鉴权、按当前 fields 过滤；撤权/角色撤销后重放不返回原越权数据；检查 commits.jsonl、snapshot、receipts、outbox/events、审计、日志无 Key 明文与提示词/正文；一次性 Key 明文仅首次响应出现、重放不吐明文。→ pending A/B 落地后断言。
-3. **容量与恢复观测**：固定请求/提交量下独立测量 commits.jsonl 增长（每提交字节、总大小）、snapshot 大小、冷启动重放耗时与内存占。旧版现在可量 state.json 快照大小/落盘耗时/冷启载入；commits.jsonl 部分 pending B，先以独立脚本+测试记录旧版基线。
-4. **T18 范围**：见 5.18，已按权限子项收窄，定时生效/折扣执行移 M3。
+1. **隔离与升级边界**：旧版回归证据与 V2 新目录证据分册记录（`evidence/M0-baseline-regression.md` vs `evidence/M0-v2-contract.md`）。已验证旧 `state.json` 启动只读预检 + 拒写提示（不隐式升级、不播种、不改写旧文件；server 二进制退出并提示 migrate）；`cmd/migrate --mode apply` 在 M0 被明确拒绝且无写入。→ **已完成（TestMigration / TestT20）**。
+2. **幂等重放安全**：同 key 重放按最新权限重新鉴权、按当前 fields 过滤；撤权/角色撤销后重放不返回原越权数据；commits.jsonl、snapshot、receipts、outbox/events、审计、日志无 Key 明文与提示词/正文；一次性 Key 明文仅首次响应。→ **已完成并通过（TestT17 / TestT20）**。
+3. **容量与恢复观测**：固定 100/1000 提交独立测量 commits.jsonl 增长、snapshot 大小、冷启动恢复耗时与内存。→ **已完成（TestCapacityBaseline，双负载；结果与风险评估见 `acceptance/m0/M0-RESULTS.md §3`）**；发现 keyed Commit 回执全量内嵌导致 O(n²) 日志增长，建议 M1 压缩/截断。
+4. **T18 范围**：见 5.18，已按权限子项收窄，定时生效/折扣执行移 M3。→ **已完成（TestT18）**。
 
 ## 9. 证据规范
 
@@ -127,7 +127,7 @@ pending 约定：Go 用例统一加 `//go:build m0`，未实现子项用 `t.Skip
 
 ## 10. 执行顺序
 
-1. M0 QA-PLAN + 旧版基线回归（本批已完成第一版）。
-2. `backend/acceptance/m0/` 契约骨架测试（TestT17/T18/T20/TestMigration 的现在可测项 + pending 项）。
-3. A（身份）/B（事务）/C（迁移）合并后，集成 worker 接线，QA 揭开 pending 子项跑全量 `go test -race -tags=m0 ./acceptance/m0/...`，补浏览器角色链路与容量基准。
+1. M0 QA-PLAN + 旧版基线回归（已完成）。
+2. `backend/acceptance/m0/` 契约测试骨架（已完成，19 项 pending 已全部替换为真实断言）。
+3. A（身份）/B（事务）/C（迁移）合并接线后，QA 完成全量 `go test -race -tags=m0 ./acceptance/m0/...`（56 通过 / 0 失败 / 0 跳过）与容量基准（已完成）；浏览器角色链路待人工（`web/tests/m0/`）。
 4. M1–M5 按 5 节逐条补测试与证据，每阶段复跑第 7 节回归。
