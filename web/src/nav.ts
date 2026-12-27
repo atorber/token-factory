@@ -95,6 +95,34 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    group: '交付批次 M3 · 生产调度',
+    items: [
+      { id: 'm3-trace', ic: '🔎', tx: '请求追踪', badge: 'M3' },
+      { id: 'm3-batch', ic: '📦', tx: '批量任务', badge: 'M3' },
+      { id: 'm3-policy', ic: '🎛️', tx: '策略版本', badge: 'M3' },
+      { id: 'm3-replay', ic: '🔁', tx: '路由回放', badge: 'M3' },
+    ],
+  },
+  {
+    group: '交付批次 M3 · 定价与结算',
+    items: [
+      { id: 'm3-price-publish', ic: '💰', tx: '价格发布', badge: 'M3' },
+      { id: 'm3-discount', ic: '🏷️', tx: '折扣授权', badge: 'M3' },
+      { id: 'm3-package', ic: '🎁', tx: '套餐管理', badge: 'M3' },
+      { id: 'm3-usage', ic: '📉', tx: '用量查询', badge: 'M3' },
+      { id: 'm3-charge', ic: '🧾', tx: '费用行', badge: 'M3' },
+      { id: 'm3-account', ic: '🏦', tx: '账户', badge: 'M3' },
+      { id: 'm3-reconcile', ic: '⚖️', tx: '对账差异', badge: 'M3' },
+      { id: 'm3-export', ic: '📤', tx: '导出', badge: 'M3' },
+    ],
+  },
+  {
+    group: '交付批次 M3 · 企业',
+    items: [
+      { id: 'm3-ent-account', ic: '🏢', tx: '企业账户/用量', badge: 'M3' },
+    ],
+  },
+  {
     group: '系统管理',
     items: [
       { id: 'identity-factory', ic: '🏭', tx: '工厂' },
