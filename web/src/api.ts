@@ -80,7 +80,7 @@ export async function apiFetch<T = any>(path: string, init?: RequestInit): Promi
   }
   if (!res.ok) {
     const msg = data?.message || data?.error?.message || data?.error || `HTTP ${res.status}`;
-    if (res.status === 403) {
+    if (res.status === 403 && path !== '/api/v2/me' && token === getToken()) {
       onForbidden?.();
     }
     throw new ApiError(res.status, typeof msg === 'string' ? msg : `HTTP ${res.status}`, {

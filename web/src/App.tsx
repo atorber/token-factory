@@ -23,6 +23,36 @@ interface ToastItem {
   type: '' | 'ok' | 'err' | 'warn';
 }
 
+interface AccessContext {
+  subject: string;
+  factoryId: string;
+  members: { subject: string; department: string; enabled: boolean; factoryId: string }[];
+  grants: {
+    subject: string; department: string; action: string; effect: string; revoked: boolean; fields: string[];
+    scope: { factoryId: string; tenantId: string; projectId: string; resourceId: string };
+  }[];
+}
+
+const identityActions: Record<string, string> = {
+  'identity-factory': 'factory.read',
+  'identity-departments': 'department.manage',
+  'identity-members': 'member.manage',
+  'identity-roles': 'grant.manage',
+  'identity-audit': 'audit.read',
+};
+
+// Identity administration targets the factory itself. A narrower grant
+// cannot be widened into a factory-wide permission by the menu.
+function factoryAccess(me: AccessContext, action: string) {
+  const matches = me.grants.filter(g => !g.revoked && g.subject === me.subject &&
+    g.action === action && g.scope.factoryId === me.factoryId &&
+    !g.scope.tenantId && !g.scope.projectId && !g.scope.resourceId &&
+    me.members.some(m => m.enabled && m.subject === me.subject &&
+      m.factoryId === me.factoryId && m.department === g.department));
+  return matches.some(g => g.effect === 'allow') &&
+    !matches.some(g => g.effect === 'deny' && !g.fields.length);
+}
+
 export default function App() {
   const [user, setUser] = useState<UserClaims | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -63,6 +93,8 @@ export default function App() {
       } else {
         const me = await apiFetch<{ user: UserClaims }>('/api/v1/auth/me');
         setUser(me.user);
+        if (me.user.tid) setRoute('ent-market');
+        else if (!config.demo) setRoute('identity-factory');
       }
     } catch {
       setToken('');
@@ -74,15 +106,30 @@ export default function App() {
 
   useEffect(() => { bootstrapAuth(); }, [bootstrapAuth]);
 
-  // On a 403 the API layer clears the cached token so the next navigation
-  // re-reads the current identity context instead of repeating a stale session.
+  const [access, setAccess] = useState<AccessContext | null>(null);
   useEffect(() => {
+    setAccess(null);
+    if (!user) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const me = await apiFetch<AccessContext>('/api/v2/me');
+        if (active && me.subject === user.sub) setAccess(me);
+      } catch {
+        if (active) {
+          setToken('');
+          setUser(null);
+        }
+      }
+    };
+    void refresh();
     setForbiddenHandler(() => {
-      setToken('');
-      setUser(null);
+      setAccess(null);
+      setRoute('access-denied');
+      void refresh();
     });
-    return () => setForbiddenHandler(null);
-  }, []);
+    return () => { active = false; setForbiddenHandler(null); };
+  }, [user]);
 
   // Real SSE live subscription to Go backend /api/v1/stream
   useEffect(() => {
@@ -174,7 +221,8 @@ export default function App() {
       });
       setToken(res.token);
       setUser(res.user);
-      setRoute(res.user.role === 'platform_admin' ? 'ops-overview' : 'ent-market');
+      setRoute(res.user.tid ? 'ent-market' : demo ? 'ops-overview' : 'identity-factory');
+      setPassword('');
       notify(`欢迎回来，${res.user.name}`, 'ok');
     } catch (err: any) {
       setLoginErr(err.message);
@@ -235,7 +283,17 @@ export default function App() {
 
   const commonProps = { go, notify, liveTick };
 
+  const visible = (id: string) => {
+    if (identityActions[id]) {
+      return access?.subject === user.sub && factoryAccess(access, identityActions[id]);
+    }
+    return isOps || id.startsWith('ent-') || id === 'ops-flow';
+  };
+
   const renderPage = () => {
+    if (route === 'access-denied' || !visible(route)) {
+      return <div className="alert warn">{access ? '当前权限无法访问此页面，请从左侧选择其他页面。' : '正在读取权限…'}</div>;
+    }
     switch (route) {
       case 'ops-overview': return <OpsOverviewPage {...commonProps} />;
       case 'ops-flow': return <OpsFlowPage {...commonProps} flowDone={flowDone} onResetFlow={() => { setFlowDone(new Set()); notify('已重置演示进度'); }} />;
@@ -278,7 +336,7 @@ export default function App() {
         </div>
         <nav className="side-nav">
           {NAV.map(g => {
-            const items = g.items.filter(i => isOps || i.id.startsWith('ent-') || i.id === 'ops-flow');
+            const items = g.items.filter(i => visible(i.id));
             if (!items.length) return null;
             return (
               <div className="nav-group" key={g.group}>
@@ -347,7 +405,7 @@ export default function App() {
             </div>
           )}
 
-          {renderPage()}
+          <React.Fragment key={user.sub}>{renderPage()}</React.Fragment>
         </main>
       </div>
 
