@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
+
 	"net/http"
 	"net/url"
 	"time"
@@ -30,7 +30,7 @@ const (
 // idempotency scope+key is replayed with a different payload digest. Track B's
 // store should surface this (or a wrapped/typed variant) so the handler can map
 // it to a 409 IDEMPOTENCY_CONFLICT response.
-var ErrIdempotencyConflict = errors.New("idempotency conflict")
+var ErrIdempotencyConflict = platform.ErrIdempotencyConflict
 
 func nowUTC() string {
 	return time.Now().UTC().Format(time.RFC3339)

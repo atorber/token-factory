@@ -42,6 +42,7 @@ func (s *Service) Bootstrap(ctx context.Context) error {
 		tx.Emit(s.event(platform.Event{Type: "DepartmentCreated"}, defaultDeptID, 1, now, ""))
 		if s.bootstrapAdmin != "" {
 			s.bindAdmin(st, now, actor)
+			s.emitSeed(tx, 0, 0, now)
 		}
 		return platform.Result{Status: http.StatusCreated, Body: marshalBody(st.Factory)}, nil
 	})
@@ -58,15 +59,15 @@ func (s *Service) bindAdmin(st *domain.IdentityState, now, actor string) {
 		Department: defaultDeptID,
 		Enabled:    true,
 	})
-	for i, action := range roleActions["admin"] {
+	for _, action := range roleActions["admin"] {
 		st.Grants = append(st.Grants, domain.RoleGrant{
-			Metadata:   metadataOf("g-admin-"+action, uint64(i+1), actor, now),
+			Metadata:   metadataOf("g-admin-"+action, 1, actor, now),
 			Subject:    s.bootstrapAdmin,
 			Department: defaultDeptID,
 			Role:       "admin",
 			Action:     action,
 			Scope:      domain.Scope{FactoryID: domain.DefaultFactoryID},
-			Fields:     []string{},
+			Fields:     fieldsFor(action),
 			Effect:     "allow",
 			Revoked:    false,
 		})
@@ -98,11 +99,13 @@ func (s *Service) SeedDemoIdentities(ctx context.Context) error {
 		}
 		// Factory-wide administrator with legacy console read/export/stream
 		// access (non-production only) so old ops flows keep working.
-		seedOpsAdmin(st, now, actor, legacyAdminUser, "admin")
+		members, grants := len(st.Members), len(st.Grants)
+		seedOpsAdmin(st, now, actor, legacyAdminUser, defaultDeptID)
 		// Enterprise tenants: tenant admin + developer + finance, scoped to
 		// their own tenant.
 		seedTenantPrincipal(st, now, actor, legacyGuosen, "t-gx")
 		seedTenantPrincipal(st, now, actor, legacyCMB, "t-cmb")
+		s.emitSeed(tx, members, grants, now)
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(st.Factory)}, nil
 	})
 	return err
@@ -111,9 +114,9 @@ func (s *Service) SeedDemoIdentities(ctx context.Context) error {
 func seedOpsAdmin(st *domain.IdentityState, now, actor, subject, dept string) {
 	upsertMember(st, now, actor, subject, dept)
 	actions := append(append([]string{}, roleActions["admin"]...), legacyReadActions...)
-	for i, action := range dedup(actions) {
+	for _, action := range dedup(actions) {
 		st.Grants = append(st.Grants, domain.RoleGrant{
-			Metadata:   metadataOf("g-demo-"+subject+"-"+action, uint64(i+1), actor, now),
+			Metadata:   metadataOf("g-demo-"+subject+"-"+action, 1, actor, now),
 			Subject:    subject,
 			Department: dept,
 			Role:       "admin",
@@ -133,12 +136,13 @@ func seedTenantPrincipal(st *domain.IdentityState, now, actor, subject, tenantID
 		"developer":      roleActions["developer"],
 		"tenant_finance": roleActions["tenant_finance"],
 	}
-	n := 0
-	for role, actions := range roles {
+
+	for _, role := range []string{"tenant_admin", "developer", "tenant_finance"} {
+		actions := roles[role]
 		for _, action := range actions {
-			n++
+
 			st.Grants = append(st.Grants, domain.RoleGrant{
-				Metadata:   metadataOf("g-demo-"+subject+"-"+action, uint64(n), actor, now),
+				Metadata:   metadataOf("g-demo-"+subject+"-"+role+"-"+action, 1, actor, now),
 				Subject:    subject,
 				Department: defaultDeptID,
 				Role:       role,
@@ -172,6 +176,8 @@ func upsertMember(st *domain.IdentityState, now, actor, subject, dept string) {
 // reads receive a small explicit whitelist of the fields the old console shows.
 func fieldsFor(action string) []string {
 	switch action {
+	case "department.manage", "member.manage", "grant.manage":
+		return []string{"id", "factoryId", "revision", "createdAt", "updatedAt", "actorId", "name", "subject", "department", "enabled", "role", "action", "scope", "fields", "effect", "revoked"}
 	case "request.read", "usage.read":
 		return []string{"id", "tenantId", "tenant", "project", "model", "status", "createdAt", "inputTokens", "outputTokens", "cachedTokens", "billedAmount", "priceVersionId"}
 	case "cost.read", "profit.read":
@@ -211,4 +217,14 @@ func (s *Service) event(base platform.Event, aggregateID string, revision uint64
 	}
 	base.TraceID = traceID
 	return base
+}
+
+// Seed aggregates also need revision one before a later revocation/update.
+func (s *Service) emitSeed(tx platform.Tx, members, grants int, now string) {
+	for _, m := range tx.Identity().Members[members:] {
+		tx.Emit(s.event(platform.Event{Type: "MembershipChanged"}, m.ID, 1, now, ""))
+	}
+	for _, g := range tx.Identity().Grants[grants:] {
+		tx.Emit(s.event(platform.Event{Type: "RoleGranted"}, g.ID, 1, now, ""))
+	}
 }

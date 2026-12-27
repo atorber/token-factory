@@ -149,3 +149,9 @@ func fieldsState(st domain.IdentityState, subject, action string, scope domain.S
 	}
 	return out, false, len(out) > 0
 }
+
+// CanManageKey is also used inside a legacy write transaction, where taking
+// another snapshot could authorize the command against a different revision.
+func CanManageKey(st domain.IdentityState, subject, tenant, project string) bool {
+	return tenant != "" && authorizeState(st, subject, "key.manage", domain.Scope{FactoryID: domain.DefaultFactoryID, TenantID: tenant, ProjectID: project}, nil) == nil
+}

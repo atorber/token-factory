@@ -150,17 +150,22 @@ func (s *Store) current() *State {
 func (s *Store) Read(fn func(*State))                       { fn(s.current()) }
 func (s *Store) ReadIdentity(fn func(domain.IdentityState)) { fn(s.current().Identity) }
 
+var ErrUnavailable = errors.New("store unavailable")
+
 func (s *Store) Mutate(fn func(*State) error) error {
 	s.writer.Lock()
 	defer s.writer.Unlock()
 	if s.stopped != nil {
-		return s.stopped
+		return errors.Join(ErrUnavailable, s.stopped)
 	}
 	st := s.current()
 	if err := fn(st); err != nil {
 		return err
 	}
-	return s.publish(st, s.image, nil)
+	if err := s.publish(st, s.image, nil); err != nil {
+		return errors.Join(ErrUnavailable, err)
+	}
+	return nil
 }
 
 // MutateNoFlush is reserved for disposable telemetry.

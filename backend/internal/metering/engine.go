@@ -66,6 +66,11 @@ func NewEngine(st *store.Store) *Engine {
 // - Deducts earliest-expiring TokenQuotaGrant before CashAccount
 // - Writes immutable LedgerEntry and updates live Bill
 func (e *Engine) RecordUsage(in RecordInput) (*domain.UsageEvent, error) {
+	return e.RecordWithTrace(in, nil)
+}
+
+// RecordWithTrace makes the request trace and its billed usage indivisible.
+func (e *Engine) RecordWithTrace(in RecordInput, trace *domain.InferenceRequest) (*domain.UsageEvent, error) {
 	var result *domain.UsageEvent
 	err := e.st.Mutate(func(st *store.State) error {
 		// 1. Idempotency check
@@ -285,6 +290,14 @@ func (e *Engine) RecordUsage(in RecordInput) (*domain.UsageEvent, error) {
 			}
 		}
 
+		if trace != nil {
+			trace.BilledAmount = ev.BillableAmount
+			trace.PriceVersionID = ev.PriceVersionID
+			st.Requests = append([]domain.InferenceRequest{*trace}, st.Requests...)
+			if len(st.Requests) > 200 {
+				st.Requests = st.Requests[:200]
+			}
+		}
 		result = &ev
 		return nil
 	})
@@ -376,19 +389,19 @@ func (e *Engine) AdjustUsage(requestID, reason, operator, clientIP string) (*dom
 }
 
 type ReconciliationResult struct {
-	Consistent     bool             `json:"consistent"`
-	RequestCount   int              `json:"requestCount"`
-	UsageCount     int              `json:"usageCount"`
-	BillItemCount  int              `json:"billItemCount"`
-	DiffCount      int              `json:"diffCount"`
-	InputTokens    int64            `json:"inputTokens"`
-	OutputTokens   int64            `json:"outputTokens"`
-	CachedTokens   int64            `json:"cachedTokens"`
-	TimeoutCount   int              `json:"timeoutCount"`
-	AdjustCount    int              `json:"adjustCount"`
-	TotalBilled    float64          `json:"totalBilled"`
-	TotalCost      float64          `json:"totalCost"`
-	Rows           []map[string]any `json:"rows"`
+	Consistent    bool             `json:"consistent"`
+	RequestCount  int              `json:"requestCount"`
+	UsageCount    int              `json:"usageCount"`
+	BillItemCount int              `json:"billItemCount"`
+	DiffCount     int              `json:"diffCount"`
+	InputTokens   int64            `json:"inputTokens"`
+	OutputTokens  int64            `json:"outputTokens"`
+	CachedTokens  int64            `json:"cachedTokens"`
+	TimeoutCount  int              `json:"timeoutCount"`
+	AdjustCount   int              `json:"adjustCount"`
+	TotalBilled   float64          `json:"totalBilled"`
+	TotalCost     float64          `json:"totalCost"`
+	Rows          []map[string]any `json:"rows"`
 }
 
 func (e *Engine) Reconcile(tenantID string) ReconciliationResult {

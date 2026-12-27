@@ -45,7 +45,7 @@ func (s *Service) runWrite(ctx context.Context, scope, key, digest string, fn fu
 	return s.db.Commit(ctx, platform.Operation{Scope: scope, Key: key, PayloadDigest: digest}, fn)
 }
 
-func (s *Service) writeResult(w http.ResponseWriter, res platform.Result, err error) {
+func (s *Service) writeResult(w http.ResponseWriter, subject, action string, res platform.Result, err error) {
 	if err != nil {
 		if errors.Is(err, ErrIdempotencyConflict) {
 			writeAPIError(w, http.StatusConflict, CodeIdempotencyConflict, "幂等键内容冲突", newTrace(), false, nil)
@@ -53,6 +53,32 @@ func (s *Service) writeResult(w http.ResponseWriter, res platform.Result, err er
 			writeAPIError(w, http.StatusServiceUnavailable, CodeUnavailable, "存储暂不可用", newTrace(), true, nil)
 		}
 		return
+	}
+	// A replay skips the callback. Project both first responses and replays
+	// using one newly committed authorization snapshot, never the original grant.
+	if res.Status >= 200 && res.Status < 300 {
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(res.Body, &body); err != nil {
+			writeAPIError(w, 503, CodeUnavailable, "回执不可用", newTrace(), true, nil)
+			return
+		}
+		allowed := false
+		s.db.ReadIdentity(func(state domain.IdentityState) {
+			if authorizeState(state, subject, action, factoryScope(), nil) != nil {
+				return
+			}
+			allowed = true
+			for field := range body {
+				if authorizeState(state, subject, action, factoryScope(), []string{field}) != nil {
+					delete(body, field)
+				}
+			}
+		})
+		if !allowed {
+			writeAPIError(w, 403, CodeForbidden, "越权访问", newTrace(), false, nil)
+			return
+		}
+		res.Body = marshalBody(body)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(res.Status)
@@ -136,7 +162,7 @@ func (s *Service) handleCreateDepartment(w http.ResponseWriter, r *http.Request)
 		tx.Emit(s.event(platform.Event{Type: "DepartmentCreated"}, dept.ID, 1, now, traceID))
 		return platform.Result{Status: http.StatusCreated, Body: marshalBody(dept)}, nil
 	})
-	s.writeResult(w, res, err)
+	s.writeResult(w, subject, "department.manage", res, err)
 }
 
 // ---- members ----
@@ -203,7 +229,7 @@ func (s *Service) handleCreateMember(w http.ResponseWriter, r *http.Request) {
 		tx.Emit(s.event(platform.Event{Type: "MembershipChanged"}, m.ID, 1, now, traceID))
 		return platform.Result{Status: http.StatusCreated, Body: marshalBody(m)}, nil
 	})
-	s.writeResult(w, res, err)
+	s.writeResult(w, subject, "member.manage", res, err)
 }
 
 func (s *Service) handleUpdateMember(w http.ResponseWriter, r *http.Request) {
@@ -258,7 +284,7 @@ func (s *Service) handleUpdateMember(w http.ResponseWriter, r *http.Request) {
 		}
 		return platform.Result{Status: http.StatusNotFound, Body: marshalBody(errorBody(CodeNotFound, "成员不存在", traceID, false, nil))}, nil
 	})
-	s.writeResult(w, res, err)
+	s.writeResult(w, subject, "member.manage", res, err)
 }
 
 // ---- role grants ----
@@ -331,7 +357,7 @@ func (s *Service) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 		tx.Emit(s.event(platform.Event{Type: "RoleGranted"}, g.ID, 1, now, traceID))
 		return platform.Result{Status: http.StatusCreated, Body: marshalBody(g)}, nil
 	})
-	s.writeResult(w, res, err)
+	s.writeResult(w, subject, "grant.manage", res, err)
 }
 
 func (s *Service) handleRevokeGrant(w http.ResponseWriter, r *http.Request) {
@@ -386,7 +412,7 @@ func (s *Service) handleRevokeGrant(w http.ResponseWriter, r *http.Request) {
 		}
 		return platform.Result{Status: http.StatusNotFound, Body: marshalBody(errorBody(CodeNotFound, "授权不存在", traceID, false, nil))}, nil
 	})
-	s.writeResult(w, res, err)
+	s.writeResult(w, subject, "grant.manage", res, err)
 }
 
 // ---- validation ----

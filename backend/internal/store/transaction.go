@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	ErrIdempotencyConflict = errors.New("IDEMPOTENCY_CONFLICT")
+	ErrIdempotencyConflict = platform.ErrIdempotencyConflict
 	ErrRevisionGap         = errors.New("event revision gap: fetch earlier revisions")
 	ErrSensitive           = errors.New("sensitive transaction data rejected")
 )
@@ -211,4 +211,18 @@ func guard(value any) error {
 		}
 	}
 	return nil
+}
+
+// EmitKeyRevoked assigns the next revision from the retained history under
+// the same writer lock, including rotations and repeated disable cycles.
+func EmitKeyRevoked(tx platform.Tx, e platform.Event) {
+	t := tx.(*transaction)
+	e.Type = "KeyRevoked"
+	e.Revision = 1
+	for _, item := range t.image.Outbox {
+		if sameStream(item.Event, e) {
+			e.Revision = item.Event.Revision + 1
+		}
+	}
+	t.Emit(e)
 }

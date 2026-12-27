@@ -419,6 +419,8 @@ func (g *Gateway) ServeChatCompletion(w http.ResponseWriter, r *http.Request, ke
 	w.Header().Set("X-Token-Factory-Model", decision.Endpoint.ModelName)
 	w.Header().Set("X-Token-Factory-Upstream", decision.Endpoint.Upstream.Mode)
 
+	pending := &pendingResponse{ResponseWriter: w}
+	w = pending
 	var usage Usage
 	var ttft float64
 	var execErr error
@@ -441,8 +443,11 @@ func (g *Gateway) ServeChatCompletion(w http.ResponseWriter, r *http.Request, ke
 		if errors.Is(execErr, context.DeadlineExceeded) {
 			status = "timeout"
 		}
-		errMsg = execErr.Error()
-		g.recordEndpointFailure(decision.Endpoint.ID)
+		errMsg = "upstream failed"
+		if err := g.recordEndpointFailure(decision.Endpoint.ID); err != nil {
+			pending.fail()
+			return
+		}
 	} else {
 		g.recordEndpointSuccess(decision.Endpoint.ID, decision.Rule)
 	}
@@ -463,7 +468,39 @@ func (g *Gateway) ServeChatCompletion(w http.ResponseWriter, r *http.Request, ke
 		keyMasked = key.MaskedKey
 	}
 
-	ev, _ := g.meter.RecordUsage(metering.RecordInput{
+	strategy := "延迟优先"
+	if decision.Rule != nil {
+		strategy = decision.Rule.Strategy
+	}
+	infReq := domain.InferenceRequest{
+		ID:            reqID,
+		CreatedAt:     domain.NowDateTimeStr(),
+		TimeStr:       domain.NowTimeStr(),
+		TenantID:      tenantID,
+		TenantName:    tenantName,
+		Project:       project,
+		APIKeyID:      keyID,
+		APIKeyMasked:  keyMasked,
+		ProductID:     decision.Product.ID,
+		ProductName:   decision.Product.Name,
+		ProductCode:   decision.Product.Code,
+		ModelName:     decision.Endpoint.ModelName,
+		EndpointID:    decision.Endpoint.ID,
+		RouteStrategy: strategy,
+		RouteReason:   decision.Reason,
+		InputTokens:   usage.PromptTokens,
+		OutputTokens:  usage.CompletionTokens,
+		CachedTokens:  usage.CachedTokens,
+		LatencySec:    latency,
+		TTFTSec:       ttft,
+		Stream:        req.Stream,
+		UpstreamMode:  decision.Endpoint.Upstream.Mode,
+		Status:        status,
+		ErrorMessage:  errMsg,
+		ClientIP:      r.RemoteAddr,
+	}
+
+	_, err = g.meter.RecordWithTrace(metering.RecordInput{
 		RequestID:    reqID,
 		TenantID:     tenantID,
 		TenantName:   tenantName,
@@ -475,58 +512,13 @@ func (g *Gateway) ServeChatCompletion(w http.ResponseWriter, r *http.Request, ke
 		InputTokens:  usage.PromptTokens,
 		OutputTokens: usage.CompletionTokens,
 		CachedTokens: usage.CachedTokens,
-		Status:       status,
-	})
-
-	billed := 0.0
-	priceVer := decision.Product.PriceVersion
-	if ev != nil {
-		billed = ev.BillableAmount
-		priceVer = ev.PriceVersionID
+		Status:       status}, &infReq)
+	if err != nil {
+		pending.fail()
+		return
 	}
-
-	strategy := "延迟优先"
-	if decision.Rule != nil {
-		strategy = decision.Rule.Strategy
-	}
-	infReq := domain.InferenceRequest{
-		ID:             reqID,
-		CreatedAt:      domain.NowDateTimeStr(),
-		TimeStr:        domain.NowTimeStr(),
-		TenantID:       tenantID,
-		TenantName:     tenantName,
-		Project:        project,
-		APIKeyID:       keyID,
-		APIKeyMasked:   keyMasked,
-		ProductID:      decision.Product.ID,
-		ProductName:    decision.Product.Name,
-		ProductCode:    decision.Product.Code,
-		ModelName:      decision.Endpoint.ModelName,
-		EndpointID:     decision.Endpoint.ID,
-		RouteStrategy:  strategy,
-		RouteReason:    decision.Reason,
-		InputTokens:    usage.PromptTokens,
-		OutputTokens:   usage.CompletionTokens,
-		CachedTokens:   usage.CachedTokens,
-		LatencySec:     latency,
-		TTFTSec:        ttft,
-		Stream:         req.Stream,
-		UpstreamMode:   decision.Endpoint.Upstream.Mode,
-		Status:         status,
-		ErrorMessage:   errMsg,
-		ClientIP:       r.RemoteAddr,
-		BilledAmount:   billed,
-		PriceVersionID: priceVer,
-	}
-
-	_ = g.st.Mutate(func(st *store.State) error {
-		st.Requests = append([]domain.InferenceRequest{infReq}, st.Requests...)
-		if len(st.Requests) > 200 {
-			st.Requests = st.Requests[:200]
-		}
-		return nil
-	})
-	g.broker.Publish("request.created", infReq)
+	pending.finish()
+	g.broker.PublishScoped(&sse.ScopeRef{FactoryID: domain.DefaultFactoryID, TenantID: infReq.TenantID, ProjectID: infReq.Project}, "request.created", infReq)
 }
 
 func (g *Gateway) proxyOpenAIChat(w http.ResponseWriter, ctx context.Context, rawBody []byte, stream bool, dec *RouteDecision, estIn int64) (Usage, float64, error) {
@@ -657,6 +649,9 @@ func (g *Gateway) proxyOpenAIChat(w http.ResponseWriter, ctx context.Context, ra
 				}
 			}
 		}
+	}
+	if err := scanner.Err(); err != nil {
+		return Usage{PromptTokens: estIn}, ttft, err
 	}
 	if finalUsage != nil {
 		return *finalUsage, ttft, nil
@@ -825,6 +820,7 @@ func (g *Gateway) HandleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	start := time.Now()
+	pending := &pendingResponse{ResponseWriter: w}
 	if dec.Endpoint.Upstream.Mode == "openai_compat" && dec.Endpoint.Upstream.BaseURL != "" {
 		target := strings.TrimRight(dec.Endpoint.Upstream.BaseURL, "/") + "/embeddings"
 		var payload map[string]any
@@ -832,7 +828,11 @@ func (g *Gateway) HandleEmbeddings(w http.ResponseWriter, r *http.Request) {
 			payload["model"] = dec.Endpoint.Upstream.UpstreamModel
 			bodyBytes, _ = json.Marshal(payload)
 		}
-		httpReq, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, target, bytes.NewReader(bodyBytes))
+		httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target, bytes.NewReader(bodyBytes))
+		if err != nil {
+			writeOpenAIError(w, 502, "invalid upstream", "upstream_error")
+			return
+		}
 		httpReq.Header.Set("Content-Type", "application/json")
 		if dec.Endpoint.Upstream.APIKey != "" {
 			httpReq.Header.Set("Authorization", "Bearer "+dec.Endpoint.Upstream.APIKey)
@@ -843,17 +843,25 @@ func (g *Gateway) HandleEmbeddings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer resp.Body.Close()
-		rb, _ := io.ReadAll(resp.Body)
+		rb, err := io.ReadAll(resp.Body)
+		if err != nil {
+			writeOpenAIError(w, 502, "upstream failed", "upstream_error")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
-		_, _ = w.Write(rb)
+		pending.WriteHeader(resp.StatusCode)
+		_, _ = pending.Write(rb)
+		if resp.StatusCode >= 400 {
+			pending.finish()
+			return
+		}
 	} else {
 		// Deterministic 16-dim preview vector (keeps payload light for single-machine demo)
 		vec := make([]float64, 16)
 		for i := range vec {
 			vec[i] = math.Round(math.Sin(float64(inTokens+int64(i)*7))*10000) / 10000
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		writeJSON(pending, http.StatusOK, map[string]any{
 			"object": "list",
 			"model":  dec.Product.Code,
 			"data": []map[string]any{{
@@ -865,7 +873,16 @@ func (g *Gateway) HandleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	ev, _ := g.meter.RecordUsage(metering.RecordInput{
+	infReq := domain.InferenceRequest{
+		ID: reqID, CreatedAt: domain.NowDateTimeStr(), TimeStr: domain.NowTimeStr(),
+		TenantID: tenant.ID, TenantName: tenant.Name, Project: key.Project,
+		APIKeyID: key.ID, APIKeyMasked: key.MaskedKey, ProductID: dec.Product.ID, ProductName: dec.Product.Name,
+		ProductCode: dec.Product.Code, ModelName: dec.Endpoint.ModelName, EndpointID: dec.Endpoint.ID,
+		RouteStrategy: "吞吐优先", RouteReason: dec.Reason, InputTokens: inTokens,
+		LatencySec: math.Round(time.Since(start).Seconds()*100) / 100, TTFTSec: 0.03,
+		UpstreamMode: dec.Endpoint.Upstream.Mode, Status: "success", ClientIP: r.RemoteAddr,
+	}
+	_, err = g.meter.RecordWithTrace(metering.RecordInput{
 		RequestID:   reqID,
 		TenantID:    tenant.ID,
 		TenantName:  tenant.Name,
@@ -875,27 +892,13 @@ func (g *Gateway) HandleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		ModelName:   dec.Endpoint.ModelName,
 		EndpointID:  dec.Endpoint.ID,
 		InputTokens: inTokens,
-		Status:      "success",
-	})
-	billed := 0.0
-	if ev != nil {
-		billed = ev.BillableAmount
+		Status:      "success"}, &infReq)
+	if err != nil {
+		pending.fail()
+		return
 	}
-	infReq := domain.InferenceRequest{
-		ID: reqID, CreatedAt: domain.NowDateTimeStr(), TimeStr: domain.NowTimeStr(),
-		TenantID: tenant.ID, TenantName: tenant.Name, Project: key.Project,
-		APIKeyID: key.ID, APIKeyMasked: key.MaskedKey, ProductID: dec.Product.ID, ProductName: dec.Product.Name,
-		ProductCode: dec.Product.Code, ModelName: dec.Endpoint.ModelName, EndpointID: dec.Endpoint.ID,
-		RouteStrategy: "吞吐优先", RouteReason: dec.Reason, InputTokens: inTokens,
-		LatencySec: math.Round(time.Since(start).Seconds()*100) / 100, TTFTSec: 0.03,
-		UpstreamMode: dec.Endpoint.Upstream.Mode, Status: "success", ClientIP: r.RemoteAddr,
-		BilledAmount: billed, PriceVersionID: dec.Product.PriceVersion,
-	}
-	_ = g.st.Mutate(func(st *store.State) error {
-		st.Requests = append([]domain.InferenceRequest{infReq}, st.Requests...)
-		return nil
-	})
-	g.broker.Publish("request.created", infReq)
+	pending.finish()
+	g.broker.PublishScoped(&sse.ScopeRef{FactoryID: domain.DefaultFactoryID, TenantID: infReq.TenantID, ProjectID: infReq.Project}, "request.created", infReq)
 }
 
 // HandleUsage serves OpenAI-style GET /v1/usage for the API Key's tenant.
@@ -933,8 +936,8 @@ func (g *Gateway) HandleUsage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (g *Gateway) recordEndpointFailure(epID string) {
-	_ = g.st.Mutate(func(st *store.State) error {
+func (g *Gateway) recordEndpointFailure(epID string) error {
+	return g.st.Mutate(func(st *store.State) error {
 		for i := range st.Endpoints {
 			if st.Endpoints[i].ID == epID {
 				st.Endpoints[i].HealthFailCount++

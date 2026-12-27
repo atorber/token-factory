@@ -3,7 +3,9 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -25,7 +27,7 @@ type Engine struct {
 }
 
 func New(st *store.Store, provider compute.Provider, broker *sse.Broker, objectDir string) *Engine {
-	_ = os.MkdirAll(objectDir, 0o755)
+
 	return &Engine{
 		st:        st,
 		provider:  provider,
@@ -51,7 +53,6 @@ func (e *Engine) runLoop(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			_ = e.st.Flush()
 			return
 		case <-telemetryTicker.C:
 			e.provider.TickTelemetry()
@@ -67,14 +68,18 @@ func (e *Engine) runLoop(ctx context.Context) {
 			e.advanceDeployments()
 			e.advanceBatchJobs()
 		case <-flushTicker.C:
-			_ = e.st.Flush()
+			if err := e.st.Checkpoint(); err != nil {
+				log.Print("worker checkpoint failed")
+			}
 		}
 	}
 }
 
+var errIdle = errors.New("no work")
+
 func (e *Engine) advanceDeployments() {
 	var changed []domain.Deployment
-	_ = e.st.Mutate(func(st *store.State) error {
+	if err := e.st.Mutate(func(st *store.State) error {
 		for i := range st.Deployments {
 			d := &st.Deployments[i]
 			if d.Status != "deploying" {
@@ -100,16 +105,25 @@ func (e *Engine) advanceDeployments() {
 			}
 			changed = append(changed, *d)
 		}
+		if len(changed) == 0 {
+			return errIdle
+		}
 		return nil
-	})
+	}); err != nil {
+		if !errors.Is(err, errIdle) {
+			log.Print("worker commit failed")
+		}
+		return
+	}
 	for _, d := range changed {
+		d.EnvVars = nil
 		e.broker.Publish("deployment.updated", d)
 	}
 }
 
 func (e *Engine) advanceBatchJobs() {
 	var updated []domain.BatchJob
-	_ = e.st.Mutate(func(st *store.State) error {
+	if err := e.st.Mutate(func(st *store.State) error {
 		for i := range st.Batches {
 			b := &st.Batches[i]
 			if b.Status == "queued" {
@@ -132,7 +146,11 @@ func (e *Engine) advanceBatchJobs() {
 				b.Status = "done"
 				b.RunningItems = 0
 				b.ETA = "-"
-				b.OutputFile = e.writeBatchOutput(b)
+				file, err := e.writeBatchOutput(b)
+				if err != nil {
+					return err
+				}
+				b.OutputFile = file
 				updated = append(updated, *b)
 				continue
 			}
@@ -144,28 +162,41 @@ func (e *Engine) advanceBatchJobs() {
 				b.Status = "done"
 				b.RunningItems = 0
 				b.ETA = "-"
-				b.OutputFile = e.writeBatchOutput(b)
+				file, err := e.writeBatchOutput(b)
+				if err != nil {
+					return err
+				}
+				b.OutputFile = file
 			} else {
 				pctLeft := float64(b.TotalItems-b.DoneItems) / float64(max(1, b.TotalItems))
 				b.ETA = fmt.Sprintf("约 %.0f 分钟", math.Max(1, pctLeft*60))
 			}
 			updated = append(updated, *b)
 		}
+		if len(updated) == 0 {
+			return errIdle
+		}
 		return nil
-	})
+	}); err != nil {
+		if !errors.Is(err, errIdle) {
+			log.Print("worker commit failed")
+		}
+		return
+	}
 	for _, b := range updated {
-		e.broker.Publish("batch.updated", b)
+		b.SamplePrompts = nil
+		e.broker.PublishScoped(sse.ScopeFor(b.TenantID), "batch.updated", b)
 	}
 }
 
-func (e *Engine) writeBatchOutput(b *domain.BatchJob) string {
+func (e *Engine) writeBatchOutput(b *domain.BatchJob) (string, error) {
 	filename := fmt.Sprintf("%s_output.jsonl", b.ID)
 	fullPath := filepath.Join(e.objectDir, filename)
-	f, err := os.Create(fullPath)
+	f, err := os.CreateTemp(e.objectDir, ".output-*")
 	if err != nil {
-		return filename
+		return "", err
 	}
-	defer f.Close()
+	defer os.Remove(f.Name())
 
 	prompts := b.SamplePrompts
 	if len(prompts) == 0 {
@@ -173,7 +204,7 @@ func (e *Engine) writeBatchOutput(b *domain.BatchJob) string {
 	}
 	enc := json.NewEncoder(f)
 	for idx, p := range prompts {
-		_ = enc.Encode(map[string]any{
+		if err := enc.Encode(map[string]any{
 			"custom_id": fmt.Sprintf("req-%04d", idx+1),
 			"batch_id":  b.ID,
 			"model":     b.ModelName,
@@ -181,9 +212,14 @@ func (e *Engine) writeBatchOutput(b *domain.BatchJob) string {
 			"output":    fmt.Sprintf("[%s 批量推理结果] 已完成对「%s」的结构化分析与摘要生成。", b.ModelName, p),
 			"usage":     map[string]int{"prompt_tokens": 128, "completion_tokens": 64},
 			"status":    "completed",
-		})
+		}); err != nil {
+			return "", errors.Join(err, f.Close())
+		}
 	}
-	return filename
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return "", err
+	}
+	return filename, os.Rename(f.Name(), fullPath)
 }
 
 func (e *Engine) OutputFilePath(filename string) string {

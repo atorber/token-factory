@@ -84,7 +84,7 @@ func (s *Server) handleAdjustUsage(w http.ResponseWriter, r *http.Request) {
 	c := auth.ClaimsFromContext(r.Context())
 	ev, err := s.meter.AdjustUsage(reqID, body.Reason, c.DisplayName, r.RemoteAddr)
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, ev)
@@ -170,16 +170,16 @@ func (s *Server) handleListBatches(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateBatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name          string   `json:"name"`
-		ProductID     string   `json:"productId"`
-		ModelName     string   `json:"model"`
-		InputFile     string   `json:"inputFile"`
-		JSONLContent  string   `json:"jsonlContent"`
-		TotalItems    int      `json:"totalItems"`
-		Priority      string   `json:"priority"`
-		Concurrency   int      `json:"concurrency"`
-		RetryCount    int      `json:"retryCount"`
-		Resumable     bool     `json:"resumable"`
+		Name         string `json:"name"`
+		ProductID    string `json:"productId"`
+		ModelName    string `json:"model"`
+		InputFile    string `json:"inputFile"`
+		JSONLContent string `json:"jsonlContent"`
+		TotalItems   int    `json:"totalItems"`
+		Priority     string `json:"priority"`
+		Concurrency  int    `json:"concurrency"`
+		RetryCount   int    `json:"retryCount"`
+		Resumable    bool   `json:"resumable"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "参数错误")
@@ -265,11 +265,17 @@ func (s *Server) handleCreateBatch(w http.ResponseWriter, r *http.Request) {
 		Resumable:     req.Resumable,
 		SamplePrompts: prompts,
 	}
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		st.Batches = append([]domain.BatchJob{job}, st.Batches...)
 		return nil
-	})
-	s.recordAudit(c.DisplayName, tenantID, "用户操作", "提交批量任务", job.Name, r.RemoteAddr, "成功", nil, job)
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
+	if err := s.recordAudit(c.DisplayName, tenantID, "用户操作", "提交批量任务", job.Name, r.RemoteAddr, "成功", nil, job); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, job)
 }
 
@@ -287,7 +293,7 @@ func (s *Server) handleCancelBatch(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("任务不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -307,7 +313,7 @@ func (s *Server) handleRetryBatch(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("任务不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -378,7 +384,7 @@ func (s *Server) handleSaveRoute(w http.ResponseWriter, r *http.Request) {
 		req.Enabled = req.State == "on"
 	}
 
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		if id != "" {
 			for i := range st.Routes {
 				if st.Routes[i].ID == id {
@@ -394,9 +400,15 @@ func (s *Server) handleSaveRoute(w http.ResponseWriter, r *http.Request) {
 		req.HitRatio = "0.0%"
 		st.Routes = append([]domain.RoutingRule{req}, st.Routes...)
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "保存路由规则", req.Name, r.RemoteAddr, "成功", nil, req)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "保存路由规则", req.Name, r.RemoteAddr, "成功", nil, req); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, req)
 }
 
@@ -419,7 +431,7 @@ func (s *Server) handleToggleRoute(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("规则不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": state})
@@ -475,7 +487,7 @@ func (s *Server) handleReserveCapacity(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("Endpoint 产能记录不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeFailure(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -491,7 +503,7 @@ func (s *Server) handleStressTestCapacity(w http.ResponseWriter, r *http.Request
 	if req.Concurrency <= 0 {
 		req.Concurrency = 64
 	}
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		for i := range st.Capacity {
 			if st.Capacity[i].EndpointID == req.EndpointID {
 				if req.UpdateBase {
@@ -502,7 +514,10 @@ func (s *Server) handleStressTestCapacity(w http.ResponseWriter, r *http.Request
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "产能压测已完成并更新基线"})
 }
 
@@ -537,7 +552,7 @@ func (s *Server) handleSaveProduct(w http.ResponseWriter, r *http.Request) {
 		req.PriceVersion = "v1.0"
 	}
 
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		if id != "" {
 			for i := range st.Products {
 				if st.Products[i].ID == id {
@@ -553,9 +568,15 @@ func (s *Server) handleSaveProduct(w http.ResponseWriter, r *http.Request) {
 		req.ProductVersion = "v1.0"
 		st.Products = append([]domain.TokenProduct{req}, st.Products...)
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "保存 Token 商品", req.Name, r.RemoteAddr, "成功", nil, req)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "保存 Token 商品", req.Name, r.RemoteAddr, "成功", nil, req); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, req)
 }
 
@@ -575,7 +596,7 @@ func (s *Server) handleProductStatus(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("商品不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -642,10 +663,13 @@ func (s *Server) handleAdjustPrice(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("商品不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, "", "管理员操作", "商品价格调整", fmt.Sprintf("%s %s (In ¥%.2f / Out ¥%.2f)", pv.ProductName, pv.Version, pv.InPrice, pv.OutPrice), r.RemoteAddr, pv.Status, nil, pv)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "商品价格调整", fmt.Sprintf("%s %s (In ¥%.2f / Out ¥%.2f)", pv.ProductName, pv.Version, pv.InPrice, pv.OutPrice), r.RemoteAddr, pv.Status, nil, pv); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, pv)
 }
 
@@ -672,10 +696,13 @@ func (s *Server) handleApprovePriceVersion(w http.ResponseWriter, r *http.Reques
 		return fmt.Errorf("价格版本不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, "", "管理员操作", "审批价格版本", id, r.RemoteAddr, "已生效", nil, nil)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "审批价格版本", id, r.RemoteAddr, "已生效", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -707,7 +734,7 @@ func (s *Server) handleSavePackage(w http.ResponseWriter, r *http.Request) {
 	if req.ValidLabel == "" {
 		req.ValidLabel = fmt.Sprintf("%d 天", req.ValidDays)
 	}
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		for _, p := range st.Products {
 			if p.ID == req.ProductID || p.Name == req.ProductName {
 				req.ProductID = p.ID
@@ -728,7 +755,10 @@ func (s *Server) handleSavePackage(w http.ResponseWriter, r *http.Request) {
 		req.ID = auth.RandomID("pkg")
 		st.Packages = append([]domain.TokenPackage{req}, st.Packages...)
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, req)
 }
 
@@ -748,7 +778,7 @@ func (s *Server) handlePackageStatus(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("套餐不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

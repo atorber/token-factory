@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -232,7 +233,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "签发凭证失败")
 		return
 	}
-	s.recordAudit(user.DisplayName, user.TenantID, "用户操作", "登录平台", user.Username, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(user.DisplayName, user.TenantID, "用户操作", "登录平台", user.Username, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token": token,
 		"user":  claims,
@@ -299,7 +303,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 	if err := s.st.Reset(); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeFailure(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "数据已重置为初始基线"})
@@ -382,28 +386,44 @@ func (s *Server) resolveTenantScope(r *http.Request) string {
 	return c.TenantID
 }
 
-func (s *Server) recordAudit(user, tenantID, category, action, target, ip, result string, before, after any) {
-	_ = s.st.Mutate(func(st *store.State) error {
-		st.AuditLogs = append([]domain.AuditLog{{
-			ID:        auth.RandomID("aud"),
-			Time:      domain.NowTimeStr(),
-			CreatedAt: domain.NowDateTimeStr(),
-			User:      user,
-			TenantID:  tenantID,
-			Category:  category,
-			Action:    action,
-			Target:    target,
-			IP:        ip,
-			Result:    result,
-			TraceID:   auth.RandomID("trace"),
-			Before:    before,
-			After:     after,
-		}}, st.AuditLogs...)
-		if len(st.AuditLogs) > 500 {
-			st.AuditLogs = st.AuditLogs[:500]
-		}
+func (s *Server) recordAudit(user, tenantID, category, action, target, ip, result string, before, after any) error {
+	return s.st.Mutate(func(st *store.State) error {
+		appendAudit(st, user, tenantID, category, action, target, ip, result, before, after)
 		return nil
 	})
+}
+
+func appendAudit(st *store.State, user, tenantID, category, action, target, ip, result string, before, after any) {
+	st.AuditLogs = append([]domain.AuditLog{{
+		ID:        auth.RandomID("aud"),
+		Time:      domain.NowTimeStr(),
+		CreatedAt: domain.NowDateTimeStr(),
+		User:      user,
+		TenantID:  tenantID,
+		Category:  category,
+		Action:    action,
+		Target:    target,
+		IP:        ip,
+		Result:    result,
+		TraceID:   auth.RandomID("trace"),
+		Before:    before,
+		After:     after,
+	}}, st.AuditLogs...)
+	if len(st.AuditLogs) > 500 {
+		st.AuditLogs = st.AuditLogs[:500]
+	}
+}
+
+func writeFailure(w http.ResponseWriter, status int, err error) {
+	if errors.Is(err, platform.ErrIdempotencyConflict) {
+		writeError(w, 409, "IDEMPOTENCY_CONFLICT")
+		return
+	}
+	if errors.Is(err, store.ErrUnavailable) || status == 503 {
+		writeError(w, 503, "存储暂不可用")
+		return
+	}
+	writeError(w, status, err.Error())
 }
 
 func extractToken(r *http.Request) string {

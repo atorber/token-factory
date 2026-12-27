@@ -96,3 +96,34 @@ type MigrationCheck struct {
 	Actual   string `json:"actual"`
 	Passed   bool   `json:"passed"`
 }
+
+// Marshal empty collections as arrays, including zero-valued bootstrap states.
+func (s IdentityState) MarshalJSON() ([]byte, error) {
+	type wire IdentityState
+	if s.Departments == nil {
+		s.Departments = []Department{}
+	}
+	if s.Members == nil {
+		s.Members = []Membership{}
+	}
+	if s.Grants == nil {
+		s.Grants = []RoleGrant{}
+	}
+	if s.Audits == nil {
+		s.Audits = []AuditEntry{}
+	}
+	return json.Marshal(wire(s))
+}
+func (s MigrationReport) MarshalJSON() ([]byte, error) {
+	type wire MigrationReport
+	if s.Mappings == nil {
+		s.Mappings = []IDMapping{}
+	}
+	if s.Pending == nil {
+		s.Pending = []PendingOwner{}
+	}
+	if s.Checks == nil {
+		s.Checks = []MigrationCheck{}
+	}
+	return json.Marshal(wire(s))
+}

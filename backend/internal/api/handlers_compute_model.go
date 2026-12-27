@@ -69,11 +69,14 @@ func (s *Server) handleComputeOverview(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleComputeSync(w http.ResponseWriter, r *http.Request) {
 	res, err := s.compute.SyncResources()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeFailure(w, http.StatusInternalServerError, err)
 		return
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "同步算力底座资源", "Resource Adapter", r.RemoteAddr, "成功", nil, res)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "同步算力底座资源", "Resource Adapter", r.RemoteAddr, "成功", nil, res); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -109,11 +112,14 @@ func (s *Server) handleUpdateAdapter(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeFailure(w, http.StatusInternalServerError, err)
 		return
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "更新算力底座连接配置", req.BaseURL, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "更新算力底座连接配置", req.BaseURL, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -125,7 +131,7 @@ func (s *Server) handleTestAdapter(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.compute.TestConnection(req)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeFailure(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -164,33 +170,42 @@ func (s *Server) handleUpdatePool(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("资源池不存在: %s", id)
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "修改资源池配置", id, r.RemoteAddr, "成功", nil, req)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "修改资源池配置", id, r.RemoteAddr, "成功", nil, req); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleIsolateNode(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.compute.IsolateNode(id); err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "隔离计算节点", id, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "隔离计算节点", id, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleRecoverNode(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.compute.RecoverNode(id); err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "恢复计算节点", id, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "恢复计算节点", id, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -230,12 +245,18 @@ func (s *Server) handleCreateModel(w http.ResponseWriter, r *http.Request) {
 		req.Modal = "文本"
 	}
 	req.CreatedAt = domain.NowDateStr()
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		st.Models = append([]domain.Model{req}, st.Models...)
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "注册模型", req.Name, r.RemoteAddr, "成功", nil, req)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "注册模型", req.Name, r.RemoteAddr, "成功", nil, req); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, req)
 }
 
@@ -275,7 +296,7 @@ func (s *Server) handleUpdateTokenizer(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("Tokenizer 不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -373,7 +394,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	totalCards := req.GPUCount * req.Replicas
 	clusterID, clusterName, nodeName, err := s.compute.AllocateDeployment(req.PoolID, totalCards, strings.ToLower(model.Name))
 	if err != nil {
-		writeError(w, http.StatusConflict, err.Error())
+		writeFailure(w, http.StatusConflict, err)
 		return
 	}
 
@@ -405,12 +426,18 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 			fmt.Sprintf("[%s] Container started with %s, loading weights...", domain.NowTimeStr(), req.Engine),
 		},
 	}
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		st.Deployments = append([]domain.Deployment{dep}, st.Deployments...)
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "模型部署", fmt.Sprintf("%s → %s", model.Name, clusterName), r.RemoteAddr, "进行中", nil, dep)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "模型部署", fmt.Sprintf("%s → %s", model.Name, clusterName), r.RemoteAddr, "进行中", nil, dep); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, dep)
 }
 
@@ -434,11 +461,14 @@ func (s *Server) handleScaleDeployment(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("部署不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "部署扩缩容", fmt.Sprintf("%s -> %d 副本", id, req.Replicas), r.RemoteAddr, "成功", nil, req)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "部署扩缩容", fmt.Sprintf("%s -> %d 副本", id, req.Replicas), r.RemoteAddr, "成功", nil, req); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -459,14 +489,20 @@ func (s *Server) handleOfflineDeployment(w http.ResponseWriter, r *http.Request)
 		return fmt.Errorf("部署不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	if poolID != "" && releaseCards > 0 {
-		_ = s.compute.ReleaseDeployment(poolID, releaseCards)
+		if err := s.compute.ReleaseDeployment(poolID, releaseCards); err != nil {
+			writeFailure(w, 503, err)
+			return
+		}
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "下线模型部署", id, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "下线模型部署", id, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -578,11 +614,14 @@ func (s *Server) handleCreateEndpoint(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeFailure(w, http.StatusInternalServerError, err)
 		return
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "发布 Endpoint", created.Name, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "发布 Endpoint", created.Name, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -620,11 +659,14 @@ func (s *Server) handleUpdateEndpointUpstream(w http.ResponseWriter, r *http.Req
 		return fmt.Errorf("Endpoint 不存在: %s", id)
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "配置上游推理端点", fmt.Sprintf("%s (%s %s)", id, req.Mode, req.BaseURL), r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "配置上游推理端点", fmt.Sprintf("%s (%s %s)", id, req.Mode, req.BaseURL), r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -667,7 +709,7 @@ func (s *Server) handleHealthCheckEndpoint(w http.ResponseWriter, r *http.Reques
 			}
 		}
 	}
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		for i := range st.Endpoints {
 			if st.Endpoints[i].ID == id {
 				st.Endpoints[i].LastHealthCheck = domain.NowTimeStr()
@@ -682,7 +724,10 @@ func (s *Server) handleHealthCheckEndpoint(w http.ResponseWriter, r *http.Reques
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"healthy": healthy, "detail": detail})
 }
 
@@ -701,11 +746,14 @@ func (s *Server) handleResetCircuit(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("Endpoint 不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, "", "管理员操作", "重置熔断状态", id, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "重置熔断状态", id, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -730,7 +778,7 @@ func (s *Server) handleTogglePublishEndpoint(w http.ResponseWriter, r *http.Requ
 		return fmt.Errorf("Endpoint 不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -796,7 +844,7 @@ func (s *Server) handleCreateEval(w http.ResponseWriter, r *http.Request) {
 		req.OutLen = "1K"
 	}
 	var report domain.EvalReport
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		modelName, ver := "Qwen3-72B", "v3.0"
 		for _, m := range st.Models {
 			if m.ID == req.ModelID || m.Name == req.ModelID {
@@ -813,6 +861,9 @@ func (s *Server) handleCreateEval(w http.ResponseWriter, r *http.Request) {
 		}
 		st.Evals = append([]domain.EvalReport{report}, st.Evals...)
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, report)
 }

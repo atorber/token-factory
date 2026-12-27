@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"token-factory/internal/domain"
 )
@@ -112,3 +113,5 @@ type Transactions interface {
 type Migrator interface {
 	Run(ctx context.Context, mode, sourceDir, outputDir string) (domain.MigrationReport, error)
 }
+
+var ErrIdempotencyConflict = errors.New("IDEMPOTENCY_CONFLICT")

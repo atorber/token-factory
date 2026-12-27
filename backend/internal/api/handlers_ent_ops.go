@@ -177,10 +177,13 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeFailure(w, http.StatusBadRequest, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, tid, "用户操作", "提交采购订单", order.ID+" · "+order.ProductName, r.RemoteAddr, "成功", nil, order)
+	if err := s.recordAudit(c.DisplayName, tid, "用户操作", "提交采购订单", order.ID+" · "+order.ProductName, r.RemoteAddr, "成功", nil, order); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, order)
 }
 
@@ -249,10 +252,13 @@ func (s *Server) handlePayOrder(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("订单不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeFailure(w, http.StatusBadRequest, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, c.TenantID, "用户操作", "支付并开通订单", id, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, c.TenantID, "用户操作", "支付并开通订单", id, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -268,7 +274,7 @@ func (s *Server) handleCancelOrder(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("订单不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -286,7 +292,7 @@ func (s *Server) handleRenewOrder(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("订单不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -294,10 +300,10 @@ func (s *Server) handleRenewOrder(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
 	tid := s.resolveTenantScope(r)
-	var list []domain.APIKey
+	list := []domain.APIKey{}
 	s.st.Read(func(st *store.State) {
 		for _, k := range st.APIKeys {
-			if k.TenantID == tid {
+			if k.TenantID == tid && mayManageKey(st.Identity, auth.ClaimsFromContext(r.Context()).UserID, tid, k.Project) {
 				list = append(list, k)
 			}
 		}
@@ -341,7 +347,6 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "密钥生成失败")
 		return
 	}
-	c := auth.ClaimsFromContext(r.Context())
 	tid := s.resolveTenantScope(r)
 	expire := time.Now().AddDate(1, 0, 0).Format("2006-01-02")
 	switch req.ValidPeriod {
@@ -351,8 +356,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		expire = "永久"
 	}
 
-	var created domain.APIKey
-	_ = s.st.Mutate(func(st *store.State) error {
+	s.keyCommand(w, r, tid, "create", req, func(st *store.State) (domain.APIKey, string) {
 		tenantName := "国信证券"
 		for _, t := range st.Tenants {
 			if t.ID == tid {
@@ -376,7 +380,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		if prodDisplay == "" {
 			prodDisplay = "全部已购商品"
 		}
-		created = domain.APIKey{
+		created := domain.APIKey{
 			ID: auth.RandomID("k"), TenantID: tid, TenantName: tenantName,
 			Name: req.Name, KeyPrefix: prefix, MaskedKey: masked, KeyHash: hash,
 			Project: req.Project, AllowedProductIDs: req.AllowedProductIDs, ProductDisplay: prodDisplay,
@@ -384,85 +388,18 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 			Status: "on", CreatedAt: domain.NowDateStr(), ExpiresAt: expire, IPWhitelist: req.IPWhitelist,
 		}
 		st.APIKeys = append([]domain.APIKey{created}, st.APIKeys...)
-		return nil
-	})
-	s.recordAudit(c.DisplayName, tid, "用户操作", "创建 API Key", created.Name, r.RemoteAddr, "成功", nil, nil)
-	// Return plaintext key ONLY ONCE upon creation (SOW 8.4)!
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"key":       created,
-		"plainText": plain,
+		return created, plain
 	})
 }
 
 func (s *Server) handleToggleAPIKey(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	c := auth.ClaimsFromContext(r.Context())
-	var newStatus string
-	err := s.st.Mutate(func(st *store.State) error {
-		for i := range st.APIKeys {
-			if st.APIKeys[i].ID == id {
-				if st.APIKeys[i].Status == "on" {
-					st.APIKeys[i].Status = "off"
-				} else {
-					st.APIKeys[i].Status = "on"
-				}
-				newStatus = st.APIKeys[i].Status
-				return nil
-			}
-		}
-		return fmt.Errorf("API Key 不存在")
-	})
-	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
-		return
-	}
-	s.recordAudit(c.DisplayName, c.TenantID, "用户操作", "切换 API Key 状态", id+" -> "+newStatus, r.RemoteAddr, "成功", nil, nil)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": newStatus})
+	s.keyCommand(w, r, s.resolveTenantScope(r), "toggle", nil, nil)
 }
-
 func (s *Server) handleResetAPIKey(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	plain, prefix, masked, hash, err := auth.GenerateAPIKey()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	c := auth.ClaimsFromContext(r.Context())
-	err = s.st.Mutate(func(st *store.State) error {
-		for i := range st.APIKeys {
-			if st.APIKeys[i].ID == id {
-				st.APIKeys[i].KeyPrefix = prefix
-				st.APIKeys[i].MaskedKey = masked
-				st.APIKeys[i].KeyHash = hash
-				return nil
-			}
-		}
-		return fmt.Errorf("API Key 不存在")
-	})
-	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
-		return
-	}
-	s.recordAudit(c.DisplayName, c.TenantID, "用户操作", "重置 API Key", id, r.RemoteAddr, "成功", nil, nil)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "plainText": plain, "maskedKey": masked})
+	s.keyCommand(w, r, s.resolveTenantScope(r), "reset", nil, nil)
 }
-
 func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	err := s.st.Mutate(func(st *store.State) error {
-		for i := range st.APIKeys {
-			if st.APIKeys[i].ID == id {
-				st.APIKeys = append(st.APIKeys[:i], st.APIKeys[i+1:]...)
-				return nil
-			}
-		}
-		return fmt.Errorf("API Key 不存在")
-	})
-	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.keyCommand(w, r, s.resolveTenantScope(r), "delete", nil, nil)
 }
 
 func (s *Server) handleEnterpriseUsage(w http.ResponseWriter, r *http.Request) {
@@ -679,10 +616,13 @@ func (s *Server) handlePayBill(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("账单不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeFailure(w, http.StatusBadRequest, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, c.TenantID, "用户操作", "支付账单", id, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, c.TenantID, "用户操作", "支付账单", id, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -718,10 +658,13 @@ func (s *Server) handleRecharge(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("租户不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, tid, "用户操作", "账户充值", fmt.Sprintf("¥%.2f (%s)", req.Amount, req.PayMethod), r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, tid, "用户操作", "账户充值", fmt.Sprintf("¥%.2f (%s)", req.Amount, req.PayMethod), r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cashAvailable": newBal})
 }
 
@@ -736,7 +679,7 @@ func (s *Server) handleApplyInvoice(w http.ResponseWriter, r *http.Request) {
 	req.TenantID = tid
 	req.AppliedAt = domain.NowDateStr()
 	req.Status = "review"
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		for _, b := range st.Bills {
 			if b.ID == req.BillID {
 				req.Amount = b.Amount
@@ -745,7 +688,10 @@ func (s *Server) handleApplyInvoice(w http.ResponseWriter, r *http.Request) {
 		}
 		st.Invoices = append([]domain.Invoice{req}, st.Invoices...)
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, req)
 }
 
@@ -755,7 +701,7 @@ func (s *Server) handleOpenAICreateBatch(w http.ResponseWriter, r *http.Request)
 	rawKey := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 	_, tenant, code, err := s.gw.AuthenticateAPIKey(rawKey, r.RemoteAddr)
 	if err != nil {
-		writeError(w, code, err.Error())
+		writeFailure(w, code, err)
 		return
 	}
 	var body struct {
@@ -773,10 +719,13 @@ func (s *Server) handleOpenAICreateBatch(w http.ResponseWriter, r *http.Request)
 		Status: "queued", CreatedAt: time.Now().Format("2006-01-02 15:04"), ETA: "即将执行",
 		EstimatedCost: 0.25, RetryCount: 2, Resumable: true,
 	}
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		st.Batches = append([]domain.BatchJob{job}, st.Batches...)
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":                job.ID,
 		"object":            "batch",
@@ -915,12 +864,18 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 	if req.Level == "" {
 		req.Level = "KA 客户"
 	}
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		st.Tenants = append([]domain.Tenant{req}, st.Tenants...)
 		return nil
-	})
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	c := auth.ClaimsFromContext(r.Context())
-	s.recordAudit(c.DisplayName, req.ID, "管理员操作", "新增企业客户", req.Name, r.RemoteAddr, "待审核", nil, req)
+	if err := s.recordAudit(c.DisplayName, req.ID, "管理员操作", "新增企业客户", req.Name, r.RemoteAddr, "待审核", nil, req); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, req)
 }
 
@@ -942,10 +897,13 @@ func (s *Server) handleApproveTenant(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("企业不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, id, "管理员操作", "企业资质审核通过", id, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, id, "管理员操作", "企业资质审核通过", id, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -963,10 +921,13 @@ func (s *Server) handleRejectTenant(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("企业不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, id, "管理员操作", "驳回企业资质", id, r.RemoteAddr, "已驳回", nil, nil)
+	if err := s.recordAudit(c.DisplayName, id, "管理员操作", "驳回企业资质", id, r.RemoteAddr, "已驳回", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1038,10 +999,13 @@ func (s *Server) handleGrantQuota(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, id, "权限变更", "发放客户额度", fmt.Sprintf("%s (%s)", id, req.Reason), r.RemoteAddr, "成功", nil, req)
+	if err := s.recordAudit(c.DisplayName, id, "权限变更", "发放客户额度", fmt.Sprintf("%s (%s)", id, req.Reason), r.RemoteAddr, "成功", nil, req); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1072,22 +1036,31 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) {
 		return fmt.Errorf("告警不存在")
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeFailure(w, http.StatusNotFound, err)
 		return
 	}
-	s.recordAudit(c.DisplayName, "", "管理员操作", "确认告警", id, r.RemoteAddr, "成功", nil, nil)
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "确认告警", id, r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleAckAllAlerts(w http.ResponseWriter, r *http.Request) {
 	c := auth.ClaimsFromContext(r.Context())
-	_ = s.st.Mutate(func(st *store.State) error {
+	if err := s.st.Mutate(func(st *store.State) error {
 		for i := range st.Alerts {
 			st.Alerts[i].Status = "ack"
 		}
 		return nil
-	})
-	s.recordAudit(c.DisplayName, "", "管理员操作", "全部确认告警", "告警中心", r.RemoteAddr, "成功", nil, nil)
+	}); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
+	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "全部确认告警", "告警中心", r.RemoteAddr, "成功", nil, nil); err != nil {
+		writeFailure(w, 503, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
