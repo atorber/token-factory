@@ -45,7 +45,7 @@ func (s *Service) runWrite(ctx context.Context, scope, key, digest string, fn fu
 	return s.db.Commit(ctx, platform.Operation{Scope: scope, Key: key, PayloadDigest: digest}, fn)
 }
 
-func (s *Service) writeResult(w http.ResponseWriter, subject, action string, res platform.Result, err error) {
+func (s *Service) writeResult(w http.ResponseWriter, res platform.Result, err error) {
 	if err != nil {
 		if errors.Is(err, ErrIdempotencyConflict) {
 			writeAPIError(w, http.StatusConflict, CodeIdempotencyConflict, "幂等键内容冲突", newTrace(), false, nil)
@@ -54,36 +54,75 @@ func (s *Service) writeResult(w http.ResponseWriter, subject, action string, res
 		}
 		return
 	}
-	// A replay skips the callback. Project both first responses and replays
-	// using one newly committed authorization snapshot, never the original grant.
-	if res.Status >= 200 && res.Status < 300 {
-		var body map[string]json.RawMessage
-		if err := json.Unmarshal(res.Body, &body); err != nil {
-			writeAPIError(w, 503, CodeUnavailable, "回执不可用", newTrace(), true, nil)
-			return
-		}
-		allowed := false
-		s.db.ReadIdentity(func(state domain.IdentityState) {
-			if authorizeState(state, subject, action, factoryScope(), nil) != nil {
-				return
-			}
-			allowed = true
-			for field := range body {
-				if authorizeState(state, subject, action, factoryScope(), []string{field}) != nil {
-					delete(body, field)
-				}
-			}
-		})
-		if !allowed {
-			writeAPIError(w, 403, CodeForbidden, "越权访问", newTrace(), false, nil)
-			return
-		}
-		res.Body = marshalBody(body)
-	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(res.Status)
 	_, _ = w.Write(res.Body)
 	_, _ = w.Write([]byte("\n"))
+}
+
+// finishWrite post-processes a write result (fresh or replayed) through
+// FilterReplayResult so both new responses and replay receipts are re-checked
+// against the latest committed permissions and filtered by current fields.
+func (s *Service) finishWrite(w http.ResponseWriter, r *http.Request, subject, action string, scope domain.Scope, res platform.Result, err error) {
+	if err == nil {
+		res = s.FilterReplayResult(r.Context(), subject, action, scope, res)
+	}
+	s.writeResult(w, res, err)
+}
+
+// FilterReplayResult is the identity-side guard for idempotent replay: it
+// re-authorizes the subject against the latest committed state and re-filters
+// the response body by the current effective fields. A revoked grant turns a
+// replay into 403; a narrowed field whitelist strips now-hidden fields so the
+// original over-scoped receipt is never returned verbatim.
+func (s *Service) FilterReplayResult(_ context.Context, subject, action string, scope domain.Scope, res platform.Result) platform.Result {
+	if res.Status < 200 || res.Status >= 300 {
+		return res
+	}
+	var st domain.IdentityState
+	s.db.ReadIdentity(func(x domain.IdentityState) { st = x })
+	if authorizeState(st, subject, action, scope, nil) != nil {
+		return platform.Result{Status: http.StatusForbidden, Body: marshalBody(errorBody(CodeForbidden, "权限已变化，重放被拒绝", newTrace(), false, nil))}
+	}
+	fields, whole, ok := fieldsState(st, subject, action, scope)
+	if !ok {
+		// No visible fields under the current grants: an empty field whitelist
+		// must never expand into the original receipt body.
+		return platform.Result{Status: http.StatusForbidden, Body: marshalBody(errorBody(CodeForbidden, "当前权限无可访问字段", newTrace(), false, nil))}
+	}
+	if whole {
+		return res
+	}
+	allowed := make(map[string]struct{}, len(fields))
+	for _, f := range fields {
+		allowed[f] = struct{}{}
+	}
+	var v any
+	if json.Unmarshal(res.Body, &v) != nil {
+		return res
+	}
+	filtered := filterReplayJSON(v, allowed)
+	return platform.Result{Status: res.Status, Body: marshalBody(filtered)}
+}
+
+func filterReplayJSON(v any, allowed map[string]struct{}) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, val := range t {
+			if _, ok := allowed[k]; ok {
+				out[k] = val
+			}
+		}
+		return out
+	case []any:
+		for i := range t {
+			t[i] = filterReplayJSON(t[i], allowed)
+		}
+		return t
+	default:
+		return v
+	}
 }
 
 // writeCommitParameters gathers the common write preconditions (idempotency key,
@@ -162,7 +201,7 @@ func (s *Service) handleCreateDepartment(w http.ResponseWriter, r *http.Request)
 		tx.Emit(s.event(platform.Event{Type: "DepartmentCreated"}, dept.ID, 1, now, traceID))
 		return platform.Result{Status: http.StatusCreated, Body: marshalBody(dept)}, nil
 	})
-	s.writeResult(w, subject, "department.manage", res, err)
+	s.finishWrite(w, r, subject, "department.manage", factoryScope(), res, err)
 }
 
 // ---- members ----
@@ -229,7 +268,7 @@ func (s *Service) handleCreateMember(w http.ResponseWriter, r *http.Request) {
 		tx.Emit(s.event(platform.Event{Type: "MembershipChanged"}, m.ID, 1, now, traceID))
 		return platform.Result{Status: http.StatusCreated, Body: marshalBody(m)}, nil
 	})
-	s.writeResult(w, subject, "member.manage", res, err)
+	s.finishWrite(w, r, subject, "member.manage", factoryScope(), res, err)
 }
 
 func (s *Service) handleUpdateMember(w http.ResponseWriter, r *http.Request) {
@@ -284,7 +323,7 @@ func (s *Service) handleUpdateMember(w http.ResponseWriter, r *http.Request) {
 		}
 		return platform.Result{Status: http.StatusNotFound, Body: marshalBody(errorBody(CodeNotFound, "成员不存在", traceID, false, nil))}, nil
 	})
-	s.writeResult(w, subject, "member.manage", res, err)
+	s.finishWrite(w, r, subject, "member.manage", factoryScope(), res, err)
 }
 
 // ---- role grants ----
@@ -357,7 +396,7 @@ func (s *Service) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 		tx.Emit(s.event(platform.Event{Type: "RoleGranted"}, g.ID, 1, now, traceID))
 		return platform.Result{Status: http.StatusCreated, Body: marshalBody(g)}, nil
 	})
-	s.writeResult(w, subject, "grant.manage", res, err)
+	s.finishWrite(w, r, subject, "grant.manage", factoryScope(), res, err)
 }
 
 func (s *Service) handleRevokeGrant(w http.ResponseWriter, r *http.Request) {
@@ -412,7 +451,7 @@ func (s *Service) handleRevokeGrant(w http.ResponseWriter, r *http.Request) {
 		}
 		return platform.Result{Status: http.StatusNotFound, Body: marshalBody(errorBody(CodeNotFound, "授权不存在", traceID, false, nil))}, nil
 	})
-	s.writeResult(w, subject, "grant.manage", res, err)
+	s.finishWrite(w, r, subject, "grant.manage", factoryScope(), res, err)
 }
 
 // ---- validation ----

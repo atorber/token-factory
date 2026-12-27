@@ -3,6 +3,7 @@ package identity
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"token-factory/internal/auth"
 	"token-factory/internal/domain"
@@ -27,6 +28,13 @@ type Service struct {
 
 	// Demo API key plaintexts to block on the /v1 data plane in production.
 	demoKeys map[string]struct{}
+
+	// Server-resolved ownership for legacy single-resource routes.
+	ownership OwnershipResolver
+
+	// How often an active SSE connection re-checks its stream grant so a
+	// revocation disconnects even when no further event arrives.
+	streamRevokeInterval time.Duration
 }
 
 type Option func(*Service)
@@ -52,15 +60,26 @@ func WithDemoKeys(keys ...string) Option {
 	}
 }
 
+// WithStreamRevokeInterval overrides the revocation re-check interval for
+// active SSE connections (default 150ms).
+func WithStreamRevokeInterval(d time.Duration) Option {
+	return func(s *Service) {
+		if d > 0 {
+			s.streamRevokeInterval = d
+		}
+	}
+}
+
 // New constructs the identity service. db must implement platform.Transactions
 // (Track B's *store.Store). In production, demo identity switching and demo
 // keys are disabled through Wrap and the /v2 surface.
 func New(db platform.Transactions, authMgr *auth.Manager, production bool, opts ...Option) *Service {
 	s := &Service{
-		db:         db,
-		authMgr:    authMgr,
-		production: production,
-		demoKeys:   make(map[string]struct{}),
+		db:                   db,
+		authMgr:              authMgr,
+		production:           production,
+		demoKeys:             make(map[string]struct{}),
+		streamRevokeInterval: 150 * time.Millisecond,
 	}
 	for _, o := range opts {
 		o(s)
@@ -143,12 +162,12 @@ func (s *Service) Wrap(next http.Handler) http.Handler {
 			return
 		}
 
-		// Legacy sensitive read/export routes are checked against the identity
-		// grants for the effective (factory, tenant) scope.
-		if action, ok := legacyReadAction(path); ok {
-			if !s.authorizeLegacyPath(w, r, action) {
-				return
-			}
+		// Legacy sensitive read/list/detail/export/download routes and the
+		// price-publish write entry are enforced against the identity policy
+		// with server-resolved ownership and per-row/per-field filtering.
+		if rule, params := matchLegacyRule(r.Method, path); rule != nil {
+			s.serveLegacyRule(w, r, next, rule, params)
+			return
 		}
 
 		// Production refuses demo API keys on the data plane.
@@ -163,28 +182,6 @@ func (s *Service) Wrap(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
-}
-
-// legacyReadAction maps a legacy GET route to the identity action required to
-// read or export it. Unknown paths are left untouched by Wrap (the inner
-// handler still applies its legacy role checks).
-func legacyReadAction(path string) (string, bool) {
-	switch {
-	case path == "/api/v1/production/requests":
-		return "request.read", true
-	case path == "/api/v1/enterprise/usage":
-		return "request.read", true
-	case path == "/api/v1/enterprise/billing":
-		return "bill.read", true
-	case path == "/api/v1/ops/audit":
-		return "audit.read", true
-	case strings.HasPrefix(path, "/api/v1/production/batches/") && strings.HasSuffix(path, "/download"):
-		return "export", true
-	case path == "/api/v1/ops/tenants":
-		return "factory.read", true
-	default:
-		return "", false
-	}
 }
 
 // effectiveScope derives the (factory, tenant) scope that a legacy request
@@ -209,20 +206,4 @@ func (s *Service) effectiveScope(r *http.Request, subject string) domain.Scope {
 		scope.ProjectID = p
 	}
 	return scope
-}
-
-// authorizeLegacyPath authorizes a legacy read/export request and writes a 403
-// error without leaking data when denied.
-func (s *Service) authorizeLegacyPath(w http.ResponseWriter, r *http.Request, action string) bool {
-	subject, ok := s.subjectFromRequest(r)
-	if !ok {
-		writeAPIError(w, http.StatusUnauthorized, CodeUnauthenticated, "请先登录", newTrace(), false, nil)
-		return false
-	}
-	scope := s.effectiveScope(r, subject)
-	if err := s.Authorize(r.Context(), subject, action, scope, nil); err != nil {
-		writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
-		return false
-	}
-	return true
 }

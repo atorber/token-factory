@@ -104,12 +104,13 @@ func run() (result error) {
 	done := wk.Start(ctx)
 
 	srv := api.NewServer(st, mgr, compProvider, meterEngine, gw, wk, broker, webDistDir)
+	srv.AttachIdentity(svc)
 	if demo {
 		srv.EnableDemo()
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register)),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}

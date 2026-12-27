@@ -49,7 +49,8 @@ func integrated(t *testing.T, hook platform.FaultHook) (*store.Store, http.Handl
 	meter := metering.NewEngine(st)
 	srv := api.NewServer(st, mgr, comp, meter, gateway.New(st, meter, broker), worker.New(st, comp, broker, t.TempDir()), broker, "")
 	srv.EnableDemo()
-	return st, svc.Wrap(srv.RoutesWith(svc.Register)), dir
+	srv.AttachIdentity(svc)
+	return st, svc.Wrap(srv.RoutesWith(svc.Register, srv.RegisterDiscountSubmit(svc))), dir
 }
 func postOnce(h http.Handler, path, token, body, key string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
