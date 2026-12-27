@@ -14,6 +14,7 @@ import (
 	"token-factory/internal/domain"
 	"token-factory/internal/gateway"
 	"token-factory/internal/metering"
+	"token-factory/internal/platform"
 	"token-factory/internal/sse"
 	"token-factory/internal/store"
 	"token-factory/internal/worker"
@@ -53,7 +54,15 @@ func NewServer(
 }
 
 func (s *Server) Routes() http.Handler {
+	return s.RoutesWith()
+}
+
+// RoutesWith mounts additional modules before applying the common HTTP wrapper.
+func (s *Server) RoutesWith(modules ...platform.RegisterRoutes) http.Handler {
 	mux := http.NewServeMux()
+	for _, register := range modules {
+		register(mux)
+	}
 
 	// Health
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
