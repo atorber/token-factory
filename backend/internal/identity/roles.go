@@ -24,6 +24,11 @@ var roleActions = map[string][]string{
 // production; the demo seed grants them explicitly for regression compatibility.
 var legacyReadActions = []string{"request.read", "usage.read", "cost.read", "profit.read", "bill.read", "export", "stream"}
 
+// Legacy ops write actions granted to the demo platform operator so the old
+// console price/product flows keep working in non-production mode. The
+// "admin" contract role intentionally excludes finance/commerce actions.
+var legacyOpsWriteActions = []string{"price.publish", "product.write"}
+
 var knownRoles = func() map[string]struct{} {
 	m := make(map[string]struct{}, len(roleActions))
 	for r := range roleActions {

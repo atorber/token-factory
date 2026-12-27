@@ -34,6 +34,23 @@ func scopeMatches(g, want domain.Scope) bool {
 // (subject, action, scope) within st: grant not revoked, subject holds an
 // enabled membership in the grant's department, action and scope match.
 func matchGrants(st domain.IdentityState, subject, action string, scope domain.Scope) (allow, deny []domain.RoleGrant) {
+	return matchGrantsWith(st, subject, action, scope, scopeMatches)
+}
+
+// scopeMatchesTop ignores project/resource narrowing on the grant. It is used
+// for request-level list authorization so a project/resource-scoped grant can
+// call a list endpoint and per-row filtering then narrows the rows.
+func scopeMatchesTop(g, want domain.Scope) bool {
+	if g.FactoryID != want.FactoryID {
+		return false
+	}
+	if g.TenantID != "" && g.TenantID != want.TenantID {
+		return false
+	}
+	return true
+}
+
+func matchGrantsWith(st domain.IdentityState, subject, action string, scope domain.Scope, match func(g, want domain.Scope) bool) (allow, deny []domain.RoleGrant) {
 	enabled := make(map[string]bool)
 	for _, m := range st.Members {
 		if m.Subject == subject && m.Enabled {
@@ -47,7 +64,7 @@ func matchGrants(st domain.IdentityState, subject, action string, scope domain.S
 		if !enabled[g.Department] {
 			continue
 		}
-		if !scopeMatches(g.Scope, scope) {
+		if !match(g.Scope, scope) {
 			continue
 		}
 		if g.Effect == "deny" {
@@ -59,10 +76,24 @@ func matchGrants(st domain.IdentityState, subject, action string, scope domain.S
 	return allow, deny
 }
 
+func authorizeStateTop(st domain.IdentityState, subject, action string, scope domain.Scope, fields []string) error {
+	allow, deny := matchGrantsWith(st, subject, action, scope, scopeMatchesTop)
+	return authorizeGrants(allow, deny, fields)
+}
+
+func fieldsStateTop(st domain.IdentityState, subject, action string, scope domain.Scope) (fields []string, whole bool, ok bool) {
+	allow, deny := matchGrantsWith(st, subject, action, scope, scopeMatchesTop)
+	return fieldsForGrants(allow, deny, action)
+}
+
 // authorizeState evaluates the authorization policy purely against a state
 // snapshot so it can be re-checked inside a write transaction.
 func authorizeState(st domain.IdentityState, subject, action string, scope domain.Scope, fields []string) error {
 	allow, deny := matchGrants(st, subject, action, scope)
+	return authorizeGrants(allow, deny, fields)
+}
+
+func authorizeGrants(allow, deny []domain.RoleGrant, fields []string) error {
 	if len(allow) == 0 {
 		return ErrForbidden
 	}
@@ -83,6 +114,19 @@ func authorizeState(st domain.IdentityState, subject, action string, scope domai
 		}
 	}
 	return nil
+}
+
+// fieldBearingActions are the data-read actions whose grants carry an explicit
+// visible-field whitelist. Per the contract, an empty fields list on these
+// actions means "no fields visible" and MUST NOT expand to all fields; only
+// field-less action grants treat an empty list as a whole-action grant.
+var fieldBearingActions = map[string]struct{}{
+	"request.read": {}, "usage.read": {}, "cost.read": {}, "profit.read": {}, "bill.read": {},
+}
+
+func isFieldBearingAction(action string) bool {
+	_, ok := fieldBearingActions[action]
+	return ok
 }
 
 // unionFields merges the visible-field whitelists across allow grants for the
@@ -118,17 +162,21 @@ func (s *Service) AllowedFields(subject, action string, scope domain.Scope) (fie
 
 func fieldsState(st domain.IdentityState, subject, action string, scope domain.Scope) (fields []string, whole bool, ok bool) {
 	allow, deny := matchGrants(st, subject, action, scope)
+	return fieldsForGrants(allow, deny, action)
+}
+
+func fieldsForGrants(allow, deny []domain.RoleGrant, action string) (fields []string, whole bool, ok bool) {
 	if len(allow) == 0 {
 		return nil, false, false
 	}
 	for _, g := range deny {
 		if len(g.Fields) == 0 {
-			return nil, false, false
+			return nil, false, false // deny with empty fields blocks the whole action
 		}
 	}
 	set := make(map[string]struct{})
 	for _, g := range allow {
-		if len(g.Fields) == 0 {
+		if len(g.Fields) == 0 && !isFieldBearingAction(action) {
 			whole = true
 		}
 		for _, f := range g.Fields {

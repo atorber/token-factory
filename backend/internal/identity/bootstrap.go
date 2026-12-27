@@ -111,6 +111,7 @@ func (s *Service) SeedDemoIdentities(ctx context.Context) error {
 func seedOpsAdmin(st *domain.IdentityState, now, actor, subject, dept string) {
 	upsertMember(st, now, actor, subject, dept)
 	actions := append(append([]string{}, roleActions["admin"]...), legacyReadActions...)
+	actions = append(actions, legacyOpsWriteActions...)
 	for i, action := range dedup(actions) {
 		st.Grants = append(st.Grants, domain.RoleGrant{
 			Metadata:   metadataOf("g-demo-"+subject+"-"+action, uint64(i+1), actor, now),
@@ -167,17 +168,57 @@ func upsertMember(st *domain.IdentityState, now, actor, subject, dept string) {
 }
 
 // fieldsFor returns the field whitelist for read actions; write/action-only
-// actions get an empty list. In the demo seed the data reads are unrestricted
-// (whole fields) by an empty list is reserved for field-less actions, so data
-// reads receive a small explicit whitelist of the fields the old console shows.
+// actions get an empty list. The demo seed exposes the fields the old console
+// renders so wired demo flows keep their columns; narrowly granted production
+// grants list only the fields they expose.
 func fieldsFor(action string) []string {
 	switch action {
 	case "request.read", "usage.read":
-		return []string{"id", "tenantId", "tenant", "project", "model", "status", "createdAt", "inputTokens", "outputTokens", "cachedTokens", "billedAmount", "priceVersionId"}
+		return []string{
+			// InferenceRequest
+			"id", "createdAt", "time", "tenantId", "tenant", "project", "apiKeyId", "key",
+			"productId", "product", "productCode", "model", "ep", "routeStrategy", "routeReason",
+			"in", "out", "cached", "reasoning", "latency", "ttft", "stream", "upstreamMode",
+			"status", "errorMessage", "clientIp", "billedAmount", "priceVersionId",
+			// usage breakdown aggregates
+			"tokens", "reqs", "share",
+			// UsageEvent
+			"idempotencyKey", "requestId", "tenantName", "department", "productName", "modelName",
+			"endpointId", "inputTokens", "outputTokens", "cachedTokens", "reasoningTokens",
+			"modelUsage", "billableUsage", "costUsage", "costAmount", "billableAmount",
+			"isAdjustment", "adjustReason",
+			// TokenQuotaGrant
+			"sourceType", "sourceRef", "totalTokens", "usedTokens", "remainingTokens", "expiresAt",
+			// BatchJob
+			"name", "endpointId", "inputFile", "outputFile", "total", "done", "failed", "running",
+			"concurrency", "priority", "created", "eta", "estimatedCost", "actualCost", "retryCount", "resumable",
+			// Order
+			"packageId", "type", "amount", "tokenAmount", "totalPrice", "price", "priceVersion",
+			"expire", "pay", "contract",
+			// APIKey (masked key + prefix only; never plaintext)
+			"keyPrefix", "allowedProductIds", "rpm", "tpm", "quotaTokens",
+		}
 	case "cost.read", "profit.read":
-		return []string{"id", "tenantId", "tenant", "project", "model", "costAmount", "billableAmount", "amount", "status", "createdAt"}
+		return []string{
+			"id", "createdAt", "time", "tenantId", "tenant", "tenantName", "project", "projectId",
+			"department", "model", "modelName", "productName", "status", "amount",
+			"costUsage", "costAmount", "billableUsage", "billableAmount", "modelUsage", "priceVersionId",
+		}
 	case "bill.read":
-		return []string{"id", "period", "tenantId", "tenant", "amount", "status", "issuedAt"}
+		return []string{
+			// Bill
+			"id", "period", "tenantId", "tenant", "tenantName", "inputTokens", "outputTokens",
+			"cachedTokens", "amount", "status", "date", "type",
+			// UsageEvent (usageDetails)
+			"idempotencyKey", "requestId", "project", "department", "apiKeyId", "productId",
+			"productName", "modelName", "endpointId", "reasoningTokens", "modelUsage",
+			"billableUsage", "costUsage", "costAmount", "billableAmount", "priceVersionId",
+			"isAdjustment", "adjustReason", "createdAt",
+			// Invoice
+			"billId", "invoiceType", "title", "taxNo", "email", "appliedAt",
+			// LedgerEntry
+			"time", "description", "cashDelta", "quotaDelta", "cashBalance", "referenceId", "immutableRef",
+		}
 	default:
 		return []string{}
 	}

@@ -6,14 +6,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"token-factory/internal/domain"
 )
 
 // serveStream applies the same authorization policy to the legacy SSE surface:
 // the connection is authorized for the stream action, every event frame is
-// re-filtered against the subject's current tenant scope, and a revocation is
-// detected on the next frame to drop the affected subscription immediately.
+// re-evaluated against the subject's current grants for that event's scope and
+// fields, and a revocation immediately cancels the affected connection (both on
+// the next frame and via a lightweight periodic re-check).
 func (s *Service) serveStream(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	subject, ok := s.subjectFromRequest(r)
 	if !ok {
@@ -38,6 +40,28 @@ func (s *Service) serveStream(w http.ResponseWriter, r *http.Request, next http.
 		s:              s,
 		subject:        subject,
 	}
+
+	// Periodic re-check so a revoked grant disconnects an idle subscription.
+	interval := s.streamRevokeInterval
+	if interval <= 0 {
+		interval = 150 * time.Millisecond
+	}
+	go func() {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := s.Authorize(ctx, subject, "stream", connScope, nil); err != nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+
 	next.ServeHTTP(sw, r.WithContext(ctx))
 }
 
@@ -49,11 +73,12 @@ type sseFilterWriter struct {
 	s           *Service
 	subject     string
 	buf         []byte
-	dropped     bool
 }
 
 func (w *sseFilterWriter) Flush() {
-	w.httpFlusher.Flush()
+	if w.httpFlusher != nil {
+		w.httpFlusher.Flush()
+	}
 }
 
 func (w *sseFilterWriter) Write(p []byte) (int, error) {
@@ -66,8 +91,8 @@ func (w *sseFilterWriter) Write(p []byte) (int, error) {
 		}
 		line := strings.TrimRight(string(w.buf[:idx]), "\r")
 		w.buf = w.buf[idx+1:]
-		if w.sseLineAllowed(line) {
-			out.WriteString(line)
+		if rewritten, keep := w.processLine(line); keep {
+			out.WriteString(rewritten)
 			out.WriteByte('\n')
 		}
 	}
@@ -79,97 +104,142 @@ func (w *sseFilterWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// sseLineAllowed decides whether a single SSE line may reach the subscriber and
-// cancels the connection the moment the subject loses stream access.
-func (w *sseFilterWriter) sseLineAllowed(line string) bool {
-	// Control / event lines and heartbeats carry no business payload.
+// processLine re-evaluates each SSE line: control frames pass through, and
+// business events are filtered by the subject's current stream scope/fields.
+func (w *sseFilterWriter) processLine(line string) (string, bool) {
 	if line == "" || strings.HasPrefix(line, ":") || strings.HasPrefix(line, "event:") {
-		return true
+		return line, true
 	}
 	if !strings.HasPrefix(line, "data:") {
-		return true
+		return line, true
 	}
 	payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 	if payload == "" || payload == "[DONE]" {
-		return true
+		return line, true
 	}
-
-	wildcard, tenants := w.s.streamTenants(w.subject)
-	if !wildcard && len(tenants) == 0 {
-		// Grant revoked or membership disabled: drop the subscription.
-		w.cancel()
-		return false
-	}
-
 	var ev map[string]json.RawMessage
 	if json.Unmarshal([]byte(payload), &ev) != nil {
-		return false
+		return "", false
 	}
-	// Control payloads (e.g. the "connected" greeting) have no payload envelope.
 	rawPayload, hasPayload := ev["payload"]
 	if !hasPayload {
-		return true
+		return line, true // connected greeting / control envelope
 	}
-	tenant := tenantOfEvent(rawPayload)
-	if tenant == "" {
-		// Events without a tenant are platform-scoped: only factory-wide
-		// subscribers (wildcard stream grant) may see them.
-		return wildcard
+
+	var st domain.IdentityState
+	w.s.db.ReadIdentity(func(s domain.IdentityState) { st = s })
+
+	scope := eventScopeOf(rawPayload, w.ctx)
+	policy, ok := streamFieldPolicy(&st, w.subject, scope)
+	if !ok {
+		// The event is outside the subject's current stream scope. If the
+		// subject has lost all stream access, drop the subscription too.
+		if !streamAnyAccess(&st, w.subject) {
+			w.cancel()
+		}
+		return "", false
 	}
-	if wildcard {
-		return true
+	if policy.whole {
+		return line, true
 	}
-	return tenants[tenant]
+	filtered, ok := filterEventPayload(rawPayload, policy)
+	if !ok {
+		return "", false
+	}
+	ev["payload"] = filtered
+	rewritten, err := json.Marshal(ev)
+	if err != nil {
+		return "", false
+	}
+	return "data: " + string(rewritten), true
 }
 
-// tenantOfEvent extracts the tenant of a broker event payload. Data-plane
-// request/batch events carry tenantId; identity events carry scope.tenantId.
-func tenantOfEvent(raw json.RawMessage) string {
+func streamFieldPolicy(st *domain.IdentityState, subject string, scope domain.Scope) (fieldSet, bool) {
+	f, whole, ok := fieldsState(*st, subject, "stream", scope)
+	if !ok {
+		return fieldSet{}, false
+	}
+	return toFieldSet(f, whole, ok), true
+}
+
+func streamAnyAccess(st *domain.IdentityState, subject string) bool {
+	enabled := map[string]bool{}
+	for _, m := range st.Members {
+		if m.Subject == subject && m.Enabled {
+			enabled[m.Department] = true
+		}
+	}
+	for _, g := range st.Grants {
+		if g.Revoked || g.Subject != subject || g.Action != "stream" || g.Effect == "deny" || !enabled[g.Department] {
+			continue
+		}
+		if g.Scope.FactoryID == "" || g.Scope.FactoryID == domain.DefaultFactoryID {
+			return true
+		}
+	}
+	return false
+}
+
+func eventScopeOf(raw json.RawMessage, _ context.Context) domain.Scope {
+	sc := domain.Scope{FactoryID: domain.DefaultFactoryID}
 	var m map[string]json.RawMessage
 	if json.Unmarshal(raw, &m) != nil {
+		return sc
+	}
+	readStr := func(key string) string {
+		if v, ok := m[key]; ok {
+			var s string
+			if json.Unmarshal(v, &s) == nil {
+				return s
+			}
+		}
 		return ""
 	}
-	if v, ok := m["tenantId"]; ok {
-		var s string
-		if json.Unmarshal(v, &s) == nil {
-			return s
+	if v := readStr("factoryId"); v != "" {
+		sc.FactoryID = v
+	}
+	sc.TenantID = readStr("tenantId")
+	sc.ProjectID = readStr("projectId")
+	sc.ResourceID = readStr("resourceId")
+	if sub, ok := m["scope"]; ok {
+		var nested domain.Scope
+		if json.Unmarshal(sub, &nested) == nil {
+			if sc.TenantID == "" {
+				sc.TenantID = nested.TenantID
+			}
+			if sc.ProjectID == "" {
+				sc.ProjectID = nested.ProjectID
+			}
+			if sc.ResourceID == "" {
+				sc.ResourceID = nested.ResourceID
+			}
+			if nested.FactoryID != "" {
+				sc.FactoryID = nested.FactoryID
+			}
 		}
 	}
-	if sc, ok := m["scope"]; ok {
-		var o domain.Scope
-		if json.Unmarshal(sc, &o) == nil {
-			return o.TenantID
-		}
-	}
-	return ""
+	return sc
 }
 
-// streamTenants returns the tenant visibility of the subject's current stream
-// grants. wildcard=true means the subject holds a factory-wide stream grant.
-func (s *Service) streamTenants(subject string) (wildcard bool, tenants map[string]bool) {
-	tenants = make(map[string]bool)
-	s.db.ReadIdentity(func(st domain.IdentityState) {
-		enabled := make(map[string]bool)
-		for _, m := range st.Members {
-			if m.Subject == subject && m.Enabled {
-				enabled[m.Department] = true
-			}
+func filterEventPayload(raw json.RawMessage, policy fieldSet) (json.RawMessage, bool) {
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) != nil {
+		return nil, false
+	}
+	out := make(map[string]any, len(obj))
+	for k, v := range obj {
+		if _, sensitive := sensitiveKeys[strings.ToLower(k)]; sensitive {
+			continue
 		}
-		for _, g := range st.Grants {
-			if g.Revoked || g.Subject != subject || g.Action != "stream" || g.Effect == "deny" || !enabled[g.Department] {
-				continue
-			}
-			if g.Scope.FactoryID != "" && g.Scope.FactoryID != domain.DefaultFactoryID {
-				continue
-			}
-			if g.Scope.TenantID == "" {
-				wildcard = true
-			} else {
-				tenants[g.Scope.TenantID] = true
-			}
+		if policy.permits(k) {
+			out[k] = v
 		}
-	})
-	return wildcard, tenants
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, false
+	}
+	return b, true
 }
 
 // serveStrippedMe serves /api/v1/auth/me in production with the demo API key

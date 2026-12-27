@@ -255,12 +255,12 @@ func TestMembersAndGrantsFlow(t *testing.T) {
 func TestSelfEscalationDenied(t *testing.T) {
 	_, _, mgr, h := v2Serve(t, false)
 	admin := signToken(t, mgr, legacyAdminUser, "admin", domain.RolePlatformAdmin, "")
-	// admin cannot grant itself finance/export rights it does not hold via the
-	// admin role (admin demo seed also holds legacy reads, so use price.publish
-	// which is commerce-only and never held by the demo admin).
+	// admin cannot grant itself finance rights it does not hold via the admin
+	// role (the demo seed grants legacy reads + price.publish, but never
+	// finance-only actions such as allocation.write).
 	rec := v2DoBody(t, h, "POST", "/api/v2/role-grants", admin, map[string]any{
-		"subject": legacyAdminUser, "department": defaultDeptID, "role": "commerce", "action": "price.publish",
-		"scope": domain.Scope{FactoryID: domain.DefaultFactoryID}, "fields": []string{}, "effect": "allow", "reason": "自授价格权",
+		"subject": legacyAdminUser, "department": defaultDeptID, "role": "finance", "action": "allocation.write",
+		"scope": domain.Scope{FactoryID: domain.DefaultFactoryID}, "fields": []string{}, "effect": "allow", "reason": "自授财务权",
 	}, "Idempotency-Key: self-1")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("self-escalation should be 403: %d %s", rec.Code, rec.Body.String())
