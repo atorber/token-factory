@@ -46,8 +46,10 @@ func deliveriesFor(strings *[]domain.Delivery, demandID string) []domain.Deliver
 
 // upsertCharges persists base charge lines (which reference the delivery by its
 // external batch id) keyed to the factory's internal delivery id, without
-// duplicating an already recorded line.
-func upsertCharges(st *domain.M1State, delivery domain.Delivery, charges []domain.TrialRentCost, now, actor string) {
+// duplicating an already recorded line. It returns the newly recorded lines so
+// the caller can emit the matching TrialCostRecorded events.
+func upsertCharges(st *domain.M1State, delivery domain.Delivery, charges []domain.TrialRentCost, now, actor string) []domain.TrialRentCost {
+	added := []domain.TrialRentCost{}
 	for _, c := range charges {
 		exists := false
 		for _, e := range st.TrialRentCosts {
@@ -65,7 +67,9 @@ func upsertCharges(st *domain.M1State, delivery domain.Delivery, charges []domai
 			c.Currency = "CNY"
 		}
 		st.TrialRentCosts = append(st.TrialRentCosts, c)
+		added = append(added, c)
 	}
+	return added
 }
 
 func totalAccepted(st domain.M1State, demandID string) int {
@@ -428,8 +432,9 @@ func (s *Service) handleAcceptDelivery(w http.ResponseWriter, r *http.Request) {
 			d.Machine = fresh.Machine
 		}
 		// Record the trial/rent charge line.
+		var addedCharges []domain.TrialRentCost
 		if charges, err := s.mkt.ListCharges(r.Context(), d.ExternalID); err == nil {
-			upsertCharges(st, *d, charges, now, subject)
+			addedCharges = upsertCharges(st, *d, charges, now, subject)
 		}
 		// Advance the demand.
 		for i := range st.ComputeDemands {
@@ -451,11 +456,15 @@ func (s *Service) handleAcceptDelivery(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		appendAudit(ident, now, subject, "delivery.accept", d.ID, req.Inspection, traceID, before, *d)
+		base := deliveryEventBase(d.Revision)
 		tx.Emit(event(platform.Event{Type: "DeliveryAccepted", Payload: marshalBody(map[string]any{
 			"demandId":       d.DemandID,
 			"acceptedCards":  req.AcceptedCards,
 			"remainingCards": remaining,
-		})}, d.ID, d.Revision-1, now, traceID))
+		})}, d.ID, base, now, traceID))
+		for i := range addedCharges {
+			emitTrialCost(tx, d.ID, addedCharges[i], base+1+uint64(i), now, traceID)
+		}
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(map[string]any{
 			"delivery":       *d,
 			"remainingCards": remaining,
@@ -517,8 +526,9 @@ func (s *Service) handleReleaseDelivery(w http.ResponseWriter, r *http.Request) 
 		d.ActorID = subject
 		// Record the final (release settlement) charge and reconcile it against
 		// the base receipt: the last charge line must match the released amount.
+		var addedCharges []domain.TrialRentCost
 		if charges, err := s.mkt.ListCharges(r.Context(), d.ExternalID); err == nil {
-			upsertCharges(st, *d, charges, now, subject)
+			addedCharges = upsertCharges(st, *d, charges, now, subject)
 		}
 		for i := range st.ComputeDemands {
 			if st.ComputeDemands[i].ID == d.DemandID {
@@ -531,9 +541,13 @@ func (s *Service) handleReleaseDelivery(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 		appendAudit(ident, now, subject, "delivery.release", d.ID, req.Reason, traceID, before, *d)
+		base := deliveryEventBase(d.Revision)
 		tx.Emit(event(platform.Event{Type: "ResourceReleased", Payload: marshalBody(map[string]any{
 			"releaseReceipt": d.ReleaseReceipt,
-		})}, d.ID, d.Revision-1, now, traceID))
+		})}, d.ID, base, now, traceID))
+		for i := range addedCharges {
+			emitTrialCost(tx, d.ID, addedCharges[i], base+1+uint64(i), now, traceID)
+		}
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(*d)}, nil
 	})
 	s.writeResult(w, res, err)

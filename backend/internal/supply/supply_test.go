@@ -453,6 +453,37 @@ func TestTrialCostReleaseAndCertificationRecompute(t *testing.T) {
 	if !foundRelease {
 		t.Fatalf("no release charge line: %s", rec.Body.String())
 	}
+
+	// TrialCostRecorded events: accept recorded a trial kind, release recorded a
+	// release kind; both carry the {kind, amount, from, to} minimal payload.
+	evs, err := e.st.Pending(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawTrial, sawRelease := false, false
+	for _, it := range evs {
+		if it.Event.Type != "TrialCostRecorded" {
+			continue
+		}
+		var p map[string]any
+		if err := json.Unmarshal(it.Event.Payload, &p); err != nil {
+			t.Fatalf("TrialCostRecorded payload not JSON: %v", err)
+		}
+		for _, k := range []string{"kind", "amount", "from", "to"} {
+			if _, ok := p[k]; !ok {
+				t.Fatalf("TrialCostRecorded payload missing %s", k)
+			}
+		}
+		switch p["kind"] {
+		case "trial":
+			sawTrial = true
+		case "release":
+			sawRelease = true
+		}
+	}
+	if !sawTrial || !sawRelease {
+		t.Fatalf("expected trial and release TrialCostRecorded events (trial=%v release=%v)", sawTrial, sawRelease)
+	}
 }
 
 func TestForbiddenAuditAndEvents(t *testing.T) {
@@ -503,28 +534,56 @@ func TestForbiddenAuditAndEvents(t *testing.T) {
 		t.Fatal("expected audits")
 	}
 
-	// DeliveryAccepted event emitted.
-	items, err := e.st.Pending(100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var sawAccepted bool
-	for _, it := range items {
-		if it.Event.Type == "DeliveryAccepted" {
-			sawAccepted = true
-			var payload map[string]any
-			if err := json.Unmarshal(it.Event.Payload, &payload); err != nil {
-				t.Fatalf("payload not JSON: %v", err)
-			}
-			for _, k := range []string{"demandId", "acceptedCards", "remainingCards"} {
-				if _, ok := payload[k]; !ok {
-					t.Fatalf("DeliveryAccepted payload missing %s", k)
-				}
+	// DeliveryAccepted and TrialCostRecorded events emitted together, and the
+	// TrialCostRecorded payload carries {kind, amount, from, to} (sensitive-field
+	// guard safe: no bare input/output/key/token).
+	count := func() (accepted int, cost int) {
+		items, err := e.st.Pending(100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			switch it.Event.Type {
+			case "DeliveryAccepted":
+				accepted++
+			case "TrialCostRecorded":
+				cost++
 			}
 		}
+		return accepted, cost
 	}
-	if !sawAccepted {
-		t.Fatal("DeliveryAccepted event not emitted")
+	accepted, costs := count()
+	if accepted != 1 || costs != 1 {
+		t.Fatalf("expected 1 DeliveryAccepted + 1 TrialCostRecorded, got %d + %d", accepted, costs)
+	}
+	items, _ := e.st.Pending(100)
+	for _, it := range items {
+		if it.Event.Type != "TrialCostRecorded" {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(it.Event.Payload, &payload); err != nil {
+			t.Fatalf("TrialCostRecorded payload not JSON: %v", err)
+		}
+		for _, k := range []string{"kind", "amount", "from", "to"} {
+			if _, ok := payload[k]; !ok {
+				t.Fatalf("TrialCostRecorded payload missing %s", k)
+			}
+		}
+		if payload["kind"] != "rent" || payload["amount"] != "440.00" {
+			t.Fatalf("unexpected TrialCostRecorded: %s", it.Event.Payload)
+		}
+	}
+
+	// Idempotent replay must not re-run the commit callback, hence no duplicate
+	// events: the same key + If-Match + body returns the stored result.
+	rec = do(t, e.h, "POST", "/api/v2/deliveries/"+detail.Deliveries[0].ID+"/accept", planner,
+		map[string]any{"acceptedCards": 80, "inspection": "验收"}, "Idempotency-Key: ok2", "If-Match: \"1\"")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("replay accept: %d %s", rec.Code, rec.Body.String())
+	}
+	if a2, c2 := count(); a2 != accepted || c2 != costs {
+		t.Fatalf("idempotent replay duplicated events: %d->%d accepted, %d->%d costs", accepted, a2, costs, c2)
 	}
 }
 

@@ -168,6 +168,28 @@ func event(base platform.Event, aggregateID string, revision uint64, now, traceI
 	return base
 }
 
+// deliveryEventBase returns the first event revision for a delivery change whose
+// metadata revision is rev (rev >= 2). Each change emits the primary event
+// (DeliveryAccepted or ResourceReleased) followed by one TrialCostRecorded per
+// newly recorded charge line, so the stream revisions are consecutive starting
+// at 2·rev-3. The first event on a stream must be revision 1: a delivery is
+// created at revision 1, its first accept bumps to rev 2 and emits revisions 1
+// and 2.
+func deliveryEventBase(rev uint64) uint64 { return 2*rev - 3 }
+
+// emitTrialCost emits a TrialCostRecorded event (M1-CONTRACTS §5) for one
+// recorded charge line. The payload carries only the minimal difference
+// {kind, amount, from, to}; none of these field names collide with the store's
+// sensitive-field guard.
+func emitTrialCost(tx platform.Tx, deliveryID string, c domain.TrialRentCost, revision uint64, now, traceID string) {
+	tx.Emit(event(platform.Event{Type: "TrialCostRecorded", Payload: marshalBody(map[string]any{
+		"kind":   c.Kind,
+		"amount": c.Amount,
+		"from":   c.From,
+		"to":     c.To,
+	})}, deliveryID, revision, now, traceID))
+}
+
 // ---- pagination (matches M0: cursor/limit, ascending createdAt,id) ----
 
 func encodeCursor(createdAt, id string) string {
