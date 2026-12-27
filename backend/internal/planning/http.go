@@ -91,6 +91,63 @@ func (s *Service) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 	writeResult(w, res, err)
 }
 
+// ---- GET /api/v2/plans (list) ----
+
+func (s *Service) handleListPlans(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.require(w, r, "plan.read", factoryScope()); !ok {
+		return
+	}
+	scenario := r.URL.Query().Get("scenario")
+	status := r.URL.Query().Get("status")
+	var items []domain.Plan
+	s.db.ReadM2(func(st domain.M2State) {
+		items = make([]domain.Plan, 0)
+		for _, p := range st.Plans {
+			if scenario != "" && p.Scenario != scenario {
+				continue
+			}
+			if status != "" && p.Status != status {
+				continue
+			}
+			items = append(items, p)
+		}
+	})
+	limit, okLimit := limitFrom(r)
+	if !okLimit {
+		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "limit 须在 1–100", newTrace(), false, nil)
+		return
+	}
+	page, next := paginate(items, r.URL.Query().Get("cursor"), limit,
+		func(x domain.Plan) string { return x.CreatedAt },
+		func(x domain.Plan) string { return x.ID })
+	writeList(w, page, next)
+}
+
+// ---- GET /api/v2/plans/{id} (detail) ----
+
+func (s *Service) handleGetPlan(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.require(w, r, "plan.read", factoryScope()); !ok {
+		return
+	}
+	id := r.PathValue("id")
+	var plan domain.Plan
+	found := false
+	s.db.ReadM2(func(st domain.M2State) {
+		for _, p := range st.Plans {
+			if p.ID == id {
+				plan = p
+				found = true
+				break
+			}
+		}
+	})
+	if !found {
+		writeAPIError(w, http.StatusNotFound, CodeNotFound, "plan 不存在", newTrace(), false, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}
+
 // ---- GET /api/v2/plans/{id}/supply-demand ----
 
 func (s *Service) handleSupplyDemand(w http.ResponseWriter, r *http.Request) {
@@ -121,15 +178,20 @@ func (s *Service) handleSupplyDemand(w http.ResponseWriter, r *http.Request) {
 	if we == "" {
 		we = plan.WindowEnd
 	}
+	if ws == "" || we == "" {
+		writeList(w, []domain.SupplyDemand{}, "")
+		return
+	}
 	m1 := s.readM1()
 	var m2 domain.M2State
 	s.db.ReadM2(func(st domain.M2State) { m2 = st })
 	sd := computeSupplyDemand(m1, m2, ws, we)
 	sd.PlanID = id
-	writeJSON(w, http.StatusOK, sd)
+	sd.Metadata = metadataOf("sd-"+id, 1, "", s.clock())
+	writeList(w, []domain.SupplyDemand{sd}, "")
 }
 
-// ---- GET /api/v2/capacity ----
+// ---- GET /api/v2/capacity (ledger list) ----
 
 func (s *Service) handleListCapacity(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.require(w, r, "capacity.read", factoryScope()); !ok {
@@ -138,11 +200,9 @@ func (s *Service) handleListCapacity(w http.ResponseWriter, r *http.Request) {
 	lineID := r.URL.Query().Get("lineId")
 	ws := r.URL.Query().Get("windowStart")
 	we := r.URL.Query().Get("windowEnd")
-	var ledgers []domain.CapacityLedger
-	var slices []domain.CapacitySlice
-	var maint []domain.MaintenanceWindow
+	var items []domain.CapacityLedger
 	s.db.ReadM2(func(st domain.M2State) {
-		ledgers = make([]domain.CapacityLedger, 0)
+		items = make([]domain.CapacityLedger, 0)
 		for _, l := range st.CapacityLedgers {
 			if lineID != "" && l.LineID != lineID {
 				continue
@@ -150,37 +210,54 @@ func (s *Service) handleListCapacity(w http.ResponseWriter, r *http.Request) {
 			if ws != "" && we != "" && !intervalOverlap(l.WindowStart, l.WindowEnd, ws, we) {
 				continue
 			}
-			ledgers = append(ledgers, l)
+			items = append(items, l)
 		}
-		slices = make([]domain.CapacitySlice, 0)
-		for _, sl := range st.CapacitySlices {
-			if lineID != "" && sl.LineID != lineID {
-				continue
-			}
-			if ws != "" && we != "" && !intervalOverlap(sl.WindowStart, sl.WindowEnd, ws, we) {
-				continue
-			}
-			slices = append(slices, sl)
-		}
-		maint = make([]domain.MaintenanceWindow, 0)
+	})
+	limit, okLimit := limitFrom(r)
+	if !okLimit {
+		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "limit 须在 1–100", newTrace(), false, nil)
+		return
+	}
+	page, next := paginate(items, r.URL.Query().Get("cursor"), limit,
+		func(x domain.CapacityLedger) string { return x.CreatedAt },
+		func(x domain.CapacityLedger) string { return x.ID })
+	writeList(w, page, next)
+}
+
+// ---- GET /api/v2/capacity/maintenance ----
+
+func (s *Service) handleListMaintenance(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.require(w, r, "capacity.read", factoryScope()); !ok {
+		return
+	}
+	lineID := r.URL.Query().Get("lineId")
+	var items []domain.MaintenanceWindow
+	s.db.ReadM2(func(st domain.M2State) {
+		items = make([]domain.MaintenanceWindow, 0)
 		for _, mw := range st.MaintenanceWindows {
 			if lineID != "" && mw.LineID != "" && mw.LineID != lineID {
 				continue
 			}
-			maint = append(maint, mw)
+			items = append(items, mw)
 		}
 	})
-	if ledgers == nil {
-		ledgers = []domain.CapacityLedger{}
+	limit, okLimit := limitFrom(r)
+	if !okLimit {
+		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "limit 须在 1–100", newTrace(), false, nil)
+		return
 	}
-	if slices == nil {
-		slices = []domain.CapacitySlice{}
-	}
-	if maint == nil {
-		maint = []domain.MaintenanceWindow{}
-	}
-	writeJSON(w, http.StatusOK, capacityView{WindowStart: ws, WindowEnd: we, Ledgers: ledgers, Slices: slices, Maintenance: maint})
+	page, next := paginate(items, r.URL.Query().Get("cursor"), limit,
+		func(x domain.MaintenanceWindow) string { return x.CreatedAt },
+		func(x domain.MaintenanceWindow) string { return x.ID })
+	writeList(w, page, next)
 }
+
+// ---- GET /api/v2/capacity/{id}/slices ----
+// NOTE: intentionally NOT registered — the UI path /api/v2/capacity/{id}/slices
+// conflicts with the M1 capacity route GET /api/v2/capacity/lines/{id}
+// (ambiguous wildcard overlap). Ledger slices remain reachable via
+// GET /api/v2/reservations/{id}/slices and the reservation sliceIds. Reported to
+// integration for a route renaming decision.
 
 // ---- POST /api/v2/reservations (Reserve) ----
 
@@ -338,7 +415,6 @@ func (s *Service) handleGetReservation(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	var rv domain.Reservation
-	var slices []domain.CapacitySlice
 	found := false
 	s.db.ReadM2(func(st domain.M2State) {
 		for _, x := range st.Reservations {
@@ -348,12 +424,29 @@ func (s *Service) handleGetReservation(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		slices = make([]domain.CapacitySlice, 0)
-		for _, sl := range st.CapacitySlices {
-			for _, sid := range rv.SliceIDs {
-				if sid == sl.ID {
-					slices = append(slices, sl)
-				}
+	})
+	if !found {
+		writeAPIError(w, http.StatusNotFound, CodeNotFound, "reservation 不存在", newTrace(), false, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, rv)
+}
+
+// ---- GET /api/v2/reservations/{id}/slices ----
+
+func (s *Service) handleListReservationSlices(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.require(w, r, "reservation.read", factoryScope()); !ok {
+		return
+	}
+	id := r.PathValue("id")
+	var rv domain.Reservation
+	found := false
+	s.db.ReadM2(func(st domain.M2State) {
+		for _, x := range st.Reservations {
+			if x.ID == id {
+				rv = x
+				found = true
+				break
 			}
 		}
 	})
@@ -361,14 +454,26 @@ func (s *Service) handleGetReservation(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, CodeNotFound, "reservation 不存在", newTrace(), false, nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"reservation": rv, "slices": nonNilSlices(slices)})
-}
-
-func nonNilSlices(s []domain.CapacitySlice) []domain.CapacitySlice {
-	if s == nil {
-		return []domain.CapacitySlice{}
+	var items []domain.CapacitySlice
+	s.db.ReadM2(func(st domain.M2State) {
+		items = make([]domain.CapacitySlice, 0)
+		for _, sl := range st.CapacitySlices {
+			for _, sid := range rv.SliceIDs {
+				if sid == sl.ID {
+					items = append(items, sl)
+				}
+			}
+		}
+	})
+	limit, okLimit := limitFrom(r)
+	if !okLimit {
+		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "limit 须在 1–100", newTrace(), false, nil)
+		return
 	}
-	return s
+	page, next := paginate(items, r.URL.Query().Get("cursor"), limit,
+		func(x domain.CapacitySlice) string { return x.CreatedAt },
+		func(x domain.CapacitySlice) string { return x.ID })
+	writeList(w, page, next)
 }
 
 // ---- POST /api/v2/reservations/{id}/move ----

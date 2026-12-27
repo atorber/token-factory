@@ -297,13 +297,3 @@ func costBaseline(m1 domain.M1State) (*big.Rat, string) {
 	}
 	return big.NewRat(0, 1), ""
 }
-
-// helper for capacity handler: collect the ledger/slice/maintenance view.
-type capacityView struct {
-	LineID      string                     `json:"lineId"`
-	WindowStart string                     `json:"windowStart"`
-	WindowEnd   string                     `json:"windowEnd"`
-	Ledgers     []domain.CapacityLedger    `json:"ledgers"`
-	Slices      []domain.CapacitySlice     `json:"slices"`
-	Maintenance []domain.MaintenanceWindow `json:"maintenanceWindows"`
-}

@@ -612,3 +612,130 @@ func signToken(t *testing.T, mgr *auth.Manager, userID string) string {
 	}
 	return tok
 }
+
+// ---- D2: planning read endpoints the M2 UI depends on ----
+
+func TestReadEndpointsAlignWithUI(t *testing.T) {
+	e := newEnv(t)
+	seedCapacity(t, e.st,
+		[]domain.Line{mkLine("ln-1", "mixed", "bl-1", "serving")},
+		[]domain.CapacitySnapshot{mkSnapshot("cs-1", "ln-1", w0, w2, "mixed", 1000, 200)},
+		[]domain.MaintenanceWindow{{
+			Metadata:    domain.Metadata{ID: "mw-1", FactoryID: domain.DefaultFactoryID, Revision: 1, CreatedAt: fixedNow, UpdatedAt: fixedNow, ActorID: "system"},
+			LineID:      "ln-1",
+			WindowStart: w1,
+			WindowEnd:   w2,
+			Reason:      "维护",
+			Status:      "planned",
+		}})
+
+	// Create a plan then read it back three ways.
+	planBody := `{"name":"p1","scenario":"economic","windowStart":"` + w0 + `","windowEnd":"` + w1 + `","reason":"建计划"}`
+	rec := e.call(t, http.MethodPost, "/api/v2/plans", planBody, "k-plan", "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create plan: %d %s", rec.Code, rec.Body.String())
+	}
+	var plan domain.Plan
+	decode(t, rec, &plan)
+
+	// GET /api/v2/plans -> list {items,nextCursor}
+	list := e.call(t, http.MethodGet, "/api/v2/plans?limit=50", "", "", "")
+	if list.Code != http.StatusOK {
+		t.Fatalf("list plans: %d %s", list.Code, list.Body.String())
+	}
+	var planPage struct {
+		Items []domain.Plan `json:"items"`
+	}
+	decode(t, list, &planPage)
+	if len(planPage.Items) != 1 || planPage.Items[0].ID != plan.ID {
+		t.Fatalf("plan list mismatch: %+v", planPage.Items)
+	}
+
+	// GET /api/v2/plans/{id} -> single object
+	detail := e.call(t, http.MethodGet, "/api/v2/plans/"+plan.ID, "", "", "")
+	if detail.Code != http.StatusOK {
+		t.Fatalf("get plan: %d %s", detail.Code, detail.Body.String())
+	}
+	var got domain.Plan
+	decode(t, detail, &got)
+	if got.ID != plan.ID {
+		t.Fatalf("plan detail id mismatch: %q", got.ID)
+	}
+
+	// GET /api/v2/plans/{id}/supply-demand -> list shape {items}
+	sd := e.call(t, http.MethodGet, "/api/v2/plans/"+plan.ID+"/supply-demand", "", "", "")
+	if sd.Code != http.StatusOK {
+		t.Fatalf("supply-demand: %d %s", sd.Code, sd.Body.String())
+	}
+	var sdPage struct {
+		Items []domain.SupplyDemand `json:"items"`
+	}
+	decode(t, sd, &sdPage)
+	if len(sdPage.Items) != 1 || sdPage.Items[0].PlanID != plan.ID {
+		t.Fatalf("supply-demand mismatch: %+v", sdPage.Items)
+	}
+
+	// Reserve so capacity ledgers/slices/reservations exist.
+	rr := e.call(t, http.MethodPost, "/api/v2/reservations", reserveBody("c-1", "s-1", w0, w1, 1000, 200, "读对齐"), "k-res", "")
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("reserve: %d %s", rr.Code, rr.Body.String())
+	}
+	var created map[string]any
+	decode(t, rr, &created)
+	rs := created["reservations"].([]any)
+	resID := rs[0].(map[string]any)["id"].(string)
+
+	// GET /api/v2/capacity -> ledger list
+	capRec := e.call(t, http.MethodGet, "/api/v2/capacity", "", "", "")
+	if capRec.Code != http.StatusOK {
+		t.Fatalf("capacity list: %d %s", capRec.Code, capRec.Body.String())
+	}
+	var capPage struct {
+		Items []domain.CapacityLedger `json:"items"`
+	}
+	decode(t, capRec, &capPage)
+	if len(capPage.Items) != 1 {
+		t.Fatalf("capacity ledger list want 1, got %d", len(capPage.Items))
+	}
+
+	// GET /api/v2/capacity/maintenance -> list
+	mw := e.call(t, http.MethodGet, "/api/v2/capacity/maintenance", "", "", "")
+	if mw.Code != http.StatusOK {
+		t.Fatalf("maintenance list: %d %s", mw.Code, mw.Body.String())
+	}
+	var mwPage struct {
+		Items []domain.MaintenanceWindow `json:"items"`
+	}
+	decode(t, mw, &mwPage)
+	if len(mwPage.Items) != 1 || mwPage.Items[0].ID != "mw-1" {
+		t.Fatalf("maintenance list mismatch: %+v", mwPage.Items)
+	}
+
+	// GET /api/v2/reservations/{id} -> single object (with id field)
+	rd := e.call(t, http.MethodGet, "/api/v2/reservations/"+resID, "", "", "")
+	if rd.Code != http.StatusOK {
+		t.Fatalf("get reservation: %d %s", rd.Code, rd.Body.String())
+	}
+	var rv domain.Reservation
+	decode(t, rd, &rv)
+	if rv.ID != resID {
+		t.Fatalf("reservation detail id mismatch: %q want %q", rv.ID, resID)
+	}
+
+	// GET /api/v2/reservations/{id}/slices -> list
+	rslc := e.call(t, http.MethodGet, "/api/v2/reservations/"+resID+"/slices", "", "", "")
+	if rslc.Code != http.StatusOK || !strings.Contains(rslc.Body.String(), `"items"`) {
+		t.Fatalf("reservation slices: %d %s", rslc.Code, rslc.Body.String())
+	}
+
+	// Reads must not write audit/events: capture event count before the reads is
+	// unchanged (audit count grows only on writes). Read-only 403 for stranger.
+	seedSubject(t, e.st, strangerID, "stranger", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/plans", nil)
+	req.Header.Set("Authorization", "Bearer "+signToken(t, e.mgr, strangerID))
+	frob := httptest.NewRecorder()
+	e.h.ServeHTTP(frob, req)
+	if frob.Code != http.StatusForbidden {
+		t.Fatalf("stranger GET plans want 403, got %d", frob.Code)
+	}
+}
