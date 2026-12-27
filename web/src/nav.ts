@@ -69,6 +69,16 @@ export const NAV: NavGroup[] = [
       { id: 'ops-audit', ic: '📋', tx: '审计日志' },
     ],
   },
+  {
+    group: '系统管理',
+    items: [
+      { id: 'identity-factory', ic: '🏭', tx: '工厂' },
+      { id: 'identity-departments', ic: '🏢', tx: '部门' },
+      { id: 'identity-members', ic: '🧑‍💼', tx: '人员' },
+      { id: 'identity-roles', ic: '🛡️', tx: '角色与授权' },
+      { id: 'identity-audit', ic: '📋', tx: '审计日志' },
+    ],
+  },
 ];
 
 export const FLOW = [

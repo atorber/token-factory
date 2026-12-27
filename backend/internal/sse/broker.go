@@ -4,12 +4,28 @@ import (
 	"encoding/json"
 	"sync"
 	"time"
+
+	"token-factory/internal/domain"
 )
 
 type Event struct {
-	Type      string `json:"type"`
-	Timestamp string `json:"timestamp"`
-	Payload   any    `json:"payload"`
+	Type      string       `json:"type"`
+	Timestamp string       `json:"timestamp"`
+	Payload   any          `json:"payload"`
+	Scope     *ScopeRef    `json:"scope,omitempty"`
+}
+
+// ScopeRef carries the tenant/owner boundary of an event so an authorized SSE
+// subscriber's per-event filter can drop cross-tenant frames. It is optional;
+// existing Publish callers leave it nil.
+type ScopeRef struct {
+	FactoryID string `json:"factoryId,omitempty"`
+	TenantID  string `json:"tenantId,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+}
+
+func ScopeFor(tenantID string) *ScopeRef {
+	return &ScopeRef{FactoryID: domain.DefaultFactoryID, TenantID: tenantID}
 }
 
 // Broker is an in-process pub/sub hub for SSE real-time updates.
@@ -42,10 +58,17 @@ func (b *Broker) Subscribe() (<-chan []byte, func()) {
 }
 
 func (b *Broker) Publish(eventType string, payload any) {
+	b.PublishScoped(nil, eventType, payload)
+}
+
+// PublishScoped publishes an event carrying its owner scope so authorized
+// subscribers can filter by tenant boundary.
+func (b *Broker) PublishScoped(scope *ScopeRef, eventType string, payload any) {
 	ev := Event{
 		Type:      eventType,
 		Timestamp: time.Now().Format(time.RFC3339),
 		Payload:   payload,
+		Scope:     scope,
 	}
 	data, err := json.Marshal(ev)
 	if err != nil {
