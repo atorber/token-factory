@@ -79,6 +79,22 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    group: '经营批次 M2',
+    items: [
+      { id: 'm2-customer', ic: '👥', tx: '客户', badge: 'M2' },
+      { id: 'm2-opportunity', ic: '🎯', tx: '商机', badge: 'M2' },
+      { id: 'm2-requirement', ic: '📐', tx: '需求', badge: 'M2' },
+      { id: 'm2-quote', ic: '🧾', tx: '报价', badge: 'M2' },
+      { id: 'm2-price', ic: '💰', tx: '价格基础', badge: 'M2' },
+      { id: 'm2-contract', ic: '📜', tx: '合同与开通', badge: 'M2' },
+      { id: 'm2-project', ic: '📦', tx: '项目与权益', badge: 'M2' },
+      { id: 'm2-plan', ic: '📅', tx: '生产计划', badge: 'M2' },
+      { id: 'm2-lowhit', ic: '📉', tx: '低命中压力', badge: 'M2' },
+      { id: 'm2-capacity', ic: '📊', tx: '产能台账', badge: 'M2' },
+      { id: 'm2-reservation', ic: '🔒', tx: '产能锁定', badge: 'M2' },
+    ],
+  },
+  {
     group: '系统管理',
     items: [
       { id: 'identity-factory', ic: '🏭', tx: '工厂' },
