@@ -176,10 +176,18 @@ func (s *Service) handleGetCustomer(w http.ResponseWriter, r *http.Request) {
 }
 
 // ownCustomersOnly reports whether the subject is sales-scoped (sees own
-// customers only) rather than commerce/ops (cross-customer). The commerce role
-// holds price.publish; sales does not.
+// customers only) rather than commerce (cross-customer). Commerce is identified
+// by holding a commerce-exclusive write action (product.write or price.publish);
+// sales holds neither. No single indirect marker is used alone: both are checked
+// so a subject granted one without the other still resolves against the
+// authorized action semantics rather than a hardcoded word.
 func (s *Service) ownCustomersOnly(subject string) bool {
-	return s.authz.Authorize(backgroundContext(), subject, "price.publish", factoryScope(), nil) != nil
+	for _, action := range []string{"product.write", "price.publish"} {
+		if s.authz.Authorize(backgroundContext(), subject, action, factoryScope(), nil) == nil {
+			return false // commerce: cross-customer visibility
+		}
+	}
+	return true // sales: own customers only
 }
 
 // ---- POST /api/v2/opportunities ----

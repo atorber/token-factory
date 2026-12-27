@@ -6,20 +6,27 @@ package identity
 // M1-CONTRACTS.md §4.4 (non-field whole-object read actions, see legacyReadActions
 // note below — they are deliberately NOT added there because they are /api/v2
 // actions, not legacy /api/v1 console reads).
+//
+// The M2 read/write actions are appended per M2-CONTRACTS.md §4.4 (non-field
+// whole-object reads/whole-action writes, not field-bearing — the M0
+// fieldBearingActions whitelist is untouched). opportunity.write and
+// requirement.write are assigned to sales+commerce per §4.1 (P01 collection) and
+// both tracks' fixtures; the frozen §4.4 table lists them only in §4.1's
+// permission column.
 var roleActions = map[string][]string{
 	"owner":          {"goal.write", "budget.write", "profit.read", "export"},
-	"finance":        {"allocation.write", "bill.close", "bill.reverse", "profit.read", "charge.read", "export"},
-	"sales":          {"customer.write", "quote.write", "discount.submit", "cost.read", "request.read", "export", "stream"},
-	"commerce":       {"product.write", "price.publish", "cost.read"},
-	"planner":        {"demand.submit", "offer.read", "demand.read", "charge.read", "capacity.read"},
+	"finance":        {"allocation.write", "bill.close", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read"},
+	"sales":          {"customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "reservation.read", "contract.write", "contract.sign", "discount.submit", "cost.read", "request.read", "export", "stream"},
+	"commerce":       {"product.write", "price.publish", "cost.read", "customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "contract.write", "contract.sign", "contract.activate"},
+	"planner":        {"demand.submit", "offer.read", "demand.read", "charge.read", "capacity.read", "requirement.read", "plan.read", "plan.write", "reservation.read", "reservation.write"},
 	"engineer":       {"recipe.write", "recipe.read", "baseline.read"},
 	"qa":             {"baseline.publish", "recipe.read", "baseline.read"},
-	"ops":            {"line.deploy", "line.isolate", "line.switch", "alert.manage", "request.read", "line.read", "capacity.read", "stream"},
+	"ops":            {"line.deploy", "line.isolate", "line.switch", "alert.manage", "request.read", "line.read", "capacity.read", "stream", "plan.read", "reservation.read", "reservation.write", "contract.activate"},
 	"dispatcher":     {"policy.publish", "line.switch", "request.read", "line.read", "stream"},
 	"admin":          {"factory.read", "department.manage", "member.manage", "grant.manage", "integration.manage", "alert.manage", "audit.read"},
-	"tenant_admin":   {"project.manage", "key.manage"},
-	"developer":      {"invoke", "request.read", "export", "stream"},
-	"tenant_finance": {"bill.read", "invoice.manage", "export"},
+	"tenant_admin":   {"project.manage", "key.manage", "entitlement.read"},
+	"developer":      {"invoke", "request.read", "export", "stream", "entitlement.read"},
+	"tenant_finance": {"bill.read", "invoice.manage", "export", "price.read", "contract.read"},
 }
 
 // Legacy read actions that a platform operator may hold for the old /api/v1
