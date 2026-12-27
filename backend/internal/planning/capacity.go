@@ -226,12 +226,14 @@ func overlapInterval(a, b, c, d string) (start, end string, ok bool) {
 // reserveCore plans and applies the whole reservation set against st — atomically:
 // every required window either fully locks or nothing changes.
 func (s *Service) reserveCore(st *domain.M2State, m1 domain.M1State, actorID, now string, reqs []platform.CapacityRequest) ([]domain.Reservation, []domain.CapacityLedger, *platform.CapacityConflict, error) {
-	// Phase 1: validate and plan every request without mutating st.
+	// Phase 1: validate and plan every request without mutating st. Ledger deltas
+	// are aggregated by (line, windowStart, windowEnd) so multiple service items /
+	// shards that land on the same line+window coalesce into a single CapacityLedger
+	// with a single Version bump (no duplicate ledger ids, no split occupancy).
 	plans := make([]reservationPlan, 0, len(reqs))
-	// track running reserved deltas per ledger for cross-request accounting.
-	pending := map[string]*ledgerDelta{}
+	agg := map[string]*ledgerDelta{}
 	for _, req := range reqs {
-		plan, conflict, err := s.planReservation(st, m1, actorID, now, req, pending, "")
+		plan, conflict, err := s.planReservation(st, m1, actorID, now, req, agg, "")
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -240,49 +242,52 @@ func (s *Service) reserveCore(st *domain.M2State, m1 domain.M1State, actorID, no
 		}
 		plans = append(plans, plan)
 		for i := range plan.ledgers {
-			d := &plan.ledgers[i]
+			d := plan.ledgers[i]
 			key := d.ledger.LineID + "|" + d.ledger.WindowStart + "|" + d.ledger.WindowEnd
-			if p, ok := pending[key]; ok {
-				p.deltaIn += d.deltaIn
-				p.deltaOut += d.deltaOut
-			} else {
-				pending[key] = d
+			p, ok := agg[key]
+			if !ok {
+				p = &ledgerDelta{ledger: d.ledger, index: d.index}
+				agg[key] = p
 			}
+			p.deltaIn += d.deltaIn
+			p.deltaOut += d.deltaOut
 		}
 	}
 
 	// Phase 2: apply (cannot fail).
-	touched := []domain.CapacityLedger{}
 	for _, plan := range plans {
 		if plan.existing {
 			continue
 		}
 		st.Reservations = append(st.Reservations, plan.reservation)
 		st.CapacitySlices = append(st.CapacitySlices, plan.slices...)
-		for _, d := range plan.ledgers {
-			if d.index >= 0 {
-				l := &st.CapacityLedgers[d.index]
-				l.ReservedInputTps += d.deltaIn
-				l.ReservedOutputTps += d.deltaOut
-				l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
-				l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
-				l.Version++
-				l.UpdatedAt = now
-				l.ActorID = actorID
-				touched = append(touched, *l)
-			} else {
-				l := d.ledger
-				l.ReservedInputTps += d.deltaIn
-				l.ReservedOutputTps += d.deltaOut
-				l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
-				l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
-				l.Version = 1
-				l.Metadata = metadataOf(l.ID, 1, actorID, now)
-				st.CapacityLedgers = append(st.CapacityLedgers, l)
-				touched = append(touched, l)
-			}
+	}
+	touched := []domain.CapacityLedger{}
+	for _, d := range agg {
+		if li, ok := findLedger(st, d.ledger.LineID, d.ledger.WindowStart, d.ledger.WindowEnd); ok {
+			l := &st.CapacityLedgers[li]
+			l.ReservedInputTps += d.deltaIn
+			l.ReservedOutputTps += d.deltaOut
+			l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
+			l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
+			l.Version++
+			l.UpdatedAt = now
+			l.ActorID = actorID
+			touched = append(touched, *l)
+		} else {
+			l := d.ledger
+			l.ReservedInputTps = d.deltaIn
+			l.ReservedOutputTps = d.deltaOut
+			l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
+			l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
+			l.Metadata = metadataOf(l.ID, 1, actorID, now)
+			l.Version = 1
+			st.CapacityLedgers = append(st.CapacityLedgers, l)
+			touched = append(touched, l)
 		}
 	}
+	sort.Slice(touched, func(i, j int) bool { return touched[i].ID < touched[j].ID })
+
 	reservations := make([]domain.Reservation, 0, len(plans))
 	for _, p := range plans {
 		reservations = append(reservations, p.reservation)
@@ -521,11 +526,13 @@ func findReservation(st *domain.M2State, contractID, serviceItemID, ws, we strin
 }
 
 // releaseCore frees every lock under a contract (reservations → released, slices
-// → idle, ledger reserved decremented). Returns the released reservations and the
-// touched ledgers for CapacityLocked event emission.
+// → idle, ledger reserved decremented). Decrements are aggregated per
+// (line, windowStart, windowEnd) so a ledger shared by multiple service items /
+// slices is released on a single net settlement and Version bumps exactly once.
+// Returns the released reservations and the touched ledgers for event emission.
 func (s *Service) releaseCore(st *domain.M2State, contractID, actorID, now string) ([]domain.Reservation, []domain.CapacityLedger, error) {
 	released := []domain.Reservation{}
-	touchedMap := map[int]*domain.CapacityLedger{}
+	agg := map[string]*ledgerDelta{}
 	for i := range st.Reservations {
 		r := &st.Reservations[i]
 		if r.ContractID != contractID {
@@ -538,7 +545,7 @@ func (s *Service) releaseCore(st *domain.M2State, contractID, actorID, now strin
 		r.Version++
 		r.UpdatedAt = now
 		r.ActorID = actorID
-		// flip slices to idle and decrement ledger reserved
+		// flip slices to idle and aggregate the ledger decrements (negative deltas)
 		for _, sid := range r.SliceIDs {
 			for j := range st.CapacitySlices {
 				sl := &st.CapacitySlices[j]
@@ -548,30 +555,38 @@ func (s *Service) releaseCore(st *domain.M2State, contractID, actorID, now strin
 				sl.State = sliceIdle
 				sl.UpdatedAt = now
 				sl.ActorID = actorID
-				if li, ok := findLedger(st, sl.LineID, sl.WindowStart, sl.WindowEnd); ok {
-					l := &st.CapacityLedgers[li]
-					l.ReservedInputTps -= sl.InputTps
-					l.ReservedOutputTps -= sl.OutputTps
-					l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
-					l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
-					l.Version++
-					l.UpdatedAt = now
-					l.ActorID = actorID
-					touchedMap[li] = l
+				key := sl.LineID + "|" + sl.WindowStart + "|" + sl.WindowEnd
+				p, ok := agg[key]
+				if !ok {
+					p = &ledgerDelta{}
+					agg[key] = p
 				}
+				p.ledger.LineID = sl.LineID
+				p.ledger.WindowStart = sl.WindowStart
+				p.ledger.WindowEnd = sl.WindowEnd
+				p.deltaIn -= sl.InputTps
+				p.deltaOut -= sl.OutputTps
 			}
 		}
 		released = append(released, *r)
 	}
 	touched := []domain.CapacityLedger{}
-	keys := make([]int, 0, len(touchedMap))
-	for k := range touchedMap {
-		keys = append(keys, k)
+	for _, d := range agg {
+		li, ok := findLedger(st, d.ledger.LineID, d.ledger.WindowStart, d.ledger.WindowEnd)
+		if !ok {
+			continue
+		}
+		l := &st.CapacityLedgers[li]
+		l.ReservedInputTps += d.deltaIn
+		l.ReservedOutputTps += d.deltaOut
+		l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
+		l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
+		l.Version++
+		l.UpdatedAt = now
+		l.ActorID = actorID
+		touched = append(touched, *l)
 	}
-	sort.Ints(keys)
-	for _, k := range keys {
-		touched = append(touched, *touchedMap[k])
-	}
+	sort.Slice(touched, func(i, j int) bool { return touched[i].ID < touched[j].ID })
 	return released, touched, nil
 }
 
