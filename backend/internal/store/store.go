@@ -2,16 +2,18 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
-	"path/filepath"
 	"sync"
 
 	"token-factory/internal/domain"
+	"token-factory/internal/platform"
 )
 
 // State holds all domain aggregates in memory and persists atomically to JSON.
 // In future phases, each domain collection maps cleanly to PostgreSQL/ClickHouse tables.
 type State struct {
+	Identity      domain.IdentityState         `json:"identity"`
 	Users         []domain.User                `json:"users"`
 	AdapterConfig domain.AdapterConfig         `json:"adapterConfig"`
 	SyncTasks     []domain.SyncTask            `json:"syncTasks"`
@@ -60,78 +62,10 @@ type persistedEnvelope struct {
 	APIKeysWithHash []persistedAPIKey `json:"apiKeysWithHash"`
 }
 
-type Store struct {
-	mu       sync.RWMutex
-	filePath string
-	state    *State
-}
-
-func New(filePath string) (*Store, error) {
-	s := &Store{filePath: filePath}
-	if filePath != "" {
-		if err := s.loadFromDisk(); err == nil {
-			return s, nil
-		}
-	}
-	s.state = DefaultSeedState()
-	if filePath != "" {
-		_ = s.saveLocked()
-	}
-	return s, nil
-}
-
-func (s *Store) Read(fn func(st *State)) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	fn(s.state)
-}
-
-func (s *Store) Mutate(fn func(st *State) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := fn(s.state); err != nil {
-		return err
-	}
-	if s.filePath != "" {
-		_ = s.saveLocked()
-	}
-	return nil
-}
-
-// MutateNoFlush mutates memory without immediately writing to disk (for high-frequency telemetry ticks).
-func (s *Store) MutateNoFlush(fn func(st *State)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	fn(s.state)
-}
-
-func (s *Store) Flush() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.filePath == "" {
-		return nil
-	}
-	return s.saveLocked()
-}
-
-func (s *Store) Reset() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.state = DefaultSeedState()
-	if s.filePath != "" {
-		return s.saveLocked()
-	}
-	return nil
-}
-
-func (s *Store) loadFromDisk() error {
-	raw, err := os.ReadFile(s.filePath)
-	if err != nil {
-		return err
-	}
+func decode(raw []byte) (*State, error) {
 	var env persistedEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return err
+		return nil, err
 	}
 	if len(env.UsersWithHash) > 0 {
 		env.State.Users = make([]domain.User, 0, len(env.UsersWithHash))
@@ -149,35 +83,198 @@ func (s *Store) loadFromDisk() error {
 			env.State.APIKeys = append(env.State.APIKeys, k)
 		}
 	}
-	if len(env.State.Users) == 0 || len(env.State.Products) == 0 {
-		return os.ErrInvalid
-	}
-	s.state = &env.State
-	return nil
+
+	return &env.State, nil
 }
 
-func (s *Store) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(s.filePath), 0o755); err != nil {
-		return err
+// ReadLegacy only decodes a V1 envelope. Validation and reconciliation belong to cmd/migrate.
+func ReadLegacy(path string) (*State, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
+	st, err := decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(st.Users) == 0 || len(st.Products) == 0 {
+		return nil, os.ErrInvalid
+	}
+	return st, nil
+}
+
+func encode(st *State) ([]byte, error) {
 	env := persistedEnvelope{
-		State:           *s.state,
-		UsersWithHash:   make([]persistedUser, 0, len(s.state.Users)),
-		APIKeysWithHash: make([]persistedAPIKey, 0, len(s.state.APIKeys)),
+		State:           *st,
+		UsersWithHash:   make([]persistedUser, 0, len(st.Users)),
+		APIKeysWithHash: make([]persistedAPIKey, 0, len(st.APIKeys)),
 	}
-	for _, u := range s.state.Users {
+	for _, u := range st.Users {
 		env.UsersWithHash = append(env.UsersWithHash, persistedUser{User: u, PasswordHash: u.PasswordHash})
 	}
-	for _, k := range s.state.APIKeys {
+	for _, k := range st.APIKeys {
 		env.APIKeysWithHash = append(env.APIKeysWithHash, persistedAPIKey{APIKey: k, KeyHash: k.KeyHash})
 	}
-	data, err := json.MarshalIndent(env, "", "  ")
+
+	return json.Marshal(env)
+}
+
+// Published images are immutable. Readers only hold the lock to acquire an image.
+type Store struct {
+	mu            sync.RWMutex
+	writer        sync.Mutex
+	image         platform.Snapshot
+	live          []byte // includes transient adapter credentials and telemetry
+	dir           string
+	lock, journal *os.File
+	hook          platform.FaultHook
+	stopped       error
+	fresh         bool
+}
+
+var _ platform.Transactions = (*Store)(nil)
+
+func New(path string) (*Store, error) { return Open(path, nil) }
+func (s *Store) Fresh() bool          { return s.fresh }
+
+func (s *Store) current() *State {
+	s.mu.RLock()
+	raw := s.live
+	s.mu.RUnlock()
+	st, err := decode(raw)
+	if err != nil {
+		panic(err)
+	} // only validated encodings are published
+	return st
+}
+func (s *Store) Read(fn func(*State))                       { fn(s.current()) }
+func (s *Store) ReadIdentity(fn func(domain.IdentityState)) { fn(s.current().Identity) }
+
+func (s *Store) Mutate(fn func(*State) error) error {
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	if s.stopped != nil {
+		return s.stopped
+	}
+	st := s.current()
+	if err := fn(st); err != nil {
+		return err
+	}
+	return s.publish(st, s.image, nil)
+}
+
+// MutateNoFlush is reserved for disposable telemetry.
+func (s *Store) MutateNoFlush(fn func(*State)) {
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	if s.stopped != nil {
+		return
+	}
+	st := s.current()
+	fn(st)
+	raw, err := encode(st)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	s.live = raw
+	s.mu.Unlock()
+}
+
+func (s *Store) Reset() error {
+	return s.Mutate(func(st *State) error {
+		identity := st.Identity
+		*st = *DefaultSeedState()
+		st.Identity = identity
+		return nil
+	})
+}
+
+func (s *Store) Flush() error {
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	if s.stopped != nil {
+		return s.stopped
+	}
+	if s.dir == "" {
+		return nil
+	}
+	if err := s.publish(s.current(), s.image, nil); err != nil {
+		return err
+	}
+	return s.checkpoint()
+}
+
+func (s *Store) Close() error {
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	if s.stopped == os.ErrClosed {
+		return nil
+	}
+	s.stopped = os.ErrClosed
+	if s.lock == nil {
+		return nil
+	}
+	var err error
+	if s.journal != nil {
+		err = s.journal.Close()
+	}
+	return errors.Join(err, s.lock.Close())
+}
+
+func (s *Store) publish(st *State, next platform.Snapshot, events []platform.Event) error {
+	live, err := encode(st)
 	if err != nil {
 		return err
 	}
-	tmp := s.filePath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	clean, err := decode(live)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.filePath)
+	// Credentials and sample prompts are process-local, never journaled.
+	clean.AdapterConfig.AccessKey = ""
+	clean.AdapterConfig.SecretKey = ""
+	for i := range clean.Endpoints {
+		up := &clean.Endpoints[i].Upstream
+		up.APIKey = ""
+		up.HasAPIKey = false
+		up.ExtraHeaders = nil
+	}
+	for i := range clean.Batches {
+		clean.Batches[i].SamplePrompts = nil
+	}
+	// Legacy audit bodies can embed entire jobs (including sample prompts).
+	for i := range clean.AuditLogs {
+		a := &clean.AuditLogs[i]
+		if a.Before != nil && guard(a.Before) != nil {
+			a.Before = nil
+		}
+		if a.After != nil && guard(a.After) != nil {
+			a.After = nil
+		}
+	}
+	for i := range clean.Deployments {
+		if guard(clean.Deployments[i].EnvVars) != nil {
+			clean.Deployments[i].EnvVars = nil
+		}
+	}
+	if err = guard(clean.Identity.Audits); err != nil {
+		return err
+	}
+	next.State, err = encode(clean)
+	if err != nil {
+		return err
+	}
+	next.SchemaVersion = platform.SchemaVersion
+	next.Checkpoint++
+	next.Checksum = ""
+	record := platform.Commit{SchemaVersion: next.SchemaVersion, Sequence: next.Checkpoint, State: next.State, Events: events, Receipts: next.Receipts, Outbox: next.Outbox, Inbox: next.Inbox}
+	if err = s.appendRecord(record); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.image = next
+	s.live = live
+	s.mu.Unlock()
+	return nil
 }
