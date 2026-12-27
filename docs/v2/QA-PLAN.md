@@ -195,7 +195,7 @@ go test -tags=m2 ./acceptance/m2/... -run TestM2CapacityBaseline -v            #
 M2_QA_HEAVY=1 go test -tags=m2 ./acceptance/m2/... -run TestM2CapacityBaseline -v  # 5000 次（M2-E 落地后默认）
 ```
 
-容量入口函数名与 §6 契约 `TestM2CapacityBaseline` 一致（M1 同款命名）；截断/压缩崩溃窗口用例以 `TestCapacityCompaction*`/`TestCapacityTruncation*` 命名，故 `-run TestCapacity` 可筛选 M2-E 语义用例、`-run TestM2Capacity` 筛容量数字。业务用例（`TestT01/T06/T07/T08/TestR2/TestContract/TestCapacity*`）依赖 commerce/planning/M2-E 合并，先写在 `docs/v2/acceptance/m2/README.md` 为真实规格 + 阻塞矩阵，并以 `//go:build m2 && m2tracks` 落为可编译真实测试，集成 checkpoint 就绪后免除附加标签默认随 `-tags=m2` 编译。
+容量入口函数名与 §6 契约 `TestM2CapacityBaseline` 一致（M1 同款命名）；截断/压缩崩溃窗口用例由 `internal/store` 的 `TestCompactionCrashSafe`/`TestCompaction*`/`TestM2ECompactionSubQuadratic` 覆盖（E 提供，QA 复跑），`-run TestCapacity` 可筛 M2-E 语义用例、`-run TestM2Capacity` 筛容量数字。业务用例（`TestT01/T06/T07/T08/TestR2/TestContract/TestCross*`）随集成 checkpoint `0b9cbbf` 合并后已免除 `m2tracks` 附加标签、默认随 `-tags=m2` 编译，全部真实断言 0 跳过。
 
 ### 6.2.4 M2 及 M0/M1 回归（必跑，任何一批失败即阻断）
 

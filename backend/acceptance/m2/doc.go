@@ -16,21 +16,18 @@
 //     same-commit, the sensitive-field guard (bare input/output/key/token/...
 //     rejected, compound inputTps/outputTps/hitTps/ioRatio/missTps* accepted),
 //     M2State [] marshaling, and the capacity rerun.
-//   - Business rules (TestT01/T06/T07/T08/TestR2/TestContract/TestCapacity*,
-//     cross-cutting): black-box HTTP tests against /api/v2 that need the M2-B
-//     (commerce), M2-P (planning) and M2-E (store compaction) tracks to be
-//     integrated. Their exact handler wiring is not frozen until the integration
-//     checkpoint, so they are specified (assertion + fixture level) in
-//     docs/v2/acceptance/m2/README.md and landed here behind the additional
-//     `m2tracks` build tag as compiling, real tests — NOT as non-compiling skips.
-//     When the integration SHA arrives, the `m2tracks` constraint is dropped and
-//     they run for real under plain -tags=m2.
+//   - Business rules (TestT01/T06/T07/T08/TestR2/TestContract + cross-cutting):
+//     black-box HTTP tests against /api/v2, wired against the merged M2-B
+//     (commerce) + M2-P (planning) tracks on integration checkpoint 0b9cbbf,
+//     with real M1 lines/capacity/baselines/offers fixtures.
 //
 // The capacity baseline (TestM2CapacityBaseline) is compiled only via
 // `-tags=m2` WITHOUT `-race` (its file carries `//go:build m2 && !race`): the
-// contract fixes its numbers as non-`-race`, and the pre-M2-E O(n²) store makes
-// the 100/1000 measurement dominate the race gate for no extra signal. Run it
-// with `go test -tags=m2 ./acceptance/m2/... -run TestM2CapacityBaseline -v`.
+// contract fixes its numbers as non-`-race`, and the O(n²) store makes the
+// measurement dominate the race gate for no extra signal. Run it with
+// `go test -tags=m2 ./acceptance/m2/... -run TestM2CapacityBaseline -v`. The
+// authoritative M2-E dual-load numbers (keyed + CommitM1 at 1000/5000) are
+// re-measured via internal/store TestM2ECapacityGovernance (TF_M2E_CAP=1).
 //
 // All tests use t.TempDir()/t.TempDir-derived dirs and synthetic fixtures; the
 // repository data/ directory is never read or written.
