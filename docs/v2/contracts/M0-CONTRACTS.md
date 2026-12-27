@@ -128,3 +128,11 @@ checks 至少含 manifest、primaryKeys、foreignKeys、counts、bills、orders�
 |TestT18|M0 仅验证 price.publish 授权与审计、越权 discount.submit 拒绝、无审批任务；实际价格生效调度后续验收|
 |TestT20|store.Open + 四注入点，损坏双快照、截尾、乱序、重复事件、重复 key、重启重试，已提交可恢复，无重复入账、无种子覆盖、失败不报成功|
 |TestMigration|旧样本恢复、两模式、报告 schema、双跑一致、未知归属不提权、缺对象及金额差异阻断，源文件逐项摘要不变|
+
+## M0 集成裁定（覆盖冻结阶段的交接说明）
+
+- 生产为默认模式。新目录首次打开时以 `store.OpenWithSeed` 写入单个管理员的口令摘要，随后 Bootstrap。需显式提供 `JWT_SECRET`（至少 32 字节且非开发默认值）和 `BOOTSTRAP_ADMIN_PASSWORD`（至少 12 字节）。首位管理员用户名为 admin，后续重启不会覆盖已保存的口令。仅同时设置 `APP_ENV=development` 与 `ENABLE_DEMO=true` 时启用演示种子、切换与重置。使用独立 DATA_FILE 目录，跨模式拒启。
+- 只有旧 state.json 时启动执行内存 check 后非零退出。M0 无 apply。check 不创建输出目录，CLI 从 stdout 输出报告，dry-run 同时写 report.json 和候选文件。已有 manifest.json 时取原始文件字节计算摘要，缺失时以确定性生成的清单编码计算，损坏清单拒绝。
+- IdentityState 的 departments、members、grants、audits 及 MigrationReport 的 mappings、pending、checks 在空集合时均编码为 `[]`。Commit 和 Snapshot 的 checksum **不使用 omitempty**，签名前包含显式 `"checksum":""`，无换行。以 Go 类型与 QA 实际断言为准。
+- 重放重新鉴权，成功对象只保留当前允许的字段。旧 Key 创建、重置支持可选 Idempotency-Key，回执只保存标识、项目和状态，重放不含明文。停用、轮换、删除同事务记录 KeyRevoked 和审计。失败投递在未提供外部队列时将 consumer/eventId 去重保存在 deliveryFailures，成功重试清除，保留 outbox 待投递项。M0 不启动外部消费服务。
+- T18 仅验授权发布、审计、越权折扣拒绝和无审批任务。价格定时生效及折扣执行归 M3。旧推理协议保持流式增量，发送响应头后的落盘失败发 SSE 错误并抑制 [DONE]；未发送响应头时返回 503。
