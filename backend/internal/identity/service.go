@@ -101,6 +101,14 @@ func (s *Service) subjectFromRequest(r *http.Request) (string, bool) {
 	return claims.UserID, true
 }
 
+// SubjectFromRequest is the read-only principal resolver M1 modules wire as
+// their SubjectResolver (production.WithSubjectResolver /
+// capacity.WithSubjectResolver). It reuses the shared JWT manager so the M1
+// /api/v2 surface resolves the same caller identity as the M0 identity layer.
+func (s *Service) SubjectFromRequest(r *http.Request) (string, bool) {
+	return s.subjectFromRequest(r)
+}
+
 func extractBearerToken(r *http.Request) string {
 	h := strings.TrimSpace(r.Header.Get("Authorization"))
 	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {

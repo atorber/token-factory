@@ -15,14 +15,18 @@ import (
 
 	"token-factory/internal/api"
 	"token-factory/internal/auth"
+	"token-factory/internal/capacity"
 	"token-factory/internal/compute"
 	"token-factory/internal/domain"
 	"token-factory/internal/gateway"
 	"token-factory/internal/identity"
 	"token-factory/internal/metering"
 	"token-factory/internal/migration"
+	"token-factory/internal/production"
+	"token-factory/internal/quality"
 	"token-factory/internal/sse"
 	"token-factory/internal/store"
+	"token-factory/internal/supply"
 	"token-factory/internal/worker"
 )
 
@@ -99,6 +103,18 @@ func run() (result error) {
 	gw := gateway.New(st, meterEngine, broker)
 	wk := worker.New(st, compProvider, broker, objectDir)
 
+	// M1 (生产批次) module assembly — mock adapters only, no external services.
+	// The default marketplace carries no seeded offers (empty catalog); QA and
+	// demo fixtures configure their own catalog/batch/behavior via the mock knobs.
+	mkt := compute.NewMarketplace(compute.Config{
+		Now: func() string { return time.Now().UTC().Format(time.RFC3339) },
+	})
+	prodRuntime := production.NewMockRuntime(func() time.Time { return time.Now().UTC() })
+	supplySvc := supply.New(st, svc, mkt, supply.WithAuthenticator(mgr))
+	qualitySvc := quality.New(st, svc, quality.WithAuthManager(mgr))
+	prodSvc := production.New(st, svc, prodRuntime, production.WithSubjectResolver(svc.SubjectFromRequest))
+	capSvc := capacity.New(st, svc, capacity.WithSubjectResolver(svc.SubjectFromRequest))
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := wk.Start(ctx)
@@ -110,7 +126,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, srv.RegisterDiscountSubmit(svc), supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register)),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}
