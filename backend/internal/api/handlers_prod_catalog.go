@@ -162,6 +162,7 @@ func (s *Server) handleListBatches(w http.ResponseWriter, r *http.Request) {
 			if stFilter != "" && stFilter != "all" && b.Status != stFilter {
 				continue
 			}
+			b.SamplePrompts = nil
 			list = append(list, b)
 		}
 	})
@@ -265,14 +266,12 @@ func (s *Server) handleCreateBatch(w http.ResponseWriter, r *http.Request) {
 		Resumable:     req.Resumable,
 		SamplePrompts: prompts,
 	}
-	if err := s.st.Mutate(func(st *store.State) error {
+	if err := s.mutateAudited(func(st *store.State) error {
 		st.Batches = append([]domain.BatchJob{job}, st.Batches...)
 		return nil
+	}, func(st *store.State) {
+		appendAudit(st, c.DisplayName, tenantID, "用户操作", "提交批量任务", job.Name, r.RemoteAddr, "成功", nil, nil)
 	}); err != nil {
-		writeFailure(w, 503, err)
-		return
-	}
-	if err := s.recordAudit(c.DisplayName, tenantID, "用户操作", "提交批量任务", job.Name, r.RemoteAddr, "成功", nil, job); err != nil {
 		writeFailure(w, 503, err)
 		return
 	}
@@ -283,7 +282,7 @@ func (s *Server) handleCancelBatch(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	err := s.st.Mutate(func(st *store.State) error {
 		for i := range st.Batches {
-			if st.Batches[i].ID == id {
+			if st.Batches[i].ID == id && ownsTenant(r, st.Batches[i].TenantID) {
 				st.Batches[i].Status = "cancelled"
 				st.Batches[i].RunningItems = 0
 				st.Batches[i].ETA = "已取消"
@@ -303,7 +302,7 @@ func (s *Server) handleRetryBatch(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	err := s.st.Mutate(func(st *store.State) error {
 		for i := range st.Batches {
-			if st.Batches[i].ID == id {
+			if st.Batches[i].ID == id && ownsTenant(r, st.Batches[i].TenantID) {
 				st.Batches[i].Status = "running"
 				st.Batches[i].FailedItems = 0
 				st.Batches[i].ETA = "重试执行中"
@@ -322,15 +321,21 @@ func (s *Server) handleRetryBatch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDownloadBatch(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var outFile, jobName string
+	found := false
 	s.st.Read(func(st *store.State) {
 		for _, b := range st.Batches {
-			if b.ID == id {
+			if b.ID == id && ownsTenant(r, b.TenantID) {
+				found = true
 				outFile = b.OutputFile
 				jobName = b.Name
 				break
 			}
 		}
 	})
+	if !found {
+		writeError(w, 404, "任务不存在")
+		return
+	}
 	if outFile != "" {
 		fp := s.worker.OutputFilePath(outFile)
 		if data, err := os.ReadFile(fp); err == nil {
@@ -384,7 +389,7 @@ func (s *Server) handleSaveRoute(w http.ResponseWriter, r *http.Request) {
 		req.Enabled = req.State == "on"
 	}
 
-	if err := s.st.Mutate(func(st *store.State) error {
+	if err := s.mutateAudited(func(st *store.State) error {
 		if id != "" {
 			for i := range st.Routes {
 				if st.Routes[i].ID == id {
@@ -400,12 +405,9 @@ func (s *Server) handleSaveRoute(w http.ResponseWriter, r *http.Request) {
 		req.HitRatio = "0.0%"
 		st.Routes = append([]domain.RoutingRule{req}, st.Routes...)
 		return nil
+	}, func(st *store.State) {
+		appendAudit(st, auth.ClaimsFromContext(r.Context()).DisplayName, "", "管理员操作", "保存路由规则", req.Name, r.RemoteAddr, "成功", nil, req)
 	}); err != nil {
-		writeFailure(w, 503, err)
-		return
-	}
-	c := auth.ClaimsFromContext(r.Context())
-	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "保存路由规则", req.Name, r.RemoteAddr, "成功", nil, req); err != nil {
 		writeFailure(w, 503, err)
 		return
 	}
@@ -552,7 +554,7 @@ func (s *Server) handleSaveProduct(w http.ResponseWriter, r *http.Request) {
 		req.PriceVersion = "v1.0"
 	}
 
-	if err := s.st.Mutate(func(st *store.State) error {
+	if err := s.mutateAudited(func(st *store.State) error {
 		if id != "" {
 			for i := range st.Products {
 				if st.Products[i].ID == id {
@@ -568,12 +570,9 @@ func (s *Server) handleSaveProduct(w http.ResponseWriter, r *http.Request) {
 		req.ProductVersion = "v1.0"
 		st.Products = append([]domain.TokenProduct{req}, st.Products...)
 		return nil
+	}, func(st *store.State) {
+		appendAudit(st, auth.ClaimsFromContext(r.Context()).DisplayName, "", "管理员操作", "保存 Token 商品", req.Name, r.RemoteAddr, "成功", nil, req)
 	}); err != nil {
-		writeFailure(w, 503, err)
-		return
-	}
-	c := auth.ClaimsFromContext(r.Context())
-	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "保存 Token 商品", req.Name, r.RemoteAddr, "成功", nil, req); err != nil {
 		writeFailure(w, 503, err)
 		return
 	}
@@ -631,7 +630,7 @@ func (s *Server) handleAdjustPrice(w http.ResponseWriter, r *http.Request) {
 	}
 	c := auth.ClaimsFromContext(r.Context())
 	var pv domain.PriceVersion
-	err := s.st.Mutate(func(st *store.State) error {
+	err := s.mutateAudited(func(st *store.State) error {
 		for i := range st.Products {
 			if st.Products[i].ID == req.ProductID {
 				p := &st.Products[i]
@@ -661,13 +660,11 @@ func (s *Server) handleAdjustPrice(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		return fmt.Errorf("商品不存在")
+	}, func(st *store.State) {
+		appendAudit(st, c.DisplayName, "", "管理员操作", "商品价格调整", fmt.Sprintf("%s %s (In ¥%.2f / Out ¥%.2f)", pv.ProductName, pv.Version, pv.InPrice, pv.OutPrice), r.RemoteAddr, pv.Status, nil, pv)
 	})
 	if err != nil {
 		writeFailure(w, http.StatusNotFound, err)
-		return
-	}
-	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "商品价格调整", fmt.Sprintf("%s %s (In ¥%.2f / Out ¥%.2f)", pv.ProductName, pv.Version, pv.InPrice, pv.OutPrice), r.RemoteAddr, pv.Status, nil, pv); err != nil {
-		writeFailure(w, 503, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, pv)
@@ -676,7 +673,7 @@ func (s *Server) handleAdjustPrice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleApprovePriceVersion(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	c := auth.ClaimsFromContext(r.Context())
-	err := s.st.Mutate(func(st *store.State) error {
+	err := s.mutateAudited(func(st *store.State) error {
 		for i := range st.PriceVersions {
 			if st.PriceVersions[i].ID == id {
 				pv := &st.PriceVersions[i]
@@ -694,13 +691,11 @@ func (s *Server) handleApprovePriceVersion(w http.ResponseWriter, r *http.Reques
 			}
 		}
 		return fmt.Errorf("价格版本不存在")
+	}, func(st *store.State) {
+		appendAudit(st, c.DisplayName, "", "管理员操作", "审批价格版本", id, r.RemoteAddr, "已生效", nil, nil)
 	})
 	if err != nil {
 		writeFailure(w, http.StatusNotFound, err)
-		return
-	}
-	if err := s.recordAudit(c.DisplayName, "", "管理员操作", "审批价格版本", id, r.RemoteAddr, "已生效", nil, nil); err != nil {
-		writeFailure(w, 503, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

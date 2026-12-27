@@ -475,3 +475,18 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func writeError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]any{"error": msg})
 }
+
+// Build the audit from the final business result, before publishing either.
+func (s *Server) mutateAudited(change func(*store.State) error, audit func(*store.State)) error {
+	return s.st.Mutate(func(st *store.State) error {
+		if err := change(st); err != nil {
+			return err
+		}
+		audit(st)
+		return nil
+	})
+}
+func ownsTenant(r *http.Request, tenant string) bool {
+	c := auth.ClaimsFromContext(r.Context())
+	return c != nil && tenant != "" && (c.Role.IsOps() || tenant == c.TenantID)
+}
