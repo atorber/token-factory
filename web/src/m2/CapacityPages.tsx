@@ -19,7 +19,6 @@ function SliceState({ state }: { state: string }) {
 export function CapacityLedgerPage({ notify }: PageProps) {
   const [lineId, setLineId] = useState('');
   const [items, setItems] = useState<CapacityLedger[] | null>(null);
-  const [slices, setSlices] = useState<CapacitySlice[] | null>(null);
   const [windows, setWindows] = useState<MaintenanceWindow[] | null>(null);
   const [err, setErr] = useState('');
 
@@ -33,13 +32,9 @@ export function CapacityLedgerPage({ notify }: PageProps) {
   }, [lineId]);
   useEffect(() => { load(); }, [load]);
 
-  const showSlices = (ledgerId: string) => {
-    m2List<CapacitySlice>(`/api/v2/capacity/${ledgerId}/slices`).then(r => setSlices(r.items)).catch(e => notify(errText(e), 'err'));
-  };
-
   return (
     <>
-      <M2Head title="产能台账（按线/时窗）" desc="核定/冗余/承诺/占用/余缺 · 分片状态 idle/locked/guaranteed/maintenance/released · 输入输出并列 Token/s 与时区 · /api/v2/capacity · capacity.read" />
+      <M2Head title="产能台账（按线/时窗）" desc="核定/冗余/承诺/占用/余缺 · 维护窗口（缺口不可锁定）· 分片状态见「产能锁定」详情 · 输入输出并列 Token/s 与时区 · /api/v2/capacity · capacity.read" />
       <Card title="查询台账" desc="按产线/时窗；维护窗口（缺口不可锁定）" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 240 }} placeholder="产线 lineId" value={lineId} onChange={e => setLineId(e.target.value)} />
@@ -65,7 +60,7 @@ export function CapacityLedgerPage({ notify }: PageProps) {
       {items && items.length > 0 && (
         <Card title="台账列表" noPad>
           <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>产线</th><th>时窗</th><th className="num">核定(入/出)</th><th className="num">冗余</th><th className="num">承诺(入/出)</th><th className="num">占用(入/出)</th><th className="num">余缺(入/出)</th><th className="num">版本</th><th></th></tr></thead>
+            <thead><tr><th>产线</th><th>时窗</th><th className="num">核定(入/出)</th><th className="num">冗余</th><th className="num">承诺(入/出)</th><th className="num">占用(入/出)</th><th className="num">余缺(入/出)</th><th className="num">版本</th></tr></thead>
             <tbody>{items.map(l => (
               <tr key={l.id}>
                 <td className="mono">{l.lineId}</td><td className="sub">{new Date(l.windowStart).toLocaleDateString('zh-CN')}~{new Date(l.windowEnd).toLocaleDateString('zh-CN')}</td>
@@ -75,23 +70,9 @@ export function CapacityLedgerPage({ notify }: PageProps) {
                 <td><DualSpec inputTps={l.reservedInputTps} outputTps={l.reservedOutputTps} compact /></td>
                 <td><span className="mono" style={{ color: l.surplusInputTps < 0 || l.surplusOutputTps < 0 ? 'var(--err)' : undefined }}>{l.surplusInputTps.toLocaleString()} / {l.surplusOutputTps.toLocaleString()}</span></td>
                 <td className="num">{l.version}</td>
-                <td><button className="btn sm" onClick={() => showSlices(l.id)}>分片</button></td>
               </tr>
             ))}</tbody>
           </table></div>
-        </Card>
-      )}
-
-      {slices && (
-        <Card title="分片状态" className="mt16" desc="分片落到 line+时间区间，输入输出同时约束" noPad>
-          {slices.length === 0 ? <EmptyBox icon="🧩" title="无分片" /> : (
-            <div className="tbl-wrap"><table className="tbl">
-              <thead><tr><th>时窗</th><th className="num">输入</th><th className="num">输出</th><th>状态</th><th className="num">版本</th></tr></thead>
-              <tbody>{slices.map(s => (
-                <tr key={s.id}><td className="sub">{new Date(s.windowStart).toLocaleString('zh-CN')}~{new Date(s.windowEnd).toLocaleString('zh-CN')}</td><td className="num">{s.inputTps.toLocaleString()}</td><td className="num">{s.outputTps.toLocaleString()}</td><td><SliceState state={s.state} /></td><td className="num">{s.version}</td></tr>
-              ))}</tbody>
-            </table></div>
-          )}
         </Card>
       )}
     </>
@@ -190,6 +171,14 @@ export function ReservationPage({ notify }: PageProps) {
           </div>
           {conflict && <div style={{ padding: '0 14px 14px' }}><ConflictBox c={conflict} /></div>}
           {slices && slices.length === 0 && <EmptyBox icon="🧩" title="无关联分片" />}
+          {slices && slices.length > 0 && (
+            <div className="tbl-wrap"><table className="tbl">
+              <thead><tr><th>分片时窗</th><th className="num">输入</th><th className="num">输出</th><th>状态</th><th className="num">版本</th></tr></thead>
+              <tbody>{slices.map(s => (
+                <tr key={s.id}><td className="sub">{new Date(s.windowStart).toLocaleString('zh-CN')}~{new Date(s.windowEnd).toLocaleString('zh-CN')}</td><td className="num">{s.inputTps.toLocaleString()}</td><td className="num">{s.outputTps.toLocaleString()}</td><td><SliceState state={s.state} /></td><td className="num">{s.version}</td></tr>
+              ))}</tbody>
+            </table></div>
+          )}
         </Card>
       )}
 
