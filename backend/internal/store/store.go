@@ -15,6 +15,7 @@ import (
 type State struct {
 	DeliveryFailures []platform.Inbox             `json:"deliveryFailures,omitempty"`
 	Identity         domain.IdentityState         `json:"identity"`
+	M1               domain.M1State               `json:"m1"`
 	Users            []domain.User                `json:"users"`
 	AdapterConfig    domain.AdapterConfig         `json:"adapterConfig"`
 	SyncTasks        []domain.SyncTask            `json:"syncTasks"`
@@ -134,6 +135,7 @@ type Store struct {
 }
 
 var _ platform.Transactions = (*Store)(nil)
+var _ platform.M1Store = (*Store)(nil)
 
 func New(path string) (*Store, error) { return Open(path, nil) }
 func (s *Store) Fresh() bool          { return s.fresh }
@@ -150,6 +152,7 @@ func (s *Store) current() *State {
 }
 func (s *Store) Read(fn func(*State))                       { fn(s.current()) }
 func (s *Store) ReadIdentity(fn func(domain.IdentityState)) { fn(s.current().Identity) }
+func (s *Store) ReadM1(fn func(domain.M1State))             { fn(s.current().M1) }
 
 var ErrUnavailable = errors.New("store unavailable")
 
