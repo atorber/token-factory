@@ -4,6 +4,7 @@ import (
 	"context"
 	"math/big"
 	"sort"
+	"strconv"
 	"time"
 
 	"token-factory/internal/domain"
@@ -230,7 +231,7 @@ func (s *Service) reserveCore(st *domain.M2State, m1 domain.M1State, actorID, no
 	// track running reserved deltas per ledger for cross-request accounting.
 	pending := map[string]*ledgerDelta{}
 	for _, req := range reqs {
-		plan, conflict, err := s.planReservation(st, m1, actorID, now, req, pending)
+		plan, conflict, err := s.planReservation(st, m1, actorID, now, req, pending, "")
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -291,8 +292,11 @@ func (s *Service) reserveCore(st *domain.M2State, m1 domain.M1State, actorID, no
 
 // planReservation plans one windowed reservation (contract service item) without
 // mutating st. `pending` holds in-flight reserved deltas already committed by
-// sibling requests in the same call so availability is computed correctly.
-func (s *Service) planReservation(st *domain.M2State, m1 domain.M1State, actorID, now string, req platform.CapacityRequest, pending map[string]*ledgerDelta) (reservationPlan, *platform.CapacityConflict, error) {
+// sibling requests in the same call (or, for a Move, the net-freed source
+// occupancy as NEGATIVE deltas) so availability is computed correctly. `skipID`
+// is the reservation being relocated (non-empty for Move) whose own existing
+// row must be ignored by the idempotency check.
+func (s *Service) planReservation(st *domain.M2State, m1 domain.M1State, actorID, now string, req platform.CapacityRequest, pending map[string]*ledgerDelta, skipID string) (reservationPlan, *platform.CapacityConflict, error) {
 	var empty reservationPlan
 	ws, we := req.WindowStart, req.WindowEnd
 	if _, err := time.Parse(time.RFC3339, ws); err != nil {
@@ -311,11 +315,14 @@ func (s *Service) planReservation(st *domain.M2State, m1 domain.M1State, actorID
 		return empty, nil, errBadWindow("吞吐不能同时为 0")
 	}
 	// Idempotency at the core level: an identical (contract, serviceItem, window)
-	// reservation that is still locked/active is returned as-is.
+	// reservation that is still locked/active is returned as-is. A Move must skip
+	// its own row so a same-window relocation plans a fresh (netted) allocation.
 	if i, ok := findReservation(st, req.ContractID, req.ServiceItemID, ws, we); ok {
-		r := st.Reservations[i]
-		if r.Status == reservationLocked || r.Status == reservationActive {
-			return reservationPlan{reservation: r, existing: true}, nil, nil
+		if st.Reservations[i].ID != skipID {
+			r := st.Reservations[i]
+			if r.Status == reservationLocked || r.Status == reservationActive {
+				return reservationPlan{reservation: r, existing: true}, nil, nil
+			}
 		}
 	}
 
@@ -587,6 +594,30 @@ func (s *Service) moveCore(st *domain.M2State, m1 domain.M1State, reservationID,
 	if r.Status == reservationReleased {
 		return zero, nil, nil, errBadWindow("reservation 已释放")
 	}
+
+	// Net the source occupancy (this reservation's own slices) as NEGATIVE freed
+	// deltas per ledger, so a same-ledger relocation does not double-count the old
+	// occupation as unavailable, nor re-add it after the switch.
+	freed := map[string]*ledgerDelta{}
+	for _, sid := range r.SliceIDs {
+		for _, sl := range st.CapacitySlices {
+			if sl.ID != sid {
+				continue
+			}
+			key := sl.LineID + "|" + sl.WindowStart + "|" + sl.WindowEnd
+			d, ok := freed[key]
+			if !ok {
+				d = &ledgerDelta{}
+				freed[key] = d
+			}
+			d.ledger.LineID = sl.LineID
+			d.ledger.WindowStart = sl.WindowStart
+			d.ledger.WindowEnd = sl.WindowEnd
+			d.deltaIn -= sl.InputTps
+			d.deltaOut -= sl.OutputTps
+		}
+	}
+
 	req := platform.CapacityRequest{
 		ContractID:    r.ContractID,
 		ServiceItemID: r.ServiceItemID,
@@ -595,11 +626,9 @@ func (s *Service) moveCore(st *domain.M2State, m1 domain.M1State, reservationID,
 		InputTps:      r.LockedInputTps,
 		OutputTps:     r.LockedOutputTps,
 	}
-	// Plan against current state (old allocation still in place). If the target
-	// shares a ledger with the source, plan may double-count old occupancy; we
-	// reject only when the target window is genuinely impossible, which is the
-	// documented behavior for this slice. Compute the plan first (no mutation).
-	plan, conflict, err := s.planReservation(st, m1, actorID, now, req, nil)
+	// Validate the whole target allocation first (no mutation); the freed deltas
+	// release this reservation's own occupancy so it can re-place itself.
+	plan, conflict, err := s.planReservation(st, m1, actorID, now, req, freed, reservationID)
 	if err != nil {
 		return zero, nil, nil, err
 	}
@@ -607,21 +636,60 @@ func (s *Service) moveCore(st *domain.M2State, m1 domain.M1State, reservationID,
 		return zero, nil, conflict, nil
 	}
 
-	// Release the old allocation.
-	if _, err := s.releaseReservation(st, idx, actorID, now); err != nil {
-		return zero, nil, nil, err
+	// De-duplicate new slice ids (consecutive moves back to the same window would
+	// re-derive an id already present as an idle slice from a previous allocation).
+	used := map[string]bool{}
+	for _, sl := range st.CapacitySlices {
+		used[sl.ID] = true
 	}
-	// Apply the new allocation (slices + ledger deltas).
+	for i := range plan.slices {
+		base := plan.slices[i].ID
+		n := 1
+		for used[plan.slices[i].ID] {
+			plan.slices[i].ID = base + "-" + strconv.Itoa(n)
+			n++
+		}
+		used[plan.slices[i].ID] = true
+	}
+
+	// Flip the old slices to idle (no longer counted in reserved).
+	oldSet := map[string]bool{}
+	for _, sid := range r.SliceIDs {
+		oldSet[sid] = true
+	}
+	for i := range st.CapacitySlices {
+		if oldSet[st.CapacitySlices[i].ID] {
+			st.CapacitySlices[i].State = sliceIdle
+			st.CapacitySlices[i].UpdatedAt = now
+			st.CapacitySlices[i].ActorID = actorID
+		}
+	}
+
+	// Net settle ledgers once per (line, window): freed (negative) + new (positive).
 	touched := []domain.CapacityLedger{}
-	st.CapacitySlices = append(st.CapacitySlices, plan.slices...)
-	// The release above may have already created/decremented the same ledger as the
-	// new plan; re-resolve the ledger index freshly.
+	netDeltas := map[string]*ledgerDelta{}
+	for k, d := range freed {
+		netDeltas[k] = d
+	}
 	for _, d := range plan.ledgers {
-		li, ok := findLedger(st, d.ledger.LineID, d.ledger.WindowStart, d.ledger.WindowEnd)
-		if ok {
+		key := d.ledger.LineID + "|" + d.ledger.WindowStart + "|" + d.ledger.WindowEnd
+		nd, ok := netDeltas[key]
+		if !ok {
+			nd = &ledgerDelta{}
+			netDeltas[key] = nd
+		}
+		nd.ledger = d.ledger // for brand-new target ledgers, plan.ledger carries committed
+		nd.deltaIn += d.deltaIn
+		nd.deltaOut += d.deltaOut
+	}
+	for _, nd := range netDeltas {
+		if nd.deltaIn == 0 && nd.deltaOut == 0 {
+			continue
+		}
+		if li, ok := findLedger(st, nd.ledger.LineID, nd.ledger.WindowStart, nd.ledger.WindowEnd); ok {
 			l := &st.CapacityLedgers[li]
-			l.ReservedInputTps += d.deltaIn
-			l.ReservedOutputTps += d.deltaOut
+			l.ReservedInputTps += nd.deltaIn
+			l.ReservedOutputTps += nd.deltaOut
 			l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
 			l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
 			l.Version++
@@ -629,9 +697,9 @@ func (s *Service) moveCore(st *domain.M2State, m1 domain.M1State, reservationID,
 			l.ActorID = actorID
 			touched = append(touched, *l)
 		} else {
-			l := d.ledger
-			l.ReservedInputTps = d.deltaIn
-			l.ReservedOutputTps = d.deltaOut
+			l := nd.ledger
+			l.ReservedInputTps = nd.deltaIn
+			l.ReservedOutputTps = nd.deltaOut
 			l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
 			l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
 			l.Metadata = metadataOf(l.ID, 1, actorID, now)
@@ -640,7 +708,9 @@ func (s *Service) moveCore(st *domain.M2State, m1 domain.M1State, reservationID,
 			touched = append(touched, l)
 		}
 	}
-	// Update the reservation.
+
+	// Append the new slices and update the reservation.
+	st.CapacitySlices = append(st.CapacitySlices, plan.slices...)
 	newSliceIDs := make([]string, 0, len(plan.slices))
 	for _, sl := range plan.slices {
 		newSliceIDs = append(newSliceIDs, sl.ID)

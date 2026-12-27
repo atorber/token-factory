@@ -514,8 +514,8 @@ func (s *Service) handleMoveReservation(w http.ResponseWriter, r *http.Request) 
 		if !ok {
 			return platform.Result{Status: http.StatusNotFound, Body: marshalBody(errorBody(CodeNotFound, "reservation 不存在", traceID, false, nil))}, nil
 		}
-		if st.Reservations[idx].Revision != wantRev {
-			return platform.Result{Status: http.StatusConflict, Body: marshalBody(errorBody(CodeRevisionConflict, "版本已变化", traceID, false, map[string]any{"revision": st.Reservations[idx].Revision}))}, nil
+		if st.Reservations[idx].Version != wantRev {
+			return platform.Result{Status: http.StatusConflict, Body: marshalBody(errorBody(CodeRevisionConflict, "版本已变化", traceID, false, map[string]any{"version": st.Reservations[idx].Version}))}, nil
 		}
 		now := s.clock()
 		beforeRes := st.Reservations[idx]
@@ -591,8 +591,8 @@ func (s *Service) handleReleaseReservation(w http.ResponseWriter, r *http.Reques
 			return platform.Result{Status: http.StatusNotFound, Body: marshalBody(errorBody(CodeNotFound, "reservation 不存在", traceID, false, nil))}, nil
 		}
 		rv := &st.Reservations[idx]
-		if rv.Revision != wantRev {
-			return platform.Result{Status: http.StatusConflict, Body: marshalBody(errorBody(CodeRevisionConflict, "版本已变化", traceID, false, map[string]any{"revision": rv.Revision}))}, nil
+		if rv.Version != wantRev {
+			return platform.Result{Status: http.StatusConflict, Body: marshalBody(errorBody(CodeRevisionConflict, "版本已变化", traceID, false, map[string]any{"version": rv.Version}))}, nil
 		}
 		if rv.Status == reservationReleased {
 			return platform.Result{Status: http.StatusOK, Body: marshalBody(*rv)}, nil
