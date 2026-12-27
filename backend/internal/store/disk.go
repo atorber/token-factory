@@ -186,6 +186,7 @@ func (s *Store) appendRecord(c platform.Commit) error {
 		s.stopped = fmt.Errorf("commit outcome uncertain, reopen store: %w", err)
 		return s.stopped
 	}
+	s.pending += int64(len(line) + 1)
 	return nil
 }
 

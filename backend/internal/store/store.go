@@ -133,6 +133,7 @@ type Store struct {
 	hook          platform.FaultHook
 	stopped       error
 	fresh         bool
+	pending       int64 // journal bytes appended since the last compaction
 }
 
 var _ platform.Transactions = (*Store)(nil)
@@ -302,5 +303,6 @@ func (s *Store) publish(st *State, next platform.Snapshot, events []platform.Eve
 	s.image = next
 	s.live = live
 	s.mu.Unlock()
+	s.maybeCompact()
 	return nil
 }
