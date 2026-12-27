@@ -34,8 +34,10 @@ func New(st *store.Store, provider compute.Provider, broker *sse.Broker, objectD
 	}
 }
 
-func (e *Engine) Start(ctx context.Context) {
-	go e.runLoop(ctx)
+func (e *Engine) Start(ctx context.Context) <-chan struct{} {
+	done := make(chan struct{})
+	go func() { defer close(done); e.runLoop(ctx) }()
+	return done
 }
 
 func (e *Engine) runLoop(ctx context.Context) {

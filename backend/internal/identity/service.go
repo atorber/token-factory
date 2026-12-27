@@ -126,7 +126,7 @@ func (s *Service) Wrap(next http.Handler) http.Handler {
 		// Production never performs demo identity switching; strip the demo-key
 		// echo from /me so demo secrets cannot leak into the console.
 		if s.production {
-			if r.Method == http.MethodPost && path == "/api/v1/auth/switch-demo" {
+			if r.Method == http.MethodPost && (path == "/api/v1/auth/switch-demo" || path == "/api/v1/system/reset") {
 				writeAPIError(w, http.StatusForbidden, CodeForbidden, "生产环境已禁用演示身份切换", newTrace(), false, nil)
 				return
 			}

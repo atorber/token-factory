@@ -2,13 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
+	"token-factory/internal/domain"
+	"token-factory/internal/identity"
 
 	"token-factory/internal/api"
 	"token-factory/internal/auth"
@@ -21,18 +26,72 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+const devSecret = "token-factory-local-dev-secret-2026"
+
+func run() (result error) {
 	port := envOr("PORT", "8080")
 	dataFile := envOr("DATA_FILE", filepath.Join("..", "data", "state.json"))
-	objectDir := envOr("OBJECT_DIR", filepath.Join("..", "data", "objects"))
+	objectDir := envOr("OBJECT_DIR", filepath.Join(filepath.Dir(dataFile), "objects"))
 	webDistDir := envOr("WEB_DIST_DIR", filepath.Join("..", "web", "dist"))
-	jwtSecret := envOr("JWT_SECRET", "token-factory-local-dev-secret-2026")
-
-	st, err := store.New(dataFile)
-	if err != nil {
-		log.Fatalf("failed to initialize store: %v", err)
+	demo := os.Getenv("APP_ENV") == "development" && os.Getenv("ENABLE_DEMO") == "true"
+	secret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	password := os.Getenv("BOOTSTRAP_ADMIN_PASSWORD")
+	subject := "usr-admin"
+	if demo {
+		subject = "usr-ops-1"
+		if secret == "" {
+			secret = devSecret
+		}
+	} else if os.Getenv("ENABLE_DEMO") == "true" || len(secret) < 32 || secret == devSecret || len(strings.TrimSpace(password)) < 12 {
+		// Still diagnose a legacy directory without opening or modifying it.
+		if _, err := os.Lstat(dataFile); err == nil {
+			return legacyError(dataFile)
+		}
+		return errors.New("require JWT_SECRET (32+ bytes), BOOTSTRAP_ADMIN_PASSWORD (12+ bytes) and demo disabled")
 	}
-
-	authMgr := auth.NewManager(jwtSecret)
+	var st *store.Store
+	var err error
+	if demo {
+		st, err = store.Open(dataFile, nil)
+	} else {
+		st, err = store.OpenWithSeed(dataFile, nil, func() *store.State {
+			return &store.State{Users: []domain.User{{ID: subject, Username: "admin", DisplayName: "管理员", PasswordHash: auth.HashPassword(password), Role: domain.RolePlatformAdmin, Status: "active"}}}
+		})
+	}
+	if errors.Is(err, store.ErrLegacy) {
+		return legacyError(dataFile)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, st.Close()) }()
+	mgr := auth.NewManager(secret)
+	svc := identity.New(st, mgr, !demo, identity.WithBootstrapAdmin(subject, "管理员"), identity.WithDemoKeys(store.DemoGuosenAPIKey, store.DemoCMBAPIKey, store.DemoEmbedAPIKey))
+	if st.Fresh() {
+		if err = svc.Bootstrap(context.Background()); err != nil {
+			return err
+		}
+		if demo {
+			if err = svc.SeedDemoIdentities(context.Background()); err != nil {
+				return err
+			}
+		}
+	}
+	valid := false
+	st.Read(func(state *store.State) {
+		valid = state.Identity.Factory.ID == domain.DefaultFactoryID && len(state.Users) > 0 && state.Users[0].ID == subject
+	})
+	if !valid {
+		return errors.New("database initialization incomplete or deployment mode mismatch")
+	}
+	if err = os.MkdirAll(objectDir, 0700); err != nil {
+		return err
+	}
 	broker := sse.NewBroker()
 	compProvider := compute.NewMockProvider(st)
 	meterEngine := metering.NewEngine(st)
@@ -41,35 +100,39 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	wk.Start(ctx)
+	done := wk.Start(ctx)
 
-	srv := api.NewServer(st, authMgr, compProvider, meterEngine, gw, wk, broker, webDistDir)
+	srv := api.NewServer(st, mgr, compProvider, meterEngine, gw, wk, broker, webDistDir)
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           srv.Routes(),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register)),
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
-	go func() {
-		log.Printf("Token Factory Server listening on http://localhost:%s", port)
-		log.Printf("  Control Plane API : http://localhost:%s/api/v1/*", port)
-		log.Printf("  OpenAI Gateway    : http://localhost:%s/v1/chat/completions", port)
-		log.Printf("  Demo Accounts     : admin/admin123 (平台运营), guosen/guosen123 (国信证券), cmb/cmb123 (招商银行)")
-		log.Printf("  Demo API Key      : %s", store.DemoGuosenAPIKey)
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server error: %v", err)
-		}
-	}()
-
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	<-sigCh
-	log.Println("Shutting down Token Factory Server...")
+	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	serveErr := make(chan error, 1)
+	go func() { log.Printf("listening on :%s", port); serveErr <- httpServer.ListenAndServe() }()
+	select {
+	case <-sigCtx.Done():
+	case result = <-serveErr:
+	}
 	cancel()
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer shutdownCancel()
-	_ = httpServer.Shutdown(shutdownCtx)
-	_ = st.Flush()
+	shutdown, finish := context.WithTimeout(context.Background(), 5*time.Second)
+	defer finish()
+	if err = httpServer.Shutdown(shutdown); err != nil {
+		result = errors.Join(result, err, httpServer.Close())
+	}
+	<-done
+	return errors.Join(result, st.Flush())
+}
+
+func legacyError(path string) error {
+	if _, err := store.ReadLegacy(path); err != nil {
+		return errors.Join(store.ErrLegacy, errors.New("legacy read-only preflight failed"))
+	}
+	return store.ErrLegacy
 }
 
 func envOr(key, fallback string) string {

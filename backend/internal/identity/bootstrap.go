@@ -14,8 +14,8 @@ const (
 	// Legacy seed subjects and tenants (from backend/internal/store/seed.go).
 	// They are referenced only by the explicit demo seed so that the old login
 	// and console flows keep working in non-production mode.
-	legacyAdminUser = "usr-ops-1" // platform_admin (admin)
-	legacyGuosen    = "usr-ent-gx" // enterprise_admin, tenant t-gx
+	legacyAdminUser = "usr-ops-1"   // platform_admin (admin)
+	legacyGuosen    = "usr-ent-gx"  // enterprise_admin, tenant t-gx
 	legacyCMB       = "usr-ent-cmb" // enterprise_admin, tenant t-cmb
 )
 
@@ -203,6 +203,12 @@ func (s *Service) event(base platform.Event, aggregateID string, revision uint64
 	base.AggregateID = aggregateID
 	base.Revision = revision
 	base.OccurredAt = occurredAt
+	if traceID == "" {
+		traceID = newTrace()
+	}
+	if base.Payload == nil {
+		base.Payload = []byte("{}")
+	}
 	base.TraceID = traceID
 	return base
 }

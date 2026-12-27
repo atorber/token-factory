@@ -15,6 +15,11 @@ import (
 var ErrLegacy = errors.New("legacy state.json is read-only: run cmd/migrate --mode check or --mode dry-run; M0 forbids apply")
 
 func Open(path string, hook platform.FaultHook) (opened *Store, openErr error) {
+	return OpenWithSeed(path, hook, DefaultSeedState)
+}
+
+// OpenWithSeed never evaluates seed during recovery or legacy preflight.
+func OpenWithSeed(path string, hook platform.FaultHook, seed func() *State) (opened *Store, openErr error) {
 	s := &Store{}
 	if path != "" {
 		parent := filepath.Dir(path)
@@ -74,7 +79,7 @@ func Open(path string, hook platform.FaultHook) (opened *Store, openErr error) {
 		}
 	}
 	// Bootstrap is durable before enabling instance-level failure injection.
-	if err := s.publish(DefaultSeedState(), platform.Snapshot{}, nil); err != nil {
+	if err := s.publish(seed(), platform.Snapshot{}, nil); err != nil {
 		return nil, err
 	}
 	if err := s.checkpoint(); err != nil {
