@@ -25,20 +25,29 @@ interface Me { subject: string; factoryId: string; members: Membership[]; grants
 
 const emptyScope = (): Scope => ({ factoryId: 'factory-default', tenantId: '', projectId: '', resourceId: '' });
 
+// 与 backend/internal/identity/roles.go 的 roleActions 对齐（M0 冻结子集 + M1 读动作），
+// 并追加 M2-CONTRACTS §4.4 新读/写动作（集成在 roles.go 补齐后收口）。授权预览/可授动作完整。
 const ROLE_ACTIONS: Record<string, string[]> = {
   owner: ['goal.write', 'budget.write', 'profit.read', 'export'],
-  finance: ['allocation.write', 'bill.close', 'bill.reverse', 'profit.read', 'export'],
-  sales: ['customer.write', 'quote.write', 'discount.submit', 'cost.read', 'request.read', 'export', 'stream'],
-  commerce: ['product.write', 'price.publish', 'cost.read'],
-  planner: ['demand.submit'],
-  engineer: ['recipe.write'],
-  qa: ['baseline.publish'],
-  ops: ['line.deploy', 'line.isolate', 'line.switch', 'alert.manage', 'request.read', 'stream'],
-  dispatcher: ['policy.publish', 'line.switch', 'request.read', 'stream'],
+  finance: ['allocation.write', 'bill.close', 'bill.reverse', 'profit.read', 'charge.read', 'export',
+    'price.read', 'contract.read'],
+  sales: ['customer.write', 'quote.write', 'discount.submit', 'cost.read', 'request.read', 'export', 'stream',
+    'customer.read', 'opportunity.read', 'requirement.read', 'quote.read', 'price.read', 'contract.read', 'reservation.read',
+    'contract.write', 'contract.sign'],
+  commerce: ['product.write', 'price.publish', 'cost.read',
+    'customer.read', 'opportunity.read', 'requirement.read', 'quote.read', 'price.read', 'contract.read',
+    'customer.write', 'contract.write', 'contract.sign', 'contract.activate'],
+  planner: ['demand.submit', 'offer.read', 'demand.read', 'charge.read', 'capacity.read',
+    'requirement.read', 'plan.read', 'reservation.read', 'plan.write', 'reservation.write'],
+  engineer: ['recipe.write', 'recipe.read', 'baseline.read'],
+  qa: ['baseline.publish', 'recipe.read', 'baseline.read'],
+  ops: ['line.deploy', 'line.isolate', 'line.switch', 'alert.manage', 'request.read', 'line.read', 'capacity.read', 'stream',
+    'plan.read', 'reservation.read', 'reservation.write', 'contract.activate'],
+  dispatcher: ['policy.publish', 'line.switch', 'request.read', 'line.read', 'stream'],
   admin: ['factory.read', 'department.manage', 'member.manage', 'grant.manage', 'integration.manage', 'alert.manage', 'audit.read'],
-  tenant_admin: ['project.manage', 'key.manage'],
-  developer: ['invoke', 'request.read', 'export', 'stream'],
-  tenant_finance: ['bill.read', 'invoice.manage', 'export'],
+  tenant_admin: ['project.manage', 'key.manage', 'entitlement.read'],
+  developer: ['invoke', 'request.read', 'export', 'stream', 'entitlement.read'],
+  tenant_finance: ['bill.read', 'invoice.manage', 'export', 'price.read', 'contract.read'],
 };
 
 function errMsg(e: unknown): string {
@@ -59,6 +68,35 @@ const scopeText = (s?: Scope): string => {
 };
 
 const fieldsText = (f?: string[]): string => (f && f.length ? f.join(', ') : '全部/无字段');
+
+// 审计前后值敏感字段脱敏：命中保留字键名（input/output/key/token/prompt/content/messages/secret/credential/password/accesskey/…）不显示。
+const SENSITIVE_KEYS = ['input', 'output', 'key', 'token', 'prompt', 'content', 'messages',
+  'secret', 'credential', 'credentials', 'password', 'accesskey', 'apikey', 'secretkey', 'privatekey', 'authorization'];
+function normKey(k: string): string { return k.replace(/[-_]/g, '').toLowerCase(); }
+function isSensitiveKey(k: string): boolean {
+  const n = normKey(k);
+  return SENSITIVE_KEYS.some(s => normKey(s) === n) || n.includes('secret') || n.includes('password') || n.includes('credential');
+}
+function redact(v: unknown): unknown {
+  if (v === null || v === undefined) return v;
+  if (Array.isArray(v)) return v.map(redact);
+  if (typeof v === 'object') {
+    const o: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      o[k] = isSensitiveKey(k) ? '[已脱敏]' : redact(val);
+    }
+    return o;
+  }
+  return v;
+}
+function beforeAfterText(v: unknown): string {
+  if (v === null || v === undefined) return '-';
+  const r = redact(v);
+  try {
+    const s = typeof r === 'string' ? r : JSON.stringify(r);
+    return s && s !== '{}' && s !== '[]' ? s : '-';
+  } catch { return String(v); }
+}
 
 /* ==================== 工厂 ==================== */
 export function FactoryPage({ notify }: PageProps) {
@@ -342,7 +380,7 @@ export function AuditPage({ notify }: PageProps) {
       <Card title={`审计记录（${fmt((items || []).length)}）`} noPad>
         <div className="tbl-wrap">
           <table className="tbl">
-            <thead><tr><th>时间</th><th>动作</th><th>目标</th><th>操作者</th><th>原因</th><th>traceId</th></tr></thead>
+            <thead><tr><th>时间</th><th>动作</th><th>目标</th><th>操作者</th><th>原因</th><th>变更前 before</th><th>变更后 after</th><th>traceId</th></tr></thead>
             <tbody>
               {(items || []).map(a => (
                 <tr key={a.id}>
@@ -351,6 +389,8 @@ export function AuditPage({ notify }: PageProps) {
                   <td className="mono">{a.targetId}</td>
                   <td className="cell-main">{a.actorId}</td>
                   <td className="sub">{a.reason}</td>
+                  <td className="mono" title={beforeAfterText(a.before)} style={{ fontSize: 11, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{beforeAfterText(a.before)}</td>
+                  <td className="mono" title={beforeAfterText(a.after)} style={{ fontSize: 11, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{beforeAfterText(a.after)}</td>
                   <td className="mono" style={{ fontSize: 11 }}>{a.traceId}</td>
                 </tr>
               ))}

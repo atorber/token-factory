@@ -110,7 +110,10 @@ export async function apiV2<T = any>(
     ...(init?.headers as Record<string, string> | undefined),
   };
   if (init?.idempotencyKey) headers['Idempotency-Key'] = init.idempotencyKey;
-  if (init?.ifMatch !== undefined) headers['If-Match'] = `"${init.ifMatch}"`;
+  if (init?.ifMatch !== undefined) {
+    const v = String(init.ifMatch);
+    headers['If-Match'] = v.startsWith('"') ? v : `"${v}"`;
+  }
   const { idempotencyKey: _ik, ifMatch: _im, ...rest } = init || {};
   return apiFetch<T>(path, { ...rest, headers });
 }
