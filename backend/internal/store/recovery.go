@@ -69,6 +69,21 @@ func afterImage(c platform.Commit) platform.Snapshot {
 	return platform.Snapshot{SchemaVersion: c.SchemaVersion, Checkpoint: c.Sequence, State: c.State, Receipts: c.Receipts, Outbox: c.Outbox, Inbox: c.Inbox}
 }
 
+// snapshotAt returns a valid snapshot candidate anchored at the given checkpoint.
+func snapshotAt(candidates map[string]platform.Snapshot, seq uint64) (platform.Snapshot, bool) {
+	for _, snap := range candidates {
+		if snap.Checkpoint == seq {
+			return snap, true
+		}
+	}
+	return platform.Snapshot{}, false
+}
+
+func mustDigest(v any) string {
+	d, _ := digest(v)
+	return d
+}
+
 func (s *Store) corrupt(reason string) error {
 	log.Printf("store recovery halted: %s", reason)
 	_, err := s.journal.Seek(0, io.SeekStart)
@@ -85,7 +100,7 @@ func (s *Store) recover() error {
 	if err != nil {
 		return fmt.Errorf("missing or unreadable full journal: %w", err)
 	}
-	for _, name := range []string{"snapshot.tmp", "head.tmp"} {
+	for _, name := range []string{"snapshot.tmp", "head.tmp", journalCompactTmp} {
 		if _, err = os.Lstat(s.path(name)); err == nil {
 			if err = s.isolate(name); err != nil {
 				return err
@@ -156,6 +171,21 @@ func (s *Store) recover() error {
 		if image.Checkpoint == c.Sequence && previous == sum {
 			continue
 		}
+		// A compacted journal may start at a baseline sequence > 1 instead of
+		// replaying from 1. That is only provable when a snapshot at the same
+		// checkpoint exists and matches the baseline record byte-for-byte, so a
+		// partial or tampered skip still refuses to restore.
+		if image.Checkpoint == 0 && c.Sequence > 1 {
+			if snap, ok := snapshotAt(candidates, c.Sequence); ok {
+				expected := afterImage(c)
+				if a, _ := digest(snap); a != "" && a == mustDigest(expected) {
+					previous = sum
+					image = snap
+					continue
+				}
+			}
+			return s.corrupt("journal starts beyond a verifiable snapshot checkpoint")
+		}
 		if c.Sequence != image.Checkpoint+1 {
 			return s.corrupt("conflicting or non-contiguous journal sequence")
 		}
@@ -189,5 +219,8 @@ func (s *Store) recover() error {
 	}
 	s.image = image
 	s.live = image.State
+	if info, err := s.journal.Stat(); err == nil {
+		s.pending = info.Size()
+	}
 	return nil
 }

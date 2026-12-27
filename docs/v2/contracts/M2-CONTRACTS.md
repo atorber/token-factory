@@ -22,7 +22,7 @@
 ### 1.1 冻结的共享文件（本次冻结提交建立，其后默认只读）
 
 - `backend/internal/domain/m2.go`：M2 领域类型、`M2State`、JSON 标签、空集合 `[]` 约定（见 §2）。
-- `backend/internal/platform/m2.go`：`M2Store` 接口签名。
+- `backend/internal/platform/m2.go`：`M2Store` 接口签名 + 跨模块产能契约 `CapacityLocker` 与 DTO（`CapacityRequest`/`CapacityVector`/`CapacityConflict`）。
 - `backend/internal/store/store.go`：`State.M2 domain.M2State`（JSON 名 `m2`）与 `ReadM2`。
 - `backend/internal/store/transaction.go`：`CommitM2`。
 - `docs/v2/contracts/M2-CONTRACTS.md`：本册。
@@ -209,7 +209,7 @@ Store 在事件 payload 与 keyed 提交回执上执行敏感字段守卫（`sto
 | `contract.sign` | commerce、sales | 本人/授权合同 |
 | `contract.activate` | commerce、ops | 校验版本/权限/健康产能 |
 
-新增动作均为**非字段类动作**（整对象读，`fields` 空即整动作）；只读财务维度（成本/毛利/金额）仅在 `quote.read`/`contract.read`/`price.read` 的「分授」场景以字段白名单或独立授权开放，**admin 无隐式财务权**、授权变更留痕**无审批任务**。集成在 `identity/roles.go` 的 `roleActions` 与 `legacyReadActions`（如需）中补齐后收口，**本冻结提交不改 `identity/**`**。
+新增动作均为**非字段类动作**（整对象读，`fields` 空即整动作）；只读财务维度（成本/毛利/金额）仅在 `quote.read`/`contract.read`/`price.read` 的「分授」场景以字段白名单或独立授权开放，**admin 无隐式财务权**、授权变更留痕**无审批任务**。集成在 `identity/roles.go` 的 `roleActions` 与 `legacyReadActions`（如需）中补齐后收口，**本冻结提交不改 `identity/**`**。`contract.activate` 的产能原子锁经 `platform.CapacityLocker` 完成（见 §7.5），锁失败返回 `CAPACITY_CONFLICT`，不写入 `CapacitySlice`/`Reservation`。
 
 ---
 
@@ -281,14 +281,19 @@ go test -race -tags=m1 ./acceptance/m1/...
 ## 7. 集成接线说明（本冻结提交只定义，后续合入）
 
 1. **构造顺序**（`cmd/server/main.go`，参照 M0/M1）：`store.Open(WithSeed)` → `identity.New(...)` → `Bootstrap` → `compute`/`metering`/`gateway`/`worker` 组装 → 新增 M2 模块组装并挂载。
-2. **模块构造签名**（各 Track 提供，集成装配）：`commerce.New(db platform.M2Store, auth platform.Authorizer, ...) *commerce.Service`；`planning.New(db platform.M2Store, auth platform.Authorizer, ...) *planning.Service`。`...` 为可选项（`WithAuthenticator`/`WithSubjectResolver`/`WithClock` 等，沿用 M1 `supply.Option` 模式）；每个 `*Service` 实现 `Register(*http.ServeMux)`（即 `platform.RegisterRoutes`）。
+2. **模块构造签名**（各 Track 提供，集成装配）：`commerce.New(db platform.M2Store, auth platform.Authorizer, ...) *commerce.Service`；`planning.New(db platform.M2Store, auth platform.Authorizer, ...) *planning.Service`。`...` 为可选项（沿用 M1 `supply.Option` 模式）。**冻结的跨模块 Option**（签名/语义见 §7.5）：
+   - `commerce.WithCapacityLocker(platform.CapacityLocker)`：注入产能锁定实现（integration 传 `planningSvc`）。
+   - `commerce.WithM1Store(platform.M1Store)`、`planning.WithM1Store(platform.M1Store)`：读取 M1 基线/供给快照（integration 传 `st`）。
+   - `commerce.WithAuthenticator(...)` / `planning.WithSubjectResolver(...)`：subject 解析（沿用 M1 `supply.WithAuthenticator/WithSubjectResolver` 模式）。
+   每个 `*Service` 实现 `Register(*http.ServeMux)`（即 `platform.RegisterRoutes`）；`planning.Service` 另满足 `var _ platform.CapacityLocker = (*planning.Service)(nil)`。
 3. **路由挂载**：`svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, srv.RegisterDiscountSubmit(svc)))`（新增模块插入 `RoutesWith` 参数列表，保持在 `svc.Wrap` 之内，CORS 由 `withCORS` 统一处理，补 `Idempotency-Key`、`If-Match`、`DELETE` 头）。
-4. **依赖注入与 Authorizer/Subject 解析**：`platform.M2Store` 由 `*store.Store` 满足（`ReadM2`/`CommitM2` 已在本次冻结加入）；`platform.Authorizer` 由 `identity.Service` 满足（`Authorize(ctx, subject, action, scope, fields)`）；subject 解析沿用 `identity.Service.SubjectFromRequest` 或 bearer JWT（`WithSubjectResolver`/`WithAuthenticator`），`scope` 四键工厂必相等、资源归属服务端解析、未知归属拒绝（M0 策略语义不变）。
-5. **跨模块依赖**：`planning` 读 M1 `lines`/`capacity`/`baselines`/`offers`（经 `platform.M1Store.ReadM1`）与 M2 `commerce` 的 `requirements`/`contracts`（经自身 `M2Store`）；`commerce` 读 `planning` 的模拟/锁定结果（`Reserve`/`Move`/`Release` 返回值）。**唯一产能写入口只在 `planning`**；`commerce.activate` 通过 `planning` 接口锁定，不直接写 `CapacitySlice`/`Reservation`。
+4. **依赖注入与 Authorizer/Subject 解析**：`platform.M2Store` 由 `*store.Store` 满足（`ReadM2`/`CommitM2` 已在本次冻结加入）；`platform.Authorizer` 由 `identity.Service` 满足（`Authorize(ctx, subject, action, scope, fields)`）；`platform.CapacityLocker` 由 `planning.Service` 满足；`platform.M1Store` 由 `*store.Store` 满足（integration 复用同一 `st`）。集成按 `commerce.New(st, svc, commerce.WithCapacityLocker(planningSvc), commerce.WithM1Store(st), commerce.WithAuthenticator(mgr))`、`planning.New(st, svc, planning.WithM1Store(st), planning.WithSubjectResolver(svc.SubjectFromRequest))` 装配；subject 解析沿用 `identity.Service.SubjectFromRequest` 或 bearer JWT，`scope` 四键工厂必相等、资源归属服务端解析、未知归属拒绝（M0 策略语义不变）。
+5. **跨模块依赖与原子锁定**：`planning` 读 M1 `lines`/`capacity`/`baselines`/`offers`（经 `platform.M1Store.ReadM1`）与 M2 `commerce` 的 `requirements`/`contracts`（经自身 `M2Store`）；`commerce` 读 `planning` 的模拟/锁定结果。**唯一产能写入口只在 `planning`**：`platform.CapacityLocker.Reserve/Release` 是共享的产能写接口（`CapacitySlice`/`Reservation` 归 planning），`commerce.activate` 经 `WithCapacityLocker` 调用 `Reserve` 原子锁定全部时窗，不直接写 `CapacitySlice`/`Reservation`。失败语义：`Reserve` 任一时窗不足返回 `*platform.CapacityConflict`（earliest 不足时段+required/available/shortfall，映射 422/409 `CAPACITY_CONFLICT`）且**不产生部分占用**（由 Commit 回调丢弃副本保证）；`Release` 释放该 contract 名下锁定并回 `idle`。
 6. **identity 新读动作**：集成在 `identity/roles.go` 的 `roleActions` 补 §4.4 的读/写动作（含 legacy 读动作如需要），并复用 `service.Authorize` 在写事务内复核；M2 handler 用 `platform.M2Store.CommitM2` + `tx.Identity()` 做写时重审、`FilterReplayResult` 收口幂等重放。
 7. **worker/任务**：project 开通等长任务沿用 `worker.Engine` 或 M2-B/M2-P 自备执行器推进（`st.Mutate/CommitM2` + `broker.Publish` 模式）；同步写命令与 05 §3「异步 202」的差异沿用 M1 §7.7 裁定。
 8. **M2-E 合并顺序**：M2-E 的 store 压缩/索引外置/截断改动**最后合入**并做最终验证（以 §6.3 为验收基线）；与 §2.2 的 `State.M2` 字段叠加时不得破坏 M0/M1/M2 访问器与标签。
 9. **不改 `data/`、不推送远端、不删 worktree**；旧 `state.json`/`api/v1`/`/v1` 协议与 M0/M1 回归不变。
+10. **commerce 激活提交的事件/审计归属**：`CapacityLocker.Reserve/Release` **不 emit 事件、不写审计**；`commerce.activate` 在**同一 `CommitM2` 回调内**、`Reserve` 成功后 emit `ContractActivated`（aggregate=contract）+ 每锁定项 `ReservationLocked`（aggregate=reservation，含 sliceIds）+ `CapacityLocked`（aggregate=capacityLedger），并写审计（`action=contract.activate`）；`ContractSigned` 由 `contract.sign` 路径独立 emit（见 §5）。`Reserve` 返回的 `[]domain.Reservation`（含 `Version`/`SliceIDs`）供调用方填入事件与权益；冲突/错误时不 emit 任何事件、不写审计，仅返回 `CAPACITY_CONFLICT`/错误。`planning` 自身 `/api/v2/reservations` 的 Reserve/Move/Release 入口独立实现（复用同一内部写路径），其事件 `ReservationLocked/Moved/Released`/`CapacityLocked` 由 planning 在自己的提交内 emit。
 
 ---
 

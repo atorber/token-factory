@@ -19,6 +19,10 @@ import {
 import {
   SupplyPage, QualityPage, LinePage, CapacityPage,
 } from './m1';
+import {
+  CustomerPage, OpportunityPage, RequirementPage, QuotePage, PricePage,
+  ContractPage, ProjectPage, PlanPage, LowHitPage, CapacityLedgerPage, ReservationPage,
+} from './m2';
 
 interface ToastItem {
   id: number;
@@ -44,8 +48,7 @@ const identityActions: Record<string, string> = {
   'identity-audit': 'audit.read',
 };
 
-// M1 读动作映射（§4.4）：整对象读、无字段白名单。后端 identity 尚未接线这些新动作时，
-// 由 isOps（平台运营）默认可见；接线后 planner/engineer/qa/ops 按 grant 可见。
+// M1 读动作映射（§4.4）：整对象读、无字段白名单。
 const m1Actions: Record<string, string[]> = {
   'm1-supply': ['offer.read', 'demand.read', 'charge.read'],
   'm1-quality': ['recipe.read', 'baseline.read'],
@@ -53,8 +56,24 @@ const m1Actions: Record<string, string[]> = {
   'm1-capacity': ['capacity.read'],
 };
 
-// M1 读动作按完整 grant 判定：任一对象内动作命中 allow 即可进入（deny 由后端在响应层收紧）。
-function m1Readable(me: AccessContext | null, subject: string, actions: string[]) {
+// M2 读动作映射（M2-CONTRACTS §4.4）：菜单/路由可见性严格按当前 grants 实际可访问动作渲染。
+const m2Actions: Record<string, string[]> = {
+  'm2-customer': ['customer.read'],
+  'm2-opportunity': ['opportunity.read'],
+  'm2-requirement': ['requirement.read'],
+  'm2-quote': ['quote.read'],
+  'm2-price': ['price.read'],
+  'm2-contract': ['contract.read'],
+  'm2-project': ['entitlement.read'],
+  'm2-plan': ['plan.read'],
+  'm2-lowhit': ['capacity.read'],
+  'm2-capacity': ['capacity.read'],
+  'm2-reservation': ['reservation.read'],
+};
+
+// 读动作按完整 grant 判定：任一对象内动作命中 allow 即可进入（deny 由后端在响应层收紧）。
+// 无 isOps 兜底：admin 不隐式获得财务/业务读权，后端起 403 的动作不渲染为可访问菜单。
+function actionReadable(me: AccessContext | null, subject: string, actions: string[]) {
   if (!me) return false;
   return me.grants.some(g => !g.revoked && g.subject === subject && actions.includes(g.action) &&
     g.scope.factoryId === me.factoryId &&
@@ -309,7 +328,10 @@ export default function App() {
       return access?.subject === user.sub && factoryAccess(access, identityActions[id]);
     }
     if (m1Actions[id]) {
-      return isOps || m1Readable(access, user.sub, m1Actions[id]);
+      return actionReadable(access, user.sub, m1Actions[id]);
+    }
+    if (m2Actions[id]) {
+      return actionReadable(access, user.sub, m2Actions[id]);
     }
     return isOps || id.startsWith('ent-') || id === 'ops-flow';
   };
@@ -351,6 +373,17 @@ export default function App() {
       case 'm1-quality': return <QualityPage {...commonProps} />;
       case 'm1-line': return <LinePage {...commonProps} />;
       case 'm1-capacity': return <CapacityPage {...commonProps} />;
+      case 'm2-customer': return <CustomerPage {...commonProps} />;
+      case 'm2-opportunity': return <OpportunityPage {...commonProps} />;
+      case 'm2-requirement': return <RequirementPage {...commonProps} />;
+      case 'm2-quote': return <QuotePage {...commonProps} />;
+      case 'm2-price': return <PricePage {...commonProps} />;
+      case 'm2-contract': return <ContractPage {...commonProps} />;
+      case 'm2-project': return <ProjectPage {...commonProps} />;
+      case 'm2-plan': return <PlanPage {...commonProps} />;
+      case 'm2-lowhit': return <LowHitPage {...commonProps} />;
+      case 'm2-capacity': return <CapacityLedgerPage {...commonProps} />;
+      case 'm2-reservation': return <ReservationPage {...commonProps} />;
       default: return <OpsOverviewPage {...commonProps} />;
     }
   };

@@ -16,12 +16,14 @@ import (
 	"token-factory/internal/api"
 	"token-factory/internal/auth"
 	"token-factory/internal/capacity"
+	"token-factory/internal/commerce"
 	"token-factory/internal/compute"
 	"token-factory/internal/domain"
 	"token-factory/internal/gateway"
 	"token-factory/internal/identity"
 	"token-factory/internal/metering"
 	"token-factory/internal/migration"
+	"token-factory/internal/planning"
 	"token-factory/internal/production"
 	"token-factory/internal/quality"
 	"token-factory/internal/sse"
@@ -115,6 +117,14 @@ func run() (result error) {
 	prodSvc := production.New(st, svc, prodRuntime, production.WithSubjectResolver(svc.SubjectFromRequest))
 	capSvc := capacity.New(st, svc, capacity.WithSubjectResolver(svc.SubjectFromRequest))
 
+	// M2 (经营批次) module assembly — mock adapters only, no external services.
+	// planning is the sole capacity write entrypoint (CapacityLocker); commerce
+	// consumes it for contract activation. Both read M1 baselines/offers through
+	// the shared *store.Store and resolve the caller via the shared JWT manager
+	// (commerce) / identity SubjectFromRequest (planning), mirroring M1 wiring.
+	planningSvc := planning.New(st, svc, planning.WithM1Store(st), planning.WithSubjectResolver(svc.SubjectFromRequest))
+	commerceSvc := commerce.New(st, svc, commerce.WithCapacityLocker(planningSvc), commerce.WithM1Store(st), commerce.WithAuthenticator(mgr))
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := wk.Start(ctx)
@@ -126,7 +136,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, srv.RegisterDiscountSubmit(svc), supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register)),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}
