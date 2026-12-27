@@ -16,6 +16,9 @@ import {
 import {
   FactoryPage, DepartmentsPage, MembersPage, RolesPage, AuditPage,
 } from './identity/IdentityPages';
+import {
+  SupplyPage, QualityPage, LinePage, CapacityPage,
+} from './m1';
 
 interface ToastItem {
   id: number;
@@ -40,6 +43,24 @@ const identityActions: Record<string, string> = {
   'identity-roles': 'grant.manage',
   'identity-audit': 'audit.read',
 };
+
+// M1 读动作映射（§4.4）：整对象读、无字段白名单。后端 identity 尚未接线这些新动作时，
+// 由 isOps（平台运营）默认可见；接线后 planner/engineer/qa/ops 按 grant 可见。
+const m1Actions: Record<string, string[]> = {
+  'm1-supply': ['offer.read', 'demand.read', 'charge.read'],
+  'm1-quality': ['recipe.read', 'baseline.read'],
+  'm1-line': ['line.read'],
+  'm1-capacity': ['capacity.read'],
+};
+
+// M1 读动作按完整 grant 判定：任一对象内动作命中 allow 即可进入（deny 由后端在响应层收紧）。
+function m1Readable(me: AccessContext | null, subject: string, actions: string[]) {
+  if (!me) return false;
+  return me.grants.some(g => !g.revoked && g.subject === subject && actions.includes(g.action) &&
+    g.scope.factoryId === me.factoryId &&
+    me.members.some(m => m.enabled && m.subject === subject && m.factoryId === me.factoryId && m.department === g.department) &&
+    g.effect === 'allow');
+}
 
 // Identity administration targets the factory itself. A narrower grant
 // cannot be widened into a factory-wide permission by the menu.
@@ -287,6 +308,9 @@ export default function App() {
     if (identityActions[id]) {
       return access?.subject === user.sub && factoryAccess(access, identityActions[id]);
     }
+    if (m1Actions[id]) {
+      return isOps || m1Readable(access, user.sub, m1Actions[id]);
+    }
     return isOps || id.startsWith('ent-') || id === 'ops-flow';
   };
 
@@ -323,6 +347,10 @@ export default function App() {
       case 'identity-members': return <MembersPage {...commonProps} />;
       case 'identity-roles': return <RolesPage {...commonProps} />;
       case 'identity-audit': return <AuditPage {...commonProps} />;
+      case 'm1-supply': return <SupplyPage {...commonProps} />;
+      case 'm1-quality': return <QualityPage {...commonProps} />;
+      case 'm1-line': return <LinePage {...commonProps} />;
+      case 'm1-capacity': return <CapacityPage {...commonProps} />;
       default: return <OpsOverviewPage {...commonProps} />;
     }
   };

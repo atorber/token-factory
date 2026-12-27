@@ -19,6 +19,12 @@ export function setToken(t: string) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+// v2 list contract: {"items":[],"nextCursor":""} — cursor/limit 分页，空数组不可为 null。
+export interface Paged<T> {
+  items: T[];
+  nextCursor: string;
+}
+
 // v2 error contract: {"code","message","traceId","retryable","details"}.
 export interface ApiErrorBody {
   code?: string;
