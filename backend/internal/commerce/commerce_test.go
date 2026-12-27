@@ -38,24 +38,49 @@ type fakeLocker struct {
 	m1           domain.M1State
 }
 
-func (f *fakeLocker) Reserve(_ context.Context, st *domain.M2State, m1 domain.M1State, _, _, _ string, _ time.Time, reqs []platform.CapacityRequest) ([]domain.Reservation, *platform.CapacityConflict, error) {
+const fakeLine = "line-shared"
+
+func fakeLedgerID(ws, we string) string { return fmt.Sprintf("led-%s-%s-%s", fakeLine, ws, we) }
+
+func fakeFindLedger(st *domain.M2State, lineID, ws, we string) (int, bool) {
+	for i := range st.CapacityLedgers {
+		l := st.CapacityLedgers[i]
+		if l.LineID == lineID && l.WindowStart == ws && l.WindowEnd == we {
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+func fakeFindLedgerByID(st *domain.M2State, id string) (int, bool) {
+	for i := range st.CapacityLedgers {
+		if st.CapacityLedgers[i].ID == id {
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+func (f *fakeLocker) Reserve(_ context.Context, st *domain.M2State, m1 domain.M1State, actorID, _, traceID string, now time.Time, reqs []platform.CapacityRequest) ([]domain.Reservation, *platform.CapacityConflict, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reserveCalls++
 	f.m1 = m1
 	f.gotM1 = m1.Offers != nil && len(m1.Offers) > 0
 
-	// Aggregate currently-locked vectors per window (from state) plus the
-	// requests already accepted in this call.
+	// Aggregate currently-locked vectors per window (released reservations do
+	// not consume), plus the requests already accepted in this call.
 	used := map[string]platform.CapacityVector{}
 	for _, r := range st.Reservations {
+		if r.Status == "released" {
+			continue
+		}
 		k := r.WindowStart + "|" + r.WindowEnd
 		v := used[k]
 		v.InputTps += r.LockedInputTps
 		v.OutputTps += r.LockedOutputTps
 		used[k] = v
 	}
-	// validate everything before writing anything (no partial occupation).
 	var pending []platform.CapacityRequest
 	for _, req := range reqs {
 		k := req.WindowStart + "|" + req.WindowEnd
@@ -86,29 +111,62 @@ func (f *fakeLocker) Reserve(_ context.Context, st *domain.M2State, m1 domain.M1
 		pending = append(pending, req)
 	}
 
-	// Success: atomically write reservations + slices into the M2 copy.
+	// Success: atomically write reservations + slices + ledgers into the M2 copy,
+	// mirroring planning's stable ledger-id and version-bump semantics so the
+	// capacity event streams stay continuous across Reserve/Release/Reserve.
+	nowStr := now.UTC().Format(time.RFC3339)
 	out := make([]domain.Reservation, 0, len(pending))
 	for i, req := range pending {
-		slice := domain.CapacitySlice{
-			Metadata:    domain.Metadata{ID: fmt.Sprintf("slice-%d", f.reserveCalls*100+i), FactoryID: domain.DefaultFactoryID, Revision: 1},
-			LineID:      "line-shared",
+		resID := fmt.Sprintf("res-%d", f.reserveCalls*100+i)
+		sliceID := fmt.Sprintf("slice-%d", f.reserveCalls*100+i)
+		ledgerID := fakeLedgerID(req.WindowStart, req.WindowEnd)
+		if li, ok := fakeFindLedger(st, fakeLine, req.WindowStart, req.WindowEnd); ok {
+			l := &st.CapacityLedgers[li]
+			l.ReservedInputTps += req.InputTps
+			l.ReservedOutputTps += req.OutputTps
+			l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
+			l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
+			l.Version++
+			l.UpdatedAt = nowStr
+			l.ActorID = actorID
+		} else {
+			st.CapacityLedgers = append(st.CapacityLedgers, domain.CapacityLedger{
+				Metadata:           domain.Metadata{ID: ledgerID, FactoryID: domain.DefaultFactoryID, Revision: 1, CreatedAt: nowStr, UpdatedAt: nowStr, ActorID: actorID},
+				LineID:             fakeLine,
+				WindowStart:        req.WindowStart,
+				WindowEnd:          req.WindowEnd,
+				CertifiedInputTps:  f.inputCap,
+				RedundantInputTps:  0,
+				CommittedInputTps:  f.inputCap,
+				ReservedInputTps:   req.InputTps,
+				CertifiedOutputTps: f.outputCap,
+				CommittedOutputTps: f.outputCap,
+				ReservedOutputTps:  req.OutputTps,
+				SurplusInputTps:    f.inputCap - req.InputTps,
+				SurplusOutputTps:   f.outputCap - req.OutputTps,
+				Version:            1,
+			})
+		}
+		st.CapacitySlices = append(st.CapacitySlices, domain.CapacitySlice{
+			Metadata:    domain.Metadata{ID: sliceID, FactoryID: domain.DefaultFactoryID, Revision: 1, CreatedAt: nowStr, UpdatedAt: nowStr, ActorID: actorID},
+			LedgerID:    ledgerID,
+			LineID:      fakeLine,
 			WindowStart: req.WindowStart,
 			WindowEnd:   req.WindowEnd,
 			InputTps:    req.InputTps,
 			OutputTps:   req.OutputTps,
 			State:       "locked",
 			Version:     1,
-		}
-		st.CapacitySlices = append(st.CapacitySlices, slice)
+		})
 		res := domain.Reservation{
-			Metadata:        domain.Metadata{ID: fmt.Sprintf("res-%d", f.reserveCalls*100+i), FactoryID: domain.DefaultFactoryID, Revision: 1},
+			Metadata:        domain.Metadata{ID: resID, FactoryID: domain.DefaultFactoryID, Revision: 1, CreatedAt: nowStr, UpdatedAt: nowStr, ActorID: actorID},
 			ContractID:      req.ContractID,
 			ServiceItemID:   req.ServiceItemID,
 			WindowStart:     req.WindowStart,
 			WindowEnd:       req.WindowEnd,
 			LockedInputTps:  req.InputTps,
 			LockedOutputTps: req.OutputTps,
-			SliceIDs:        []string{slice.ID},
+			SliceIDs:        []string{sliceID},
 			Version:         1,
 			Status:          "locked",
 		}
@@ -118,35 +176,44 @@ func (f *fakeLocker) Reserve(_ context.Context, st *domain.M2State, m1 domain.M1
 	return out, nil, nil
 }
 
-func (f *fakeLocker) Release(_ context.Context, st *domain.M2State, contractID, _, _, _ string, _ time.Time) ([]domain.Reservation, error) {
+func (f *fakeLocker) Release(_ context.Context, st *domain.M2State, contractID, actorID, _, traceID string, now time.Time) ([]domain.Reservation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.releaseCalls++
+	nowStr := now.UTC().Format(time.RFC3339)
+	_ = traceID
 	var freed []domain.Reservation
-	kept := st.Reservations[:0]
-	for _, r := range st.Reservations {
-		if r.ContractID == contractID {
-			freed = append(freed, r)
+	for i := range st.Reservations {
+		r := &st.Reservations[i]
+		if r.ContractID != contractID || r.Status == "released" {
 			continue
 		}
-		kept = append(kept, r)
-	}
-	st.Reservations = kept
-	// Flip matching slices back to idle.
-	for i := range st.CapacitySlices {
-		if st.CapacitySlices[i].State == "locked" {
-			locked := false
-			for _, r := range st.Reservations {
-				for _, sid := range r.SliceIDs {
-					if sid == st.CapacitySlices[i].ID {
-						locked = true
-					}
+		r.Status = "released"
+		r.Version++
+		r.UpdatedAt = nowStr
+		r.ActorID = actorID
+		for _, sid := range r.SliceIDs {
+			for j := range st.CapacitySlices {
+				sl := &st.CapacitySlices[j]
+				if sl.ID != sid {
+					continue
+				}
+				sl.State = "idle"
+				sl.UpdatedAt = nowStr
+				sl.ActorID = actorID
+				if li, ok := fakeFindLedgerByID(st, sl.LedgerID); ok {
+					l := &st.CapacityLedgers[li]
+					l.ReservedInputTps -= sl.InputTps
+					l.ReservedOutputTps -= sl.OutputTps
+					l.SurplusInputTps = l.CommittedInputTps - l.ReservedInputTps
+					l.SurplusOutputTps = l.CommittedOutputTps - l.ReservedOutputTps
+					l.Version++
+					l.UpdatedAt = nowStr
+					l.ActorID = actorID
 				}
 			}
-			if !locked {
-				st.CapacitySlices[i].State = "released"
-			}
 		}
+		freed = append(freed, *r)
 	}
 	return freed, nil
 }
