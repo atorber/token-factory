@@ -20,6 +20,7 @@ import (
 	"token-factory/internal/gateway"
 	"token-factory/internal/identity"
 	"token-factory/internal/metering"
+	"token-factory/internal/migration"
 	"token-factory/internal/sse"
 	"token-factory/internal/store"
 	"token-factory/internal/worker"
@@ -132,7 +133,10 @@ func run() (result error) {
 }
 
 func legacyError(path string) error {
-	if _, err := store.ReadLegacy(path); err != nil {
+	// ModeCheck only reads the source and computes a report in memory.
+	dir := filepath.Dir(path)
+	report, err := migration.New().Run(context.Background(), migration.ModeCheck, dir, dir+".check")
+	if err != nil || !report.Ready {
 		return errors.Join(store.ErrLegacy, errors.New("legacy read-only preflight failed"))
 	}
 	return store.ErrLegacy

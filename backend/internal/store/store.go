@@ -13,38 +13,39 @@ import (
 // State holds all domain aggregates in memory and persists atomically to JSON.
 // In future phases, each domain collection maps cleanly to PostgreSQL/ClickHouse tables.
 type State struct {
-	Identity      domain.IdentityState         `json:"identity"`
-	Users         []domain.User                `json:"users"`
-	AdapterConfig domain.AdapterConfig         `json:"adapterConfig"`
-	SyncTasks     []domain.SyncTask            `json:"syncTasks"`
-	Clusters      []domain.Cluster             `json:"clusters"`
-	Pools         []domain.ResourcePool        `json:"pools"`
-	Nodes         []domain.ComputeNode         `json:"nodes"`
-	Models        []domain.Model               `json:"models"`
-	Tokenizers    []domain.Tokenizer           `json:"tokenizers"`
-	Deployments   []domain.Deployment          `json:"deployments"`
-	Endpoints     []domain.Endpoint            `json:"endpoints"`
-	Evals         []domain.EvalReport          `json:"evals"`
-	Requests      []domain.InferenceRequest    `json:"requests"`
-	UsageEvents   []domain.UsageEvent          `json:"usageEvents"`
-	Batches       []domain.BatchJob            `json:"batches"`
-	Routes        []domain.RoutingRule         `json:"routes"`
-	Capacity      []domain.CapacityRecord      `json:"capacity"`
-	Reservations  []domain.CapacityReservation `json:"reservations"`
-	Products      []domain.TokenProduct        `json:"products"`
-	PriceVersions []domain.PriceVersion        `json:"priceVersions"`
-	TierPrices    []domain.TierPrice           `json:"tierPrices"`
-	Contracts     []domain.ContractPrice       `json:"contracts"`
-	Packages      []domain.TokenPackage        `json:"packages"`
-	Tenants       []domain.Tenant              `json:"tenants"`
-	QuotaGrants   []domain.TokenQuotaGrant     `json:"quotaGrants"`
-	APIKeys       []domain.APIKey              `json:"apiKeys"`
-	Orders        []domain.Order               `json:"orders"`
-	Bills         []domain.Bill                `json:"bills"`
-	Invoices      []domain.Invoice             `json:"invoices"`
-	Ledger        []domain.LedgerEntry         `json:"ledger"`
-	Alerts        []domain.Alert               `json:"alerts"`
-	AuditLogs     []domain.AuditLog            `json:"auditLogs"`
+	DeliveryFailures []platform.Inbox             `json:"deliveryFailures,omitempty"`
+	Identity         domain.IdentityState         `json:"identity"`
+	Users            []domain.User                `json:"users"`
+	AdapterConfig    domain.AdapterConfig         `json:"adapterConfig"`
+	SyncTasks        []domain.SyncTask            `json:"syncTasks"`
+	Clusters         []domain.Cluster             `json:"clusters"`
+	Pools            []domain.ResourcePool        `json:"pools"`
+	Nodes            []domain.ComputeNode         `json:"nodes"`
+	Models           []domain.Model               `json:"models"`
+	Tokenizers       []domain.Tokenizer           `json:"tokenizers"`
+	Deployments      []domain.Deployment          `json:"deployments"`
+	Endpoints        []domain.Endpoint            `json:"endpoints"`
+	Evals            []domain.EvalReport          `json:"evals"`
+	Requests         []domain.InferenceRequest    `json:"requests"`
+	UsageEvents      []domain.UsageEvent          `json:"usageEvents"`
+	Batches          []domain.BatchJob            `json:"batches"`
+	Routes           []domain.RoutingRule         `json:"routes"`
+	Capacity         []domain.CapacityRecord      `json:"capacity"`
+	Reservations     []domain.CapacityReservation `json:"reservations"`
+	Products         []domain.TokenProduct        `json:"products"`
+	PriceVersions    []domain.PriceVersion        `json:"priceVersions"`
+	TierPrices       []domain.TierPrice           `json:"tierPrices"`
+	Contracts        []domain.ContractPrice       `json:"contracts"`
+	Packages         []domain.TokenPackage        `json:"packages"`
+	Tenants          []domain.Tenant              `json:"tenants"`
+	QuotaGrants      []domain.TokenQuotaGrant     `json:"quotaGrants"`
+	APIKeys          []domain.APIKey              `json:"apiKeys"`
+	Orders           []domain.Order               `json:"orders"`
+	Bills            []domain.Bill                `json:"bills"`
+	Invoices         []domain.Invoice             `json:"invoices"`
+	Ledger           []domain.LedgerEntry         `json:"ledger"`
+	Alerts           []domain.Alert               `json:"alerts"`
+	AuditLogs        []domain.AuditLog            `json:"auditLogs"`
 }
 
 // PersistedState mirrors State but keeps secret hashes when saving/loading JSON.
@@ -189,8 +190,10 @@ func (s *Store) MutateNoFlush(fn func(*State)) {
 func (s *Store) Reset() error {
 	return s.Mutate(func(st *State) error {
 		identity := st.Identity
+		failures := st.DeliveryFailures
 		*st = *DefaultSeedState()
 		st.Identity = identity
+		st.DeliveryFailures = failures
 		return nil
 	})
 }
@@ -273,6 +276,18 @@ func (s *Store) publish(st *State, next platform.Snapshot, events []platform.Eve
 	next.SchemaVersion = platform.SchemaVersion
 	next.Checkpoint++
 	next.Checksum = ""
+	if events == nil {
+		events = []platform.Event{}
+	}
+	if next.Inbox == nil {
+		next.Inbox = []platform.Inbox{}
+	}
+	if next.Outbox == nil {
+		next.Outbox = []platform.Outbox{}
+	}
+	if next.Receipts == nil {
+		next.Receipts = []platform.Receipt{}
+	}
 	record := platform.Commit{SchemaVersion: next.SchemaVersion, Sequence: next.Checkpoint, State: next.State, Events: events, Receipts: next.Receipts, Outbox: next.Outbox, Inbox: next.Inbox}
 	if err = s.appendRecord(record); err != nil {
 		return err

@@ -69,14 +69,13 @@ func (m *Migrator) Run(ctx context.Context, mode, sourceDir, outputDir string) (
 	if err != nil {
 		return domain.MigrationReport{}, err
 	}
-	var storedManifest *manifestDoc
-	if raw, err := os.ReadFile(filepath.Join(sourceDir, "manifest.json")); err == nil {
-		var mm manifestDoc
-		if json.Unmarshal(raw, &mm) == nil {
-			storedManifest = &mm
-		}
+	storedManifest, raw, err := readStoredManifest(filepath.Join(sourceDir, "manifest.json"))
+	if os.IsNotExist(err) {
+		raw = computedManifest.manifestJSON()
+	} else if err != nil {
+		return domain.MigrationReport{}, err
 	}
-	sourceDigest := sha256Hex(computedManifest.manifestJSON())
+	sourceDigest := sha256Hex(raw)
 	batchID := "m0-" + sourceDigest
 
 	res, err := runMigration(src, mode, batchID, sourceDigest)
