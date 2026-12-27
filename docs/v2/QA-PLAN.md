@@ -146,6 +146,69 @@ go test -race -tags=m1 ./acceptance/m1/...    # M1 验收
 
 ---
 
+## 6.2 M2 验收清单（T01/T06/T07/T08 · TestR2 · TestContract · TestCapacity(M2-E)）
+
+M2（经营批次）契约冻结在 main `9be7cb8`（含 §6 容量契约与 `CapacityLocker` 补充），契约全文见 [contracts/M2-CONTRACTS.md](contracts/M2-CONTRACTS.md)。M2 验收沿用 M0/M1 体系：独立黑盒、`t.TempDir()` 隔离数据、脱敏夹具、`//go:build m2` 构建标签、写路径鉴权/幂等/事件审计同提交/敏感字段守卫与 M0/M1 同口径。**M0/M1 回归为必跑**（§6.2.4）。
+
+与 M1 相同，M2 也分两阶段，均真实断言、**0 永久 skip**：
+
+1. **冻结面（`9be7cb8` 即可跑）**：`CommitM2`/`ReadM2` 幂等重放与冲突、事件+审计+权益+跨 SKU 锁定同一次提交、敏感字段守卫（裸 `input`/`output`/`key`/`token` 等被拒，复合 `inputTps`/`outputTps`/`hitTps`/`ioRatio`/`missTps*` 通过）、`M2State` 19 集合空数组 `[]`、容量复测。
+2. **业务用例（commerce/planning/M2-E 集成 checkpoint 就绪后）**：`TestT01/T06/T07/T08/TestR2/TestContract/TestCapacity` 与横切，随集成 SHA 同步复跑定稿；未合入处报告阻塞，不以 skip 占位。
+
+### 6.2.1 用例 → 验收映射与所需夹具
+
+| 用例（M2-CONTRACTS §6） | 需求 | 验收输入（夹具） | 预期证据 | 自动化/手动 |
+|---|---|---|---|---|
+| **TestT01** | P01/P06 需求标准化与报价模拟 | 三规格：独立 `(50k,10k)`、比例 `5:1`、`10×(5k,1k)`；工作日 09:00–18:00、`burstRatio=0.20` | 三者标准化生成相同双维 `(50,000,10,000)`，保留 `source` 原始规格与 `spec.derivation/ruleVersion`；报价三缓存情景（经济/保守/压力）交期/成本/毛利/缺口，模拟只读不落态不占产能；缺必填条款（时窗/规格/价格版本/保底/SLA）禁止正式生效（422/`CAPACITY_CONFLICT`） | 自动化 | 已知供应报价、固定时钟 |
+| **TestT06** | P06 跨 SKU 并发争抢 + 原子锁定时窗 | 两个 SKU 并发争同一物理线最后一个可售单元；同键重放；单一窗口缺口 | 只成功一次（`-race` 下成立）；同键幂等返回原结果；失败无部分占用；全部时窗成功才整体生效；相同负载按比例分片、混合线不可拼 P/D、分离线 P/D/KV 联合约束 | 自动化（`-race`） | 幂等键夹具、跨 SKU 并发栅 |
+| **TestT07** | P06 相邻窗口与维护 | 相邻 `[a,b)`+`[b,c)`；跨维护窗口锁定 | 首尾相接不冲突；跨维护返回具体 `start/end/required/available/shortfall` 与瓶颈/待补量；维护缺口不被锁定覆盖 | 自动化 | 固定时钟、日历、维护窗口夹具 |
+| **TestT08** | P02/P08/R3 低命中压力 | 输入 50k，命中率 70%→40% | 未命中 15k→30k t/s；额外成本工厂承担、无风险附加费/保障不下调/不追溯改价；偏差（`LowHitStress`/`ensureAction`/阈值/样本口径）可查；成本基于 M1 实测基线/可行点不重复放大 | 自动化 | 金标情景、M1 基线/offer 已知报价、可重复样本 |
+| **TestR2** | R2 唯一产能写入口 | `Reserve`/`Move`/`Release` + 版本/幂等 | 唯一写入口；`If-Match` 校验；`Move` 整套迁移失败保留旧分配；`Release` 释放回 `idle`；智能保留稀缺候选；合同激活/续约/变更/终止释放 | 自动化 | 分片/迁移夹具、版本号 |
+| **TestContract** | 合同版本/签署/开通/续约/变更/终止/项目开通 | 合同样本 + 服务项 + 权益 | 版本追加不可变；签署；开通（权益+锁定号）一次返回 `{entitlements,reservationIds,version}`；续约仅新增时段；变更先验后换失败保旧；终止释放；项目开通与权益额度 | 自动化 | 合同/服务项/保底组样本 |
+| **TestCapacity / M2-E** | 容量目标与恢复（§6.3） | keyed Commit 与追加 Offer（`CommitM1`）、`CommitM2` 追加 M2 集合 | 1000/5000 日志/索引/快照/备份全量磁盘 + 提交耗时 + 恢复耗时对比 M0/M1 基线；截断/压缩各崩溃窗口与旧检查点回退不丢已确认提交、幂等回执、待投递 outbox；压缩后 M0/M1 恢复/损坏/旧库只读语义一致 | 自动化（非 `-race` 数字） | `platform.FaultHook` 四注入点、断电点子进程 |
+| **横切** | 权限/隔离/审计/事件/幂等重放/敏感字段守卫 | 角色矩阵（sales/commerce/ops/planner/tenant_admin/admin） | 越权 403、跨边界隔离、成本/毛利字段隐藏、admin 无隐式财务权；审计与事件同提交；幂等重放按当前权限+字段过滤；敏感字段守卫（裸 `input`/`output`/`key`/`token` 被拒） | 自动化 | 身份/角色 grant 夹具 |
+
+架构评审补项（必验，映射到冻结面与业务面）：**合同、权益与跨 SKU 产能锁定同一次 `CommitM2`**（单条日志/回执与状态一致，冻结面 `TestM2EventAndAuditSameCommit` 先验证 store 层，业务面 `TestT06`/`TestContract` 验证 HTTP 层）；**任一时窗冲突无部分开通**（无合同生效/权益/锁定/分片残留）；**低缓存命中不降低已承诺保障、不增加风险附加费、不追溯改价**（`TestT08`）。
+
+### 6.2.2 夹具与隔离（沿用 M0/M1，叠加 M2 注入点）
+
+| 夹具 | 实现（M2-B/P/E 提供或 QA 自建，QA 引用） |
+|---|---|
+| 固定时钟 | 注入 clock；合同/维护/低命中时窗与交期起点以固定 UTC 断言（`2026-01-01T00:00:00Z` 起，工作日 09:00–18:00） |
+| 已知供应报价 | 复用 M1 `compute.Marketplace`/offer 报价夹具；M1 lines/capacity/baselines/offers 作为 `planning.WithM1Store` 读侧输入 |
+| M2 商务样本 | 客户/商机/需求（三规格）/价格基础/合同版本/服务项/保底组/项目样本，金额十进制字符串 |
+| 跨 SKU 并发 | 两条 SKU 同物理线、同窗口；`sync.WaitGroup`+`-race` 栅 |
+| 维护窗口 | `MaintenanceWindow` 夹具跨锁定窗口 |
+| 低命中 70%→40% | 金标 `LowHitStress` 样本 + M1 实测基线/可行点 `costBaselinePoint` |
+| 崩溃窗口 / 截断 / 压缩 | `platform.FaultHook`（beforeAppend/beforeSync/afterSync/beforeRename）+ 断电点子进程（M2-E 合入后） |
+| 数据目录 | 一律 `t.TempDir()`；源 `data/` 只读不写；`DATA_FILE`/`OBJECT_DIR` 指向副本 |
+| 并发 | `go test -race -tags=m2 ./acceptance/m2/...`；冻结面回归另跑 `go test -race ./...` |
+
+### 6.2.3 运行入口
+
+```
+cd backend
+go test -race -tags=m2 ./acceptance/m2/...                                    # M2 全量（冻结面 + 业务 + 容量）
+go test -race -tags=m2 ./acceptance/m2/... -run 'TestT01|TestT06|TestT07|TestT08|TestR2|TestContract|TestCapacity'
+go test -race -tags=m2 ./acceptance/m2/... -run 'TestM2'                       # 仅冻结面（CommitM2/守卫/空集合/事件审计同提交）
+go test -tags=m2 ./acceptance/m2/... -run TestM2CapacityBaseline -v            # 容量数值（非 -race）
+M2_QA_HEAVY=1 go test -tags=m2 ./acceptance/m2/... -run TestM2CapacityBaseline -v  # 5000 次（M2-E 落地后默认）
+```
+
+容量入口函数名与 §6 契约 `TestM2CapacityBaseline` 一致（M1 同款命名）；截断/压缩崩溃窗口用例以 `TestCapacityCompaction*`/`TestCapacityTruncation*` 命名，故 `-run TestCapacity` 可筛选 M2-E 语义用例、`-run TestM2Capacity` 筛容量数字。业务用例（`TestT01/T06/T07/T08/TestR2/TestContract/TestCapacity*`）依赖 commerce/planning/M2-E 合并，先写在 `docs/v2/acceptance/m2/README.md` 为真实规格 + 阻塞矩阵，并以 `//go:build m2 && m2tracks` 落为可编译真实测试，集成 checkpoint 就绪后免除附加标签默认随 `-tags=m2` 编译。
+
+### 6.2.4 M2 及 M0/M1 回归（必跑，任何一批失败即阻断）
+
+```
+cd backend
+go test ./... && go test -race ./...          # 旧版基线（默认）
+go test -race -tags=m0 ./acceptance/m0/...    # M0 验收 56 项
+go test -race -tags=m1 ./acceptance/m1/...    # M1 验收 49 项（冻结面 + 业务）
+go test -race -tags=m2 ./acceptance/m2/...    # M2 验收
+```
+
+---
+
 ## 7. 回归范围
 
 每批合入必须复跑，任何一批失败即阻断：
@@ -185,3 +248,4 @@ go test -race -tags=m1 ./acceptance/m1/...    # M1 验收
 3. A（身份）/B（事务）/C（迁移）合并接线后，QA 完成全量 `go test -race -tags=m0 ./acceptance/m0/...`（56 通过 / 0 失败 / 0 跳过）与容量基准（已完成）；浏览器角色链路待人工（`web/tests/m0/`）。
 4. M1–M5 按 5 节逐条补测试与证据，每阶段复跑第 7 节回归。
 5. M1 生产批次：冻结面验收（`TestM1*` 幂等/守卫/事件审计同提交/空集合/容量）随 `4fc95cb` 契约冻结即可运行；业务用例（`TestT02–T05`/`TestR1`/`TestRelease`）在 M1-S/Q/P 集成 checkpoint 就绪后同步复跑定稿。
+6. M2 经营批次：冻结面验收（`TestM2*` 幂等/守卫/事件+审计+权益+跨 SKU 锁定同提交/空集合/容量）随 `9be7cb8` 契约冻结已绿；业务用例（`TestT01/T06/T07/T08/TestR2/TestContract/TestCapacity*` + 横切）在 M2-B/P/E 集成 checkpoint 就绪后去掉 `m2tracks` 标签复跑定稿，并复测 M2-E 容量 1000/5000 对比。
