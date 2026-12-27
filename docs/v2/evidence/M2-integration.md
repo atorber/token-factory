@@ -18,7 +18,7 @@
 | UI 对齐 | `2a288b6` | `dd6bfe7` | `ROLE_ACTIONS` 补 `opportunity.write/requirement.write/quote.write`，对齐 D2 GET 路径与响应形状，移除未注册 `/capacity/{ledgerId}/slices` 调用 |
 | browser 证据 | `1416700` | `e77d6dc` | `docs/v2/acceptance/browser/M2-browser.md` + `web/tests/browser/*` 脚本与三缺陷复验证据（与 main 无冲突，纯增文件） |
 
-最终 main HEAD = `dd92d28`，工作树干净。E（store 压缩/截断）**已在阶段 1 的 `0b9cbbf` 合入，阶段 2 不再改 `store/**`**。
+最终集成代码合并 HEAD = `e77d6dc`（阶段 2 最后一条合并，browser 证据）；本册 `docs/v2/evidence/M2-integration.md` 定稿提交在其上（main 最新 HEAD，见 `git rev-parse HEAD`），工作树干净。E（store 压缩/截断）**已在阶段 1 的 `0b9cbbf` 合入，阶段 2 不再改 `store/**`**。
 
 ## 接线与改动文件
 
@@ -34,7 +34,7 @@
 2. **任一时窗冲突无部分开通**：`TestContractActivateConflictNoPartial` 断言冲突后 reservations/slices/active-services/active-contracts 四维计数与冲突前完全一致（`Reserve` 失败 → 409 `CAPACITY_CONFLICT`，副本丢弃无部分占用）。
 3. **低缓存命中不降保障/不加风险费/不追溯改价**：`TestT08LowHitStress` 断言 miss 重算 15000→30000、`ExtraCost=150.0000`（工厂承担）、`EnsureAction` 保供动作、无 `surcharge`/`riskFee` 字段。
 
-## 最终验证数字（阶段 2，HEAD `dd92d28`）
+## 最终验证数字（阶段 2，集成合并 HEAD `e77d6dc`）
 
 | 命令 | 结果 |
 |---|---|
