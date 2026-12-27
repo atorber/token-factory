@@ -134,6 +134,16 @@ func (s *Store) CommitM1(ctx context.Context, op platform.Operation, fn func(*do
 	})
 }
 
+// CommitM2 runs an M2 business command against the M2 slice of the next state,
+// sharing the single-writer, idempotency and event semantics of CommitState.
+// The callback receives the transaction-local M2State (mutable copy) plus the
+// platform.Tx for identity re-check and event emission.
+func (s *Store) CommitM2(ctx context.Context, op platform.Operation, fn func(*domain.M2State, platform.Tx) (platform.Result, error)) (platform.Result, error) {
+	return s.CommitState(ctx, op, func(st *State, tx platform.Tx) (platform.Result, error) {
+		return fn(&st.M2, tx)
+	})
+}
+
 // CommitState lets legacy handlers change business state and emit events
 // in the same commit (e.g. KeyRevoked). The callback must not reenter Store.
 func (s *Store) CommitState(ctx context.Context, op platform.Operation, fn func(*State, platform.Tx) (platform.Result, error)) (platform.Result, error) {
