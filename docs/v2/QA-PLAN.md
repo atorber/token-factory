@@ -35,8 +35,11 @@
 
 ```
 backend/acceptance/m0/    Go 黑盒验收（//go:build m0）
+backend/acceptance/m1/    Go 黑盒验收（//go:build m1；业务用例依赖集成，随 checkpoint 落盘定稿）
 web/tests/m0/             浏览器角色链路 E2E 计划与脚本（重构建，按需跑）
+web/tests/m1/             浏览器角色链路 E2E（M1-UI，待人工）
 docs/v2/acceptance/m0/    验收范围、证据索引、pending 矩阵
+docs/v2/acceptance/m1/    验收范围、证据索引、集成阻塞矩阵
 docs/v2/evidence/         基线回归与 V2 契约证据（旧版/V2 分册）
 qa/scripts/               可复跑脚本（基线冒烟、容量基准）
 ```
@@ -93,6 +96,56 @@ M0 只记**权限子项**：授权人员经真实价格写路由 `price.publish`
 
 **pending 剩余：0**（原 19 项固定 pendingSkip 已全部替换为真实断言，`skip=0`；`go test -race -tags=m0 ./acceptance/m0/...` 叶子用例 56 通过 / 0 失败 / 0 跳过）。完整证据见 [acceptance/m0/M0-RESULTS.md](acceptance/m0/M0-RESULTS.md)。
 
+## 6.1 M1 验收清单（T02–T05 · TestR1 · TestRelease）
+
+M1（生产批次）基线冻结在 main `4fc95cb`，契约全文见 [contracts/M1-CONTRACTS.md](contracts/M1-CONTRACTS.md)。M1 验收沿用 M0 体系：独立黑盒、`t.TempDir()` 隔离数据、脱敏夹具、`//go:build m1` 构建标签、写路径鉴权/幂等/事件审计同提交/敏感字段守卫与 M0 同口径。**M0 回归为必跑**（本节 6.1.4）。
+
+### 6.1.1 用例 → 验收映射与所需夹具
+
+| 用例（M1-CONTRACTS §6） | 需求 | 验收输入（夹具） | 预期证据 | 自动化/手动 |
+|---|---|---|---|---|
+| **TestT02** | P02 首选机型部分交付 + 底座报无基线替代机型 | Mock `ComputeMarketplace.QueryOffers` 返回首选 `A100` 与无基线替代（`H200`）；`SubmitDemand` 分两批交付（`acceptedCards` 逐批 4/4，`billFrom` 滞后于验收） | 待测量不入可售、试租成本（`TrialRentCost.kind=trial`）可查、底座未认证替代机型只进试租不自动改需求单、认证后重算交期；逐批 `acceptedCards`/`billFrom` 正确 | 自动化 |
+| **TestT03** | P03 同模型切换精度/机型/引擎 | 配方 `RecipeVersion` 换 `precision`/`machine`/`engineDigest` 后新建 `BaselineRun`（固定 inputTps/hitTps/outputTps 样本） | 旧基线不可直接投产（`retireReason` 判定），新报告含 `inputTps`/`hitTps`/`outputTps` 与 `targetHitRatio`/`measuredHitRatio` | 自动化 |
+| **TestT04** | P04 混合线预热失败、分离线仅 D 扩容 | Mock `RuntimeAdapter` 注入 `preheat` 失败；分离线 `lines/{id}/scale` 仅 `d` 组 | 混合预热失败回收本次增量分配；分离线 D 扩容保留 P；联合验收（`commission`）后更新供给（`CapacitySnapshot`） | 自动化 |
+| **TestT05** | P04 KV 传输饱和 / D 不健康 | Mock `RuntimeAdapter.Inspect` 返回 `kv` 饱和/D `unhealthy` | 产能以联合瓶颈 `bottleneck=p|d|kv` 为准（`min(P,D,KV)`），不能仅凭 P 峰值新增保障/可售 | 自动化 |
+| **TestR1** | R1 计量与 QA 基线 | 确定性 input/hit/output 样本（含零输入、跨窗口、整组基线） | `0≤H≤I`、零输入「无样本」、同一压测窗口可行点、不可跨场拼接、保守同点覆盖、规模外推（整组基线不重复乘副本）、基线组去重 | 自动化 |
+| **TestRelease** | 资源释放与独立扩缩容 | Mock `RuntimeAdapter` 释放回执 + 卡数台账 | 资源释放回执（`releaseReceipt`）、卡数回收、独立扩缩容（D 扩容不动 P） | 自动化 |
+| **TestM1\*** | M1 写路径横切（冻结面） | `store.CommitM1`/`ReadM1` + `store.guard` | Idempotency-Key/If-Match 幂等重放与重放冲突；审计与事件同提交；payload 敏感字段守卫（裸 `input`/`output`/`key`/`token`/`prompt` 等被拒、复合名 `inputTps`/`outputTps`/`hitTps` 通过）；`M1State` 空集合 `[]`；容量复测 | 自动化 |
+
+### 6.1.2 夹具与隔离（沿用 M0，叠加 M1 注入点）
+
+| 夹具 | 实现（M1-S/Q/P 提供，QA 引用） |
+|---|---|
+| 固定时钟 | 契约跨窗口/交期规则需注入 clock；M1 交期/计费起点（`billFrom`）以固定 UTC 时间断言 |
+| 已知供应报价 | Mock `ComputeMarketplace.QueryOffers` 返回文档固定报价（`rate`/`billFrom`/`billTo`/`region`/`machine`） |
+| 可重复 QA 样本 | 确定性 `FeasiblePoint`/`JointPoint` 样本（`inputTps`/`hitTps`/`outputTps`/`kvThroughputTps`），金标命中率 |
+| 部分交付 / 替代机型 | Mock `ComputeMarketplace` 配一需求多批次（逐批 `acceptedCards`）、首选不可用报替代 `offerId`、`billFrom` 滞后 |
+| 预热失败 / KV 饱和 / D 不健康 | Mock `RuntimeAdapter` 配 `preheat` 失败、`Inspect` 返回 KV 饱和与 D `unhealthy` |
+| 数据目录 | 一律 `t.TempDir()`；跑服务用 `DATA_FILE`/`OBJECT_DIR` 指向副本；源 `data/` 只读不写 |
+| 并发 | `go test -race -tags=m1 ./acceptance/m1/...`；冻结面回归另跑 `go test -race ./...` |
+
+### 6.1.3 运行入口
+
+```
+cd backend
+go test -race -tags=m1 ./acceptance/m1/...                                 # M1 全量（含冻结面 + 容量）
+go test -race -tags=m1 ./acceptance/m1/... -run 'TestT02|TestT03|TestT04|TestT05|TestR1|TestRelease'
+go test -tags=m1 ./acceptance/m1/... -run TestM1CapacityBaseline -v         # 容量数字（非 -race 数值）
+```
+
+冻结面测试（`TestM1*`：幂等/事件审计同提交/敏感字段守卫/`M1State` 空集合/容量）随 M1 契约冻结即可运行；业务用例（`TestT02–T05`/`TestR1`/`TestRelease`）依赖 M1-S/Q/P 合并，集成 checkpoint 就绪后同步复跑定稿（`docs/v2/acceptance/m1/` 记录阻塞项，不以 skip 占位）。
+
+### 6.1.4 M1 及 M0 回归（必跑，任何一批失败即阻断）
+
+```
+cd backend
+go test ./... && go test -race ./...          # 旧版基线（默认，含 accept m0/m1 排除）
+go test -race -tags=m0 ./acceptance/m0/...    # M0 验收 56 项
+go test -race -tags=m1 ./acceptance/m1/...    # M1 验收
+```
+
+---
+
 ## 7. 回归范围
 
 每批合入必须复跑，任何一批失败即阻断：
@@ -100,7 +153,7 @@ M0 只记**权限子项**：授权人员经真实价格写路由 `price.publish`
 1. **原推理 API `/v1`**：`GET /v1/models`、`POST /v1/chat/completions`（流式 SSE + 非流式）、`POST /v1/completions`、`POST /v1/embeddings`、`POST/GET /v1/batches`、`GET /v1/usage`——Mock 与真实上游代理均回归。
 2. **旧客户查询**：`/api/v1/enterprise/*`（市场/订单/密钥/用量/账单/充值/发票）按租户隔离；企业角色访问运营接口 403。
 3. **历史账单回归**：`/api/v1/enterprise/billing` 三方对账 `consistent`、历史 Bill 字段与账本流水守恒。
-4. **并发**：`go test -race ./...`（旧版）与 `go test -race -tags=m0 ./acceptance/m0/...`（M0）。
+4. **并发**：`go test -race ./...`（旧版）、`go test -race -tags=m0 ./acceptance/m0/...`（M0）与 `go test -race -tags=m1 ./acceptance/m1/...`（M1）。
 5. **前端/API 角色链路**：管理员/企业管理员/开发者按角色跑完整链路，保存操作轨迹、请求号、决策版本（浏览器，`web/tests/m0/`，重构建按需）。
 
 ## 8. 架构评审补项（纳入 M0 验收/证据）
@@ -131,3 +184,4 @@ M0 只记**权限子项**：授权人员经真实价格写路由 `price.publish`
 2. `backend/acceptance/m0/` 契约测试骨架（已完成，19 项 pending 已全部替换为真实断言）。
 3. A（身份）/B（事务）/C（迁移）合并接线后，QA 完成全量 `go test -race -tags=m0 ./acceptance/m0/...`（56 通过 / 0 失败 / 0 跳过）与容量基准（已完成）；浏览器角色链路待人工（`web/tests/m0/`）。
 4. M1–M5 按 5 节逐条补测试与证据，每阶段复跑第 7 节回归。
+5. M1 生产批次：冻结面验收（`TestM1*` 幂等/守卫/事件审计同提交/空集合/容量）随 `4fc95cb` 契约冻结即可运行；业务用例（`TestT02–T05`/`TestR1`/`TestRelease`）在 M1-S/Q/P 集成 checkpoint 就绪后同步复跑定稿。
