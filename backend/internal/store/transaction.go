@@ -144,6 +144,16 @@ func (s *Store) CommitM2(ctx context.Context, op platform.Operation, fn func(*do
 	})
 }
 
+// CommitM3 runs an M3 business command against the M3 slice of the next state,
+// sharing the single-writer, idempotency and event semantics of CommitState.
+// The callback receives the transaction-local M3State (mutable copy) plus the
+// platform.Tx for identity re-check and event emission.
+func (s *Store) CommitM3(ctx context.Context, op platform.Operation, fn func(*domain.M3State, platform.Tx) (platform.Result, error)) (platform.Result, error) {
+	return s.CommitState(ctx, op, func(st *State, tx platform.Tx) (platform.Result, error) {
+		return fn(&st.M3, tx)
+	})
+}
+
 // CommitState lets legacy handlers change business state and emit events
 // in the same commit (e.g. KeyRevoked). The callback must not reenter Store.
 func (s *Store) CommitState(ctx context.Context, op platform.Operation, fn func(*State, platform.Tx) (platform.Result, error)) (platform.Result, error) {
