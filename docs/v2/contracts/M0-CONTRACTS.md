@@ -136,3 +136,4 @@ checks 至少含 manifest、primaryKeys、foreignKeys、counts、bills、orders�
 - IdentityState 的 departments、members、grants、audits 及 MigrationReport 的 mappings、pending、checks 在空集合时均编码为 `[]`。Commit 和 Snapshot 的 checksum **不使用 omitempty**，签名前包含显式 `"checksum":""`，无换行。以 Go 类型与 QA 实际断言为准。
 - 重放重新鉴权，成功对象只保留当前允许的字段。旧 Key 创建、重置支持可选 Idempotency-Key，回执只保存标识、项目和状态，重放不含明文。停用、轮换、删除同事务记录 KeyRevoked 和审计。失败投递在未提供外部队列时将 consumer/eventId 去重保存在 deliveryFailures，成功重试清除，保留 outbox 待投递项。M0 不启动外部消费服务。
 - T18 仅验授权发布、审计、越权折扣拒绝和无审批任务。价格定时生效及折扣执行归 M3。旧推理协议保持流式增量，发送响应头后的落盘失败发 SSE 错误并抑制 [DONE]；未发送响应头时返回 503。
+- 字段白名单的最终语义（QA 复测收口）：字段类动作（`request.read`/`usage.read`/`cost.read`/`profit.read`/`bill.read`）授予的 `fields` 为空时表示「无字段可见」，响应仅保留空字段集合并按行过滤，绝不扩大为整动作；其余非字段动作（`export`/`stream`/`department.manage` 等）空 `fields` 仍表示整动作。写动作回执按当前字段白名单过滤，未授权字段不序列化。
