@@ -71,7 +71,7 @@ func (s *Server) RoutesWith(modules ...platform.RegisterRoutes) http.Handler {
 
 	// Health
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "time": domain.NowDateTimeStr()})
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "time": domain.NowDateTimeStr(), "demo": s.demo})
 	})
 
 	// Auth & Session

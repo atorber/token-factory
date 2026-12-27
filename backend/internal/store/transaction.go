@@ -138,6 +138,10 @@ func (s *Store) CommitState(ctx context.Context, op platform.Operation, fn func(
 	}
 	keyed := op != (platform.Operation{})
 	if keyed {
+		// Client headers must never smuggle a bearer credential into receipt metadata.
+		if err := guard([]string{op.Scope, op.Key, op.PayloadDigest}); err != nil {
+			return empty, err
+		}
 		if op.Scope == "" || op.Key == "" || op.PayloadDigest == "" {
 			return empty, errors.New("incomplete operation")
 		}

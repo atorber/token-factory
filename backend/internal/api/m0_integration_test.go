@@ -48,6 +48,7 @@ func integrated(t *testing.T, hook platform.FaultHook) (*store.Store, http.Handl
 	comp := compute.NewMockProvider(st)
 	meter := metering.NewEngine(st)
 	srv := api.NewServer(st, mgr, comp, meter, gateway.New(st, meter, broker), worker.New(st, comp, broker, t.TempDir()), broker, "")
+	srv.EnableDemo()
 	return st, svc.Wrap(srv.RoutesWith(svc.Register)), dir
 }
 func postOnce(h http.Handler, path, token, body, key string) *httptest.ResponseRecorder {
@@ -185,5 +186,66 @@ func TestM0WriteFailureHTTP(t *testing.T) {
 		if r.Code != 503 {
 			t.Errorf("%s got %d", tc.url, r.Code)
 		}
+	}
+}
+
+func TestM0BrowserConfigAndPreflight(t *testing.T) {
+	_, h, _ := integrated(t, nil)
+	health := doJSON(t, h, "GET", "/healthz", "", nil)
+	if !strings.Contains(health.Body.String(), `"demo":true`) {
+		t.Fatal("demo state missing")
+	}
+	req := httptest.NewRequest("OPTIONS", "/api/v2/role-grants/id", nil)
+	r := httptest.NewRecorder()
+	h.ServeHTTP(r, req)
+	if r.Code != 204 || !strings.Contains(r.Header().Get("Access-Control-Allow-Methods"), "DELETE") {
+		t.Fatal(r.Code)
+	}
+	for _, header := range []string{"Idempotency-Key", "If-Match"} {
+		if !strings.Contains(r.Header().Get("Access-Control-Allow-Headers"), header) {
+			t.Fatal(header)
+		}
+	}
+}
+func TestM0KeyReplayAfterRevocation(t *testing.T) {
+	st, h, _ := integrated(t, nil)
+	token := login(t, h, "guosen", "guosen123")
+	const url = "/api/v1/enterprise/keys"
+	post := func(name string) *httptest.ResponseRecorder {
+		return postOnce(h, url, token, `{"name":"`+name+`"}`, "one")
+	}
+	if r := post("one"); r.Code != 201 {
+		t.Fatal(r.Code)
+	}
+	if r := post("two"); r.Code != 409 {
+		t.Fatal(r.Code)
+	}
+	if err := st.Mutate(func(state *store.State) error {
+		for i := range state.Identity.Grants {
+			g := &state.Identity.Grants[i]
+			if g.Action == "key.manage" {
+				g.Revoked = true
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := post("one"); r.Code != 403 || strings.Contains(r.Body.String(), "plainText") {
+		t.Fatal("replayed after revocation")
+	}
+}
+func TestM0StreamingCommitFailure(t *testing.T) {
+	fail := false
+	_, h, _ := integrated(t, func(stage platform.Stage) error {
+		if fail && stage == platform.BeforeSync {
+			return errors.New("disk")
+		}
+		return nil
+	})
+	fail = true
+	r := postOnce(h, "/v1/chat/completions", store.DemoGuosenAPIKey, `{"model":"tf-general","stream":true,"messages":[{"role":"user","content":"hello"}]}`, "")
+	if strings.Contains(r.Body.String(), "[DONE]") || !strings.Contains(r.Body.String(), "commit failed") {
+		t.Fatal("stream incorrectly completed")
 	}
 }
