@@ -253,3 +253,12 @@ go test -race -tags=m0 ./acceptance/m0/...
 - M0 容量复测发现 keyed 提交回执全量内嵌呈 **O(n²) 日志增长**（见 M0-RESULTS §3），建议 M1 引入日志压缩/检查点截断或索引外置；本冻结不改 store 序列化，仅标注。
 - 完整预留/抢占/分片锁定（R2 全量）留 M2；M1 `CapacitySnapshot` 只提供基础供给净额。
 - 语义路由、审批流、真实底座租赁、实机 P/D 性能均不在 M1。
+
+### M1 集成裁定（2026-12-28 收口）
+
+M1 集成完成后按本册执行的最终裁定，证据见 [evidence/M1-integration.md](../evidence/M1-integration.md)：
+
+1. **`TrialCostRecorded` 事件缺口关闭**：QA 首轮判定 S 未单独 emit `TrialCostRecorded{kind,amount,from,to}`，S 以 `e23b0d9` 补发（aggregate=delivery，revision 连续，幂等重放不重复 emit）；§5 事件表语义如期成立。
+2. **S 替代机型「确认后变更需求单」无写端点**：§4.1 本身未定义确认路径，S 仅在 `ComputeDemand.alternatives` 报告候选、绝不自动改 `offerId`。裁定为范围内（契约语义如此，非缺陷）。
+3. **P `rollback` 无专用事件、`/operations/{id}` 未实现**：§5 事件表无 rollback 事件，§7.7 明确 M1 采用同步写命令 + worker 推进 task 状态。任务状态经 `MockRuntime.Tasks`/产线状态观察，`/operations/{id}` 查询约定随独立 task 存储/外部队列留 M2 起。裁定为范围内（非缺陷）。
+4. **容量风险**：keyed Commit O(n²) 与 `CommitM1` 后像随 N 增长经 QA 复测确认；M1 本批不做日志压缩/截断/索引外置（工程量超范围，且不改 store 序列化以保 M0 回退边界），该项归入 **M2-E 平台容量治理**（receipts/outbox/inbox 与大集合索引外置/分段、达阈值 compaction、快照截断）。
