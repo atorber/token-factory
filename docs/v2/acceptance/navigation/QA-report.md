@@ -2,8 +2,8 @@
 
 版本 1.0 · 2026-12-28 · 导航/侧栏/产能台账/演示直达最终黑盒验收（真实 headless Chrome + 隔离临时库，不改生产代码、不碰仓库 `data/`、未推送远端）。
 
-- **最终验收基线 main**：`62ba4d7`（`feat(v2/ui): light console redesign, real capacity ledger and demo direct entry`，基于 `ce5f53e`；含后端租户域修复 `7ea82f0` 经 `e0a8dc0`/`ce5f53e` 合入；前端 `62ba4d7` 基于 `ce5f53e` 修改）。
-- **QA 分支 / 合并**：`atorber/tf-v2-nav-qa`；已同步合并最终 main（merge commit `952388d`），本报告与脚本/证据随 QA 提交落库（HEAD 见 `git log -1`）。
+- **最终验收基线 main**：`f42c315`（`fix(v2/ui): QA navigation follow-ups D1-D4`，基于 `62ba4d7`；在浅色高效版 `62ba4d7` 之上升级关闭 D1–D4；后端租户域修复 `7ea82f0` 经 `e0a8dc0`/`ce5f53e` 已合入；前端 `f42c315` 未改 backend/未碰 data/）。
+- **QA 分支 / 合并**：`atorber/tf-v2-nav-qa`；已同步合并 `62ba4d7`（`952388d`，首轮全量矩阵与证据 `a32233b`）与最终 `f42c315`（merge commit `b54c834`），本报告与脚本/证据随 QA 提交落库（HEAD 见 `git log -1`）。首轮 92 张截图归档 `archive-62ba4d7/screenshots/`（D1–D4 修复前历史对照）；当前 `screenshots/` 为 f42c315 复验后最终浅色证据（103 张）。
 - **视觉版本说明**：本报告只采用浅色高效版（45 项设计确认后版）截图与断言。旧深蓝版 `ce5f53e` 及更早 `236d658` 截图/脚本/结果已移入 `archive-236d658/`、`archive-ce5f53e-deepblue/`，仅作历史线索，**不作为最终证据**。参考设计图：`/Users/luyuchao/.codex/generated_images/01a2b7d2-4ddc-7510-b72d-fe443cd1eab8/exec-20c5288c-60e3-4956-9291-27186a2e7773.png`。
 - **环境**：macOS Darwin 25.6.0 · Apple Silicon (darwin/arm64) · Go 1.24.3 · Node v26.14.0 / npm 11.21.3 · 系统 Google Chrome（`--headless=new`，CDP；复用 `web/tests/browser/cdp.mjs` 驱动）· Vite 6.4.6。
 - **隔离与种子**：
@@ -14,18 +14,19 @@
 
 ## 1. 结论与判定
 
-**通过（PASS，无阻塞缺陷）。** 最终 main `62ba4d7` 的浅色高效版导航/侧栏/组件风格/产能台账/演示直达与首轮缺陷修复均通过独立真浏览器多角色验收；所有授权角色可达、无白屏/404/console error/死链；权限、字段白名单与租户隔离保持。
+**通过（PASS，D1–D4 全部关闭/记录限制，无未关闭阻塞缺陷）。** 最终 main `f42c315` 在浅色高效版 `62ba4d7` 之上修复 QA 遗留 D1–D4；导航/侧栏/组件风格/产能台账/演示直达与首轮缺陷修复均通过独立真浏览器验收；所有授权角色可达、无白屏/404/console error/死链；权限、字段白名单与租户隔离保持。
 
-- 主验收（`run-nav-qa.mjs`，15 角色 × 全部可见入口/Tab/页面（116 页面记录）+ 深链/刷新（55 规范路径）+ 旧 61 路由 + 权限/API/字段/文案/帮助/Tab/单项提升/手风琴/收起）：原始 **461/467**；6 项失败中 5 项为脚本选择器/断言口径（帮助图标按钮无文本、供应页交付批次在内部 Tab、账户页无金额开关、文案规则含鉴权动作数据），补充复验 `run-nav-supplement.mjs` **7/7 PASS**；1 项真实文案残留为产能台账内部技术话术（见 D3）。
-- UI 专项（`run-final-ui.mjs`，浅色视觉/滚动条/图标/搜索通知个人中心/窄屏/企业回归/产能台账/演示直达/真实锁定写入）：**56/56 PASS**。
+- **f42c315 定向复验**（`run-fix-verify.mjs`，D1–D4 + 关键回归）：**16/16 PASS**（详见 §8）：D1 容量管理读取真实 `line-e2e` 快照渲染 `200,000 / 40,000`、`PD 混合`、`无样本`，无白屏/console error；D2 顶级直达/子项/父分组/收起态选中均为品牌蓝 `rgb(31,107,255)`；D3 产能台账页面/趋势/抽屉/弹窗/属性内部话术扫描 **0 命中**；D4 账户/对账金额默认隐藏→勾选显示（隐藏 35→0、2→0，含 ¥），费用明细开关可用，用量查询无金额字段故无 toggle（记录限制），owner 页面直达拒绝 + API 403。
+- 主验收（`run-nav-qa.mjs`，15 角色 × 全部可见入口/Tab/页面（116 页面记录）+ 深链/刷新（55 规范路径）+ 旧 61 路由 + 权限/API/字段/文案/帮助/Tab/单项提升/手风琴/收起，62ba4d7 全量矩阵基线）：原始 **461/467**；6 项失败中 5 项为脚本选择器/断言口径（已修正脚本并经 `run-nav-supplement.mjs` **7/7 PASS** 复验）；1 项真实文案残留 D3 已在 f42c315 修复并由定向复验 0 命中关闭。首轮角色/路由矩阵在 f42c315 上由定向回归（7 组/单项提升/旧路由/演示直达/UI 56 项）复核无回退。
+- UI 专项（`run-final-ui.mjs`，浅色视觉/滚动条/图标/搜索通知个人中心/窄屏/企业回归/产能台账/演示直达/真实锁定写入；f42c315 重跑）：**56/56 PASS**。
 - 字段白名单 + 租户隔离 API（`run-field-boundary.mjs`）：**9/9 PASS**（受限字段仅白名单、越权字段 403、跨租户 403、无敏感字段）。
 - 租户域账单/账户隔离（`run-tenant-isolation.mjs`）：**12/12 PASS**。
 - 非演示（生产配置）环境（`run-non-demo.mjs`）：**8/8 PASS**（`?demo=` 被忽略、无演示/帮助/流程 chrome、生产登录落地、深链刷新）。
 - 补充代表页 + 统一弹窗/表单断言（`run-extra-shots.mjs`）：**6/6 PASS**。
-- 构建：`cd web && npm run build` **PASS**（`tsc -b && vite build`，71 modules，JS 712.19 kB / gzip 184.87 kB，CSS 51.49 kB / gzip 10.24 kB）。
+- 构建：`cd web && npm run build` **PASS**（f42c315：`tsc -b && vite build`，71 modules，JS 714.10 kB / gzip 185.24 kB，CSS 51.76 kB / gzip 10.28 kB；62ba4d7 首轮 712.19/184.87 + 51.49/10.24）。
 - 后端定向回归：`go test ./internal/billing ./internal/identity ./internal/accounts ./internal/m3integ` 全 PASS；集成全量 go build/vet/test（含 -tags=m5）由协调人集成验证记录为 0 失败（m0–m5 全绿）。
 - 既有浏览器回归 `web/tests/browser/run-m5.mjs`（canonical 种子）：44/55 PASS；失败 11 项全部为**旧菜单标签 `nav-not-found` 脚本漂移**（`费用行`→`费用明细`、合并入口/Tab 改名等），其 API 断言 44/44 全通过，等价页面已由本次全量导航/UI 验收逐页覆盖（详见 §10）。
-- 残余缺陷：D1 中级别（M1「容量管理」Tab 读取真实快照白屏崩溃，见 §11）；D2 低级别视觉一致性（顶部直达项选中文字为深灰而非品牌蓝）；D3 低-中级别文案残留（产能台账新页面 tooltip/说明/抽屉/弹窗含 `M1`/`M2`/`line.read`/`GET /api/v2/capacity`/`POST /api/v2/reservations` 等内部技术/研发编号话术）；D4 观察项（M3「账户/用量/费用明细/对账差异」页金额默认始终「已隐藏」且无显隐开关，属既有实现）。均不影响浅色版主流程与产能台账主 Tab 验收结论，建议后续修复。
+- 缺陷状态：D1（容量管理快照白屏）✅ 关闭；D2（直达项选中文字色）✅ 关闭；D3（产能台账内部技术话术）✅ 关闭；D4（M3 金额开关）✅ 关闭（限制：用量查询无金额字段故无 toggle；费用明细当前种子无费用行时仅验证开关存在/切换）。无未关闭缺陷；既有 `run-m5.mjs` 旧标签漂移与旧视觉线索保留为说明项（§11 D5/D6）。
 
 ## 2. 最终导航结构与交互验收
 
@@ -78,7 +79,7 @@
   - 页面三组指标与台账行同步刷新并与刷新后 API 汇总完全一致（`1,217,650/243,530`、`181,600/36,320`、`945,750/189,150`）；锁定记录 Tab 行数 3 且包含新记录（1,000/200）；截图 `capacity-lock-modal.jpg`、`capacity-ledger-after-lock.jpg`、`capacity-ledger-reservations-after-lock.jpg`。
 - **不照搬设计图示例**（`CAP-2`、`CAP-12` PASS）：页面/趋势/明细中不存在设计图示例值 `80,000 / 55,000 / 25,000 / 42,680 / DeepSeek-V3-01 / Qwen3-02 / GLM-01 / 集群部署`；仅允许真实 API 数据中合法出现的数值（如某台账真实值恰好 16,000 等）。
 - **演示直达产能台账**（`CAP-11`、`CAP-12`、`CAP-17` PASS）：无会话直接打开 `/?demo=admin&next=/capacity/ledger` 自动真实登录、清理为规范路径 `/capacity/ledger`，三组指标/多行真实产线/机型/状态可见；fresh 演示种子下走真实 `/api/v2/role-grants` 一次性引导（5 条 `grant.create` 审计，reason「演示直达引导（仅演示环境）：临时授权以展示真实产能台账」）。
-- **残余**：① 产能台账入口下第 3 个 Tab「容量管理」仍为旧 `web/src/m1/CapacityPages.tsx`，读取真实快照 `line-e2e` 时白屏崩溃（见 §11 D1）；② 新产能台账页部分 tooltip/说明/抽屉/弹窗残留 `M1`/`M2`/`line.read`/`GET /api/v2/capacity`/`POST /api/v2/reservations` 等内部技术/研发编号话术（见 §11 D3）；均不影响产能台账主 Tab（`m2-capacity`）的数据/交互验收。
+- **D1/D3 修复（f42c315）**：第 3 个 Tab「容量管理」按 `{items,nextCursor}` 解包并 normalizeSnapshot（`jointPoints` null/缺测兜底），真实 `line-e2e` 渲染 `200,000 / 40,000`、`PD 混合`、`无样本`、模拟场景 `6,400/4,600` 正常（`FIX-D1-capacity-snapshot/sim` PASS，截图 `fix-02-capacity-snapshot.jpg`）；产能台账页面/趋势/抽屉/弹窗/属性内部话术扫描 0 命中（`FIX-D3-capacity-copy-clean` PASS，截图 `fix-03-capacity-detail-clean.jpg`、`fix-04-lock-modal-clean.jpg`、`fix-capacity-trend-clean.jpg`）。
 - 截图：`capacity-ledger-planner.jpg`、`capacity-ledger-planner.jpg`、`design-capacity-ledger.jpg`、`capacity-ledger-admin-preview.jpg`、`capacity-ledger-reservations.jpg`、`capacity-ledger-reservations-after-lock.jpg`、`capacity-ledger-trend.jpg`、`capacity-ledger-detail.jpg`、`capacity-lock-modal.jpg`、`capacity-ledger-after-lock.jpg`、`capacity-ledger-filters.jpg`、`capacity-snapshot-m1-crash.jpg`。
 
 ## 4. 演示直达入口与本地预览
@@ -104,9 +105,9 @@
 ## 6. 文案审计
 
 - 静态源码扫描（`web/src/**/*.ts(x)`；规则：M0–M5 / S01–S08 / 生产·经营·核算·开发批次 / 契约·冻结面·验收话术 / 费用行 / 低命中压力）：界面文案候选 **0 命中**（仅 3 条代码注释含「不落库/§2.4」等开发注释，不在 UI 展示；已由首轮/最终静态扫描确认）。
-- 真浏览器动态渲染审计（全角色可见页面/菜单/面包屑/标题说明/空态/提示/属性 title/aria-label/placeholder/option/侧栏底部 + 流程演示/演示直达/产能台账/弹窗抽屉/窄屏）：原始命中 47 组，分类后：
-  - **白名单/非缺陷 46 组**：43 组为「角色与授权」页真实 grant 动作编码（授权管理必要数据，如 `contract.activate`/`request.read`；补充 `SUP-COPY-IDENTITY-ALLOWLIST` 验证该页命中全部为 action 数据）；2 组为 API Key/在线生产接入文档中真实 `/v1/chat/completions` 调用示例（`curl` 指引保留）；1 组为产能台账 `M1` 提示（归入下述真实缺陷）。
-  - **真实残留（D3）**：产能台账新页面可见/提示文本含内部技术话术与研发/接口编号：`M1 核定快照`（指标 tooltip/行副标题/明细数据来源）、`M2 产能台账（CapacityLedger）`（详情抽屉数据来源）、`line.read 权限`（机型占位 tooltip）、`GET /api/v2/capacity`（变化趋势说明）、`POST /api/v2/reservations`（锁定弹窗说明）。补充审计 `run-nav-supplement.mjs` 命中 4 类（`M1`/`M2`/`line.read`/`/api/v2`），定位 `web/src/m2/CapacityPages.tsx:367,450,452,546,575,603`（见 §11 D3）。
+- 真浏览器动态渲染审计（全角色可见页面/菜单/面包屑/标题说明/空态/提示/属性 title/aria-label/placeholder/option/侧栏底部 + 流程演示/演示直达/产能台账/弹窗抽屉/窄屏）：
+  - **62ba4d7 首轮原始命中 47 组**（已归档对照）：43 组为「角色与授权」页真实 grant 动作编码（鉴权管理必要数据）、2 组为 API Key/在线生产接入文档中真实 `/v1/chat/completions` 调用示例（保留）、1 组为产能台账 `M1` 提示；其余产能台账内部术语（`M1`/`M2`/`line.read`/`GET /api/v2/capacity`/`POST /api/v2/reservations`/committed/reserved/surplus）列入 D3。
+  - **f42c315 修复后**：`run-nav-supplement.mjs` **7/7 PASS**，其中 `SUP-COPY-CAPACITY-CLEAN` 对产能台账页面/趋势/抽屉/弹窗/属性扫描 **0 命中**；`run-fix-verify.mjs` `FIX-D3-capacity-copy-clean` 扩展规则（M0–M5/Sxx/权限码/API 路径/内部术语）扫描 **0 命中**；`run-final-ui.mjs` 56/56 中 CAP-2/CAP-12 设计示例排除真实 API 数值后 0 命中；`SUP-COPY-IDENTITY-ALLOWLIST` 确认角色与授权页仅授权动作编码数据（40 项）为鉴权管理必要标识（白名单）。
 - 真实业务词保留验证：供应页「交付与费用」Tab 保留「交付批次」（`SUP-COPY-KEEP` PASS，截图 `key-supply-delivery-batch.jpg`）；批量任务、模拟/试租标签保持；`费用明细`、`缓存压力测试` 已生效（`COPY-NAV-1/2` PASS）。
 - 流程演示仅演示环境帮助入口（截图 `help-menu-demo.jpg`、`help-flow-demo.jpg`）；非演示环境不存在任何流程演示入口/chrome。
 
@@ -560,11 +561,24 @@
   - `COPY-DYN-1`：原始 47 组命中分类：44 组 `action`（其中 43 组为「角色与授权」页真实 grant 动作编码数据，属鉴权管理必要标识；1 组为产能台账 `line.read` 提示）、2 组 `api`（API Key/在线生产接入文档中的 `/v1/chat/completions` 真实调用示例，属保留的业务接入说明）、1 组 `milestone`（产能台账 `M1` 提示）；排除白名单后，**真实文案残留集中于产能台账新页面**（D3，补充审计共 4 类：`M1`/`M2`/`line.read`/`/api/v2`）。
 
 
+## 8. f42c315 D1–D4 修复定向复验（最终基线）
+
+`run-fix-verify.mjs`（真实 headless Chrome，隔离临时库，fresh 扩展种子）**16/16 PASS**；追加 `run-nav-supplement.mjs` **7/7 PASS**、`run-final-ui.mjs` **56/56 PASS**、非演示 **8/8 PASS**、字段 **9/9 PASS**、租户隔离 **12/12 PASS**。原 62ba4d7 全量角色/路由矩阵与旧路由表保留于 §7（f42c315 仅前端 4 个缺陷修复 + 样式 11 行，无路由/权限/后端改动，关键回归已复核）。
+
+| 缺陷 | 修复复验（期望/实际） | 结果 | 证据 |
+|---|---|---|---|
+| D1 M1 容量管理快照白屏 | planner `/capacity/snapshot` 输入 `line-e2e` → 读取快照：root 保留、0 异常/0 HTTP 错误；输入吞吐 `200,000 Token/s`、输出 `40,000`、可售净额 `200,000/40,000`、`拓扑：PD 混合`、联合可行点「无样本」；模拟场景 `6,400/4,600` 标签正确。根因修复：`{items}` 信封兼容 + normalizeSnapshot（null/缺测/非数组兜底） | ✅ 关闭（FIX-D1-capacity-snapshot / FIX-D1-sim PASS） | `scripts/fix-verify-results.json`；`screenshots/fix-02-capacity-snapshot.jpg` |
+| D2 直达项选中文字色 | admin `/overview` 顶级直达 active：文字/图标/`svg` 均 `rgb(31,107,255)`、浅蓝底 `rgb(232,242,255)`；planner 子项 active 与父分组 `has-active` 文字/图标均 `rgb(31,107,255)`；收起态 `nav-icon-only.active` 同样品牌蓝（宽 64px）；`--brand #1f6bff` | ✅ 关闭（FIX-D2-top-active / child-parent / collapsed PASS） | `screenshots/fix-01-overview-top-active.jpg`、`fix-09-sidebar-collapsed-active.jpg` |
+| D3 产能台账内部技术话术 | 产线明细/变化趋势/详情抽屉/锁定产能弹窗 + 全部 title/aria-label/placeholder 扫描规则（M0–M5 / 权限动作码 / `/api/v1|2` / committed·reserved·surplus·CapacityLedger·certified）**0 命中**；modal 占位符改为业务文案（请输入合同 ID 等）、趋势说明/抽屉数据来源/指标 tooltip 均业务化；`SUP-COPY-CAPACITY-CLEAN` 0 命中 | ✅ 关闭（FIX-D3-capacity-copy-clean / SUP-COPY-CAPACITY-CLEAN PASS） | `screenshots/fix-03-capacity-detail-clean.jpg`、`fix-04-lock-modal-clean.jpg`、`fix-capacity-trend-clean.jpg`；`scripts/fix-verify-results.json` |
+| D4 M3 金额显隐开关 | finance 账户页默认隐藏 35 处 → 勾选「显示金额（已获财务分授）」后隐藏 0 且出现 ¥；对账差异默认隐藏 2 处 → 0 且出现 ¥；费用明细存在 1 个开关且可切换（当前种子该页无费用行，隐藏计数 0）；用量查询无金额字段故 **无 toggle**（按设计记录，无金额展示）；owner 直达 `/settlement/accounts|fees|reconciliation` 均拒绝 + API 403；m4 利润页 FIELD-2/字段 API 9/9 保持 | ✅ 关闭（限制：用量无 toggle 已记录；费用明细种子无行仅验开关） | `screenshots/fix-05-accounts-amounts.jpg`、`fix-06-charge-amounts.jpg`、`fix-07-reconcile-amounts.jpg`、`fix-08-usage-no-toggle.jpg`；`scripts/fix-verify-results.json` |
+| 关键回归 | 7 组顺序 + 经营总览直达、engineer 单项提升「配方与评测」；旧路由 `/m3-charge→/settlement/fees`、`/m2-lowhit→/planning/cache-stress`、`/ent-market→/console/market`；演示直达 admin 产能台账（CAP-11）与 guosen 企业月结（CAP-18）仍 PASS；UI 56/56、supplement 7/7、非 demo 8/8、字段 9/9、租户 12/12 | ✅ 无回退 | `scripts/fix-verify-results.json`、`ui-results.json`、`nav-supplement-results.json`、`field-results.json`、`tenant-isolation-results.json`、`non-demo-results.json` |
+
 ## 10. 回归证据与既有脚本漂移
 
-- **构建**：`cd web && npm run build` → `tsc -b && vite build` PASS（71 modules；CSS 51.49 kB / gzip 10.24 kB；JS 712.19 kB / gzip 184.87 kB；日志 `scripts/build-light-final.log`）。
+- **构建**：`cd web && npm run build` → `tsc -b && vite build` PASS；f42c315 复跑（71 modules；CSS 51.76 kB / gzip 10.28 kB；JS 714.10 kB / gzip 185.24 kB；日志 `scripts/build-f42c315.log`；62ba4d7 首轮 712.19/184.87 + 51.49/10.24 见 `scripts/build-light-final.log`）。
 - **后端修复回归**：`go test ./internal/billing ./internal/identity ./internal/accounts ./internal/m3integ` PASS（2.68s/0.84s/2.75s/3.80s）；租户域账单/账户隔离 12/12（guosen/cmb/tenant_finance bills 200 仅本租户；cmb 跨租户详情 403；guosen 跨租户 ledger 403；guosen 关账 403；guosen accounts 仅 t-gx 1 条）。
 - **既有浏览器回归** `web/tests/browser/run-m5.mjs`（canonical `backend/acceptance/browser/seed`，隔离临时库 18080）：**44/55 PASS**；API 断言 44/44 全通过（三渠道/月结 T14/重关幂等/支付/发票/调整/成本/利润/合同终止/并发冲突/admin 403 等）；11 项失败均为旧菜单文案/合并入口标签找不到（`nav-not-found`：账单与保底月结、底座/渠道对账、成本导入与分摊、利润与多维下钻、账户、用量查询、费用行、企业月结账单视图、项目与权益、价格发布），属**旧脚本标签漂移**而非产品回归；对应页面已在本次导航验收的全角色入口/Tab/深链/旧路由中逐页验证通过（见 §7 路由矩阵）。
+- **f42c315 定向回归**：`run-fix-verify.mjs` 16/16、`run-nav-supplement.mjs` 7/7、`run-final-ui.mjs` 56/56、`run-non-demo.mjs` 8/8、`run-field-boundary.mjs` 9/9、`run-tenant-isolation.mjs` 12/12；`run-nav-qa.mjs` 全量矩阵与旧 61 路由沿用 62ba4d7 证据（f42c315 只改 4 个前端缺陷 + 样式 11 行，无路由/权限/后端 diff，关键回归已复核）。
 - **补充说明**：QA 扩展种子扩充了容量台账/锁定/维护夹具；`run-m5.mjs` 在 canonical 种子运行，避免扩充产能夹具影响 M5 B3「250k 超容并发变更失败」断言。扩展种子仅 QA 夹具，不进入生产启动路径。
 - **非演示生产模式**：`APP_ENV` 未设/生产参数 + fresh 目录启动 `cmd/server`；登录 admin/password 落 `/system/factory`；无演示/无帮助/无流程 chrome；`/?demo=admin&next=/capacity/ledger` 被忽略（登录页、无 token、无演示账号按钮）；`/ops-flow` 无权限；深链刷新正常（8/8）。
 
@@ -572,10 +586,10 @@
 
 | # | 严重级 | 归属 | 复现 / 期望 | 实际 | 路由/文件 |
 |---|---|---|---|---|---|
-| D1 | **中**（残余，非本次浅色同步范围） | 前端 M1 容量管理页 | planner 登录 → 产能台账 → 「容量管理」Tab（`/capacity/snapshot`）→ 输入产线 ID `line-e2e` → 点击「读取快照」；期望展示真实输入/输出与可售净额（API `inputTps=200000/outputTps=40000/sellable…`，缺/零样本与模拟标签正确） | `root` 被清空（rootChildren=0，正文空白），未捕获 `TypeError: Cannot read properties of undefined (reading 'toLocaleString')`。根因：`GET /api/v2/capacity/lines/{id}` 返回 `{items:[snapshot]}` 信封而页面 `m1Get<CapacitySnapshot>` 当作单对象；且快照 `jointPoints:null` 时 `cur.jointPoints.map` 会空指针。证据 `scripts/m1-capacity-snapshot-probe.json`、`screenshots/capacity-snapshot-m1-crash.jpg` | `/capacity/snapshot`；`web/src/m1/CapacityPages.tsx:39,77`（后端返回列表信封 `backend/internal/capacity`） |
-| D2 | **低**（视觉一致性残留） | 前端样式 | 任意角色位于直达顶级项（如 admin `/overview`「经营总览」）：期望浅蓝选中态文字同为品牌蓝（与子项选中态 `#1f6bff` 一致） | 背景为 `#e8f2ff` 浅蓝且圆角 8px，但文字为深灰 `rgb(31,35,41)`；原因 `web/src/styles.css` 中 `.nav-item.nav-top{color:#1f2329}` 位于 `.nav-item.active{color:var(--brand)}` 之后且同权重，覆盖直达项选中文字颜色（子项 `.nav-child.active` 为 `#1f6bff` 正常）。截图 `nav-admin-home.jpg`、`design-admin-home.jpg` | `web/src/styles.css` `.nav-item.nav-top` / `.nav-item.active` |
-| D3 | **低-中** | 前端浅色版（产能台账） | 产能台账页的提示/说明/抽屉/弹窗应使用业务语言，不得残留研发编号/接口路径/权限动作名（M0–M5/Sxx/内部契约话术清理要求）。复现：打开产能台账（可 hover 指标或「-」机型、切变化趋势、打开详情抽屉或锁定产能弹窗） | 可见/提示文本残留：指标 tooltip「…M1 核定快照…」；表格行副标题「· M1 核定快照」；机型占位 tooltip「…需 line.read 权限…」；趋势说明「数据来源：GET /api/v2/capacity 台账时窗聚合…」；抽屉数据来源「M2 产能台账（CapacityLedger）/ M1 容量快照（尚无 M2 台账锁定时）」；锁定弹窗说明「…POST /api/v2/reservations…」。补充审计命中 4 类（`M1`/`M2`/`line.read`/`/api/v2`） | `m2-capacity`（`/capacity/ledger`）；`web/src/m2/CapacityPages.tsx:367,450,452,546,575,603` |
-| D4 | 观察（既有实现，非本次改动） | 前端 M3 结算页 | 授权财务查看账户/用量/费用明细/对账差异金额：期望可按既有「显示金额（已获财务分授）」约定显示/隐藏 | `web/src/m3/SettlementPages.tsx` 四处 `canSeeFinance` 状态未被任何开关绑定，金额始终显示「🔒 已隐藏」；m3 页面无切换开关（m4 利润/账单/对账、m2 报价等均有开关且 `FIELD-2` 验证隐藏 35→0；字段 API 白名单 9/9 PASS）。默认隐藏符合字段边界要求，但授权角色可读性可后续补齐 | `m3-account`/`m3-usage`/`m3-charge`/`m3-reconcile`；`web/src/m3/SettlementPages.tsx:21,80,147,310` |
+| D1 | **中**（✅ **f42c315 已关闭**） | 前端 M1 容量管理页 | planner 登录 → 产能台账 → 「容量管理」Tab（`/capacity/snapshot`）→ 输入产线 ID `line-e2e` → 点击「读取快照」；期望展示真实输入/输出与可售净额（API `inputTps=200000/outputTps=40000/sellable…`，缺/零样本与模拟标签正确） | `root` 被清空（rootChildren=0，正文空白），未捕获 `TypeError: Cannot read properties of undefined (reading 'toLocaleString')`。根因：`GET /api/v2/capacity/lines/{id}` 返回 `{items:[snapshot]}` 信封而页面 `m1Get<CapacitySnapshot>` 当作单对象；且快照 `jointPoints:null` 时 `cur.jointPoints.map` 会空指针。证据 `scripts/m1-capacity-snapshot-probe.json`、`screenshots/capacity-snapshot-m1-crash.jpg` | `/capacity/snapshot`；`web/src/m1/CapacityPages.tsx`（f42c315 已按 `{items}` 解包 + normalizeSnapshot 修复；FIX-D1 PASS，见 §8） |
+| D2 | **低**（✅ **f42c315 已关闭**） | 前端样式 | 任意角色位于直达顶级项（如 admin `/overview`「经营总览」）：期望浅蓝选中态文字同为品牌蓝（与子项选中态 `#1f6bff` 一致） | 背景为 `#e8f2ff` 浅蓝且圆角 8px，但文字为深灰 `rgb(31,35,41)`；原因 `web/src/styles.css` 中 `.nav-item.nav-top{color:#1f2329}` 位于 `.nav-item.active{color:var(--brand)}` 之后且同权重，覆盖直达项选中文字颜色（子项 `.nav-child.active` 为 `#1f6bff` 正常）。截图 `nav-admin-home.jpg`、`design-admin-home.jpg` | `web/src/styles.css`（f42c315 补 `.nav-item.nav-top.active/.has-active` 及图标品牌蓝；FIX-D2 PASS，见 §8） |
+| D3 | **低-中**（✅ **f42c315 已关闭**） | 前端浅色版（产能台账） | 产能台账页的提示/说明/抽屉/弹窗应使用业务语言，不得残留研发编号/接口路径/权限动作名（M0–M5/Sxx/内部契约话术清理要求）。复现：打开产能台账（可 hover 指标或「-」机型、切变化趋势、打开详情抽屉或锁定产能弹窗） | 可见/提示文本残留：指标 tooltip「…M1 核定快照…」；表格行副标题「· M1 核定快照」；机型占位 tooltip「…需 line.read 权限…」；趋势说明「数据来源：GET /api/v2/capacity 台账时窗聚合…」；抽屉数据来源「M2 产能台账（CapacityLedger）/ M1 容量快照（尚无 M2 台账锁定时）」；锁定弹窗说明「…POST /api/v2/reservations…」。补充审计命中 4 类（`M1`/`M2`/`line.read`/`/api/v2`） | `m2-capacity`（`/capacity/ledger`）；`web/src/m2/CapacityPages.tsx`（f42c315 已清理 tooltip/说明/抽屉/弹窗/占位符；FIX-D3 + SUP-CLEAN 0 命中，见 §8） |
+| D4 | 观察（✅ **f42c315 已关闭·限制已记录**） | 前端 M3 结算页 | 授权财务查看账户/用量/费用明细/对账差异金额：期望可按既有「显示金额（已获财务分授）」约定显示/隐藏 | `web/src/m3/SettlementPages.tsx` 四处 `canSeeFinance` 状态未被任何开关绑定，金额始终显示「🔒 已隐藏」；m3 页面无切换开关（m4 利润/账单/对账、m2 报价等均有开关且 `FIELD-2` 验证隐藏 35→0；字段 API 白名单 9/9 PASS）。默认隐藏符合字段边界要求，但授权角色可读性可后续补齐 | `m3-account`/`m3-usage`/`m3-charge`/`m3-reconcile`；`web/src/m3/SettlementPages.tsx`（f42c315 为费用明细/账户/对账差异补显示金额开关；用量查询无金额字段无 toggle；FIX-D4 PASS，见 §8） |
 | D5 | 说明（非产品缺陷） | 既有 QA 脚本 | `run-m5.mjs` 旧菜单标签（费用行/合并 Tab 入口名）与新版导航不匹配 | 11 项 `nav-not-found`，API 44/44 通过；等价页面由本次导航验收覆盖。不修改既有验收脚本 | `web/tests/browser/run-m5.mjs` |
 | D6 | 说明（旧线索） | QA / 旧版 | 首轮深蓝版/236d658 的缺陷线索（白屏/403/可选403/企业卡片/非 demo chrome） | 均已回归关闭（见 §5）；旧截图与脚本已归档 `archive-236d658/`、`archive-ce5f53e-deepblue/`，不作最终证据 | — |
 
@@ -585,6 +599,6 @@
 
 - 未逐一执行全站所有写操作表单的提交（仅验证关键按钮可见性/入口可达、产能台账真实锁定写入与演示引导 grant 写入、个人中心退出登录、演示快捷登录；其余写路径由现有 M0–M5 Go/API 验收覆盖）。
 - 视觉仅重点覆盖侧栏/顶栏/搜索通知个人中心/浅色表面/表格/按钮/弹窗/抽屉/分页/产能台账；个别业务页内部旧 emoji 图标（非侧栏导航）未要求全站清除，沿用既有页面内容。
-- 数据为隔离临时种子演示数据，不含真实敏感信息；无外部网络/审批/语义路由依赖。**截图共 92 张已持久化入库** `docs/v2/acceptance/navigation/screenshots/`（详见 §7 截图清单）。
-- 产能台账新页面仍有 D3 内部技术话术残留与 M1 容量管理 Tab D1 崩溃待后续修复；本轮未改生产前端/后端业务代码（仅扩展 QA 种子与验收脚本）。
+- 数据为隔离临时种子演示数据，不含真实敏感信息；无外部网络/审批/语义路由依赖。**最终截图共 103 张已持久化入库** `docs/v2/acceptance/navigation/screenshots/`（92 张 62ba4d7 首轮截图经 f42c315 复验更新/替换 + 11 张 D1–D4 修复专项截图；修复前 92 张副本归档 `archive-62ba4d7/screenshots/`，详见 §7 截图清单与 §8）。
+- f42c315 已关闭 D1–D4；D4 限制（用量查询无金额字段无 toggle；费用明细当前种子无费用行仅验证开关存在/切换）已记录；无未关闭缺陷。本轮未改生产前端/后端业务代码（仅扩展 QA 种子与验收脚本）。
 - 旧深蓝版截图/脚本归档保留，不用于最终证据；如清理 worktree 可删除 `/tmp/tf-v2-*` 临时目录（不影响仓库 `data/`）。

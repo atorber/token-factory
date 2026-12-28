@@ -1,6 +1,6 @@
 {
   "base": "http://localhost:18085",
-  "generatedAt": "2026-12-28T09:34:37.602Z",
+  "generatedAt": "2026-12-28T10:14:59.876Z",
   "assertions": [
     {
       "id": "UI-1-sidebar-light",
@@ -30,13 +30,13 @@
       "id": "UI-5-line-icons-uniform",
       "group": "visual",
       "pass": true,
-      "detail": "icons=7 非规范=[] emoji=false iconColors=[\"rgb(31, 35, 41)\"]"
+      "detail": "icons=7 非规范=[] emoji=false iconColors=[\"rgb(31, 107, 255)\",\"rgb(31, 35, 41)\"]"
     },
     {
       "id": "UI-6-active-light-blue",
       "group": "visual",
       "pass": true,
-      "detail": "active={\"h\":40,\"font\":\"14px\",\"weight\":\"600\",\"lh\":\"21px\",\"padL\":\"11px\",\"padR\":\"11px\",\"color\":\"rgb(31, 35, 41)\",\"radius\":\"8px\",\"bg\":\"rgb(232, 242, 255)\",\"cls\":\"nav-item nav-top active\"}"
+      "detail": "active={\"h\":40,\"font\":\"14px\",\"weight\":\"600\",\"lh\":\"21px\",\"padL\":\"11px\",\"padR\":\"11px\",\"color\":\"rgb(31, 107, 255)\",\"radius\":\"8px\",\"bg\":\"rgb(232, 242, 255)\",\"cls\":\"nav-item nav-top active\"}"
     },
     {
       "id": "SCROLL-1-css-scoped",
@@ -270,7 +270,7 @@
       "id": "CAP-9-trend-real-no-fake-line",
       "group": "capacity",
       "pass": true,
-      "detail": "rows=2 svg=1 text=变化趋势（按台账时窗聚合，真实数据） 0 80234 160468 240702 320936 2026/1/1 ~ 2026/7/1 2026/7/1 ~ 2027/1/1 可承诺输入 已锁定输入 剩余可售输入 时窗 台账行 可承诺输入 已锁定输入 剩余可售输入 可承诺输出 已锁定输出 剩余可售输出 2026/1/1 ~ 2026/7/1 6 286,550 104,200 130,250 57,310 20,840 26,050 2 http=[]"
+      "detail": "rows=2 svg=1 text=变化趋势（按时窗汇总） 0 80234 160468 240702 320936 2026/1/1 ~ 2026/7/1 2026/7/1 ~ 2027/1/1 可承诺输入 已锁定输入 剩余可售输入 时窗 台账记录数 可承诺输入 已锁定输入 剩余可售输入 可承诺输出 已锁定输出 剩余可售输出 2026/1/1 ~ 2026/7/1 6 286,550 104,200 130,250 57,310 20,840 26,050 2026/7 http=[]"
     },
     {
       "id": "CAP-10-detail-drawer",
@@ -312,7 +312,7 @@
       "id": "CAP-14-lock-modal",
       "group": "capacity",
       "pass": true,
-      "detail": "{\"open\":true,\"title\":\"锁定产能\",\"text\":\"锁定产能 ✕ 通过真实锁定接口（POST /api/v2/reservations）按时间窗原子锁定产能；冲突时不产生部分占用。 合同 ID 服务项 ID 开始时间 结束时间 输入 Token/s 输出 Token/s 操作原因 取消 确认锁定\",\"bg\":\"rgb(255, 255, 255)\",\"radius\":\"12px\"}"
+      "detail": "{\"open\":true,\"title\":\"锁定产能\",\"text\":\"锁定产能 ✕ 按时间窗为合同服务项锁定产能；产能不足时不会产生部分占用。 合同 ID 服务项 ID 开始时间 结束时间 输入 Token/s 输出 Token/s 操作原因 取消 确认锁定\",\"bg\":\"rgb(255, 255, 255)\",\"radius\":\"12px\"}"
     },
     {
       "id": "CAP-15-lock-write-refresh",
@@ -330,7 +330,7 @@
       "id": "CAP-17-demo-grant-audit",
       "group": "capacity",
       "pass": true,
-      "detail": "演示引导 grant 审计=5 示例=[{\"action\":\"grant.create\",\"target\":\"g-f9c7a4f3\",\"reason\":\"演示直达引导（仅演示环境）：临时授权以展示真实产能台账\"},{\"action\":\"grant.create\",\"target\":\"g-7ca4cbb8\",\"reason\":\"演示直达引导（仅演示环境）：临时授权以展示真实产能台账\"}]"
+      "detail": "演示引导 grant 审计=5 示例=[{\"action\":\"grant.create\",\"target\":\"g-5b862c2e\",\"reason\":\"演示直达引导（仅演示环境）：临时授权以展示真实产能台账\"},{\"action\":\"grant.create\",\"target\":\"g-61885dbb\",\"reason\":\"演示直达引导（仅演示环境）：临时授权以展示真实产能台账\"}]"
     },
     {
       "id": "CAP-18-demo-guosen-monthly-bill",
@@ -358,7 +358,7 @@
         "lh": "21px",
         "padL": "11px",
         "padR": "11px",
-        "color": "rgb(31, 35, 41)",
+        "color": "rgb(31, 107, 255)",
         "radius": "8px",
         "bg": "rgb(232, 242, 255)"
       },
@@ -530,6 +530,7 @@
       }
     ],
     "iconColors": [
+      "rgb(31, 107, 255)",
       "rgb(31, 35, 41)"
     ],
     "activeItem": {
@@ -539,14 +540,14 @@
       "lh": "21px",
       "padL": "11px",
       "padR": "11px",
-      "color": "rgb(31, 35, 41)",
+      "color": "rgb(31, 107, 255)",
       "radius": "8px",
       "bg": "rgb(232, 242, 255)",
       "cls": "nav-item nav-top active"
     },
     "primaryBtn": null,
     "emoji": false,
-    "topActiveColorObservation": "rgb(31, 35, 41)"
+    "topActiveColorObservation": "rgb(31, 107, 255)"
   },
   "interactions": {},
   "capacity": {},

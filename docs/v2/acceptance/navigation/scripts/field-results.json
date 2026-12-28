@@ -9,7 +9,7 @@
     {
       "id": "FIELD-API-1 grant",
       "pass": true,
-      "detail": "status=201 {\"action\":\"request.read\",\"actorId\":\"usr-ops-1\",\"createdAt\":\"2026-12-28T09:34:37Z\",\"department\":\"dept-default\",\"effect\":\"allow\",\"factoryId\":\"factory-default\",\"fi"
+      "detail": "status=201 {\"action\":\"request.read\",\"actorId\":\"usr-ops-1\",\"createdAt\":\"2026-12-28T10:13:09Z\",\"department\":\"dept-default\",\"effect\":\"allow\",\"factoryId\":\"factory-default\",\"fi"
     },
     {
       "id": "FIELD-API-2 list-own-tenant-200",
@@ -34,7 +34,7 @@
     {
       "id": "FIELD-API-6 disallowed-field-403",
       "pass": true,
-      "detail": "status=403 {\"code\":\"FORBIDDEN\",\"message\":\"请求了无权访问的字段\",\"traceId\":\"trace-c26e4640\",\"retryable\":false,\"details\":{}"
+      "detail": "status=403 {\"code\":\"FORBIDDEN\",\"message\":\"请求了无权访问的字段\",\"traceId\":\"trace-f2e82e30\",\"retryable\":false,\"details\":{}"
     },
     {
       "id": "FIELD-API-7 requested-subset-200",

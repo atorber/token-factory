@@ -16,6 +16,9 @@
 | `probe-enterprise.mjs` | 企业控制台补充探测（首轮线索保留）：guosen 入口卡片跳转 + 无 tid 企业角色逐页可达性 |
 | `run-final-ui.mjs` | 最终版 UI 专项：侧栏深蓝/浅灰表面、图标/行样式一致性、滚动条隐藏且不占宽 + 滚轮/触控/键盘/焦点滚动、搜索/通知/个人中心真实交互、产能台账真实数据、窄屏 360/768、企业控制台回归 |
 | `run-tenant-isolation.mjs` | 后端租户域账单/账户隔离回归（close bp-2026-01 → guosen/cmb 隔离、跨租户 403） |
+| `run-fix-verify.mjs` | f42c315 D1–D4 定向复验（容量快照/选中色/产能台账清洁文案/M3 金额开关+owner 403）+ 7 组/单项/旧路由/演示直达关键回归 |
+| `run-nav-supplement.mjs` | 帮助/流程入口、字段默认隐藏、保留业务词、文案白名单与产能台账清洁文案补充审计 |
+| `run-extra-shots.mjs` | 代表页 + 统一弹窗/表单样式补充截图与断言 |
 | `build-report-tables.mjs` | 由结果 JSON 生成 QA-report 的角色/路由/旧路由/文案/截图表格 |
 | `probe-enterprise.mjs` | 首轮企业控制台补充探测（归档线索） |
 

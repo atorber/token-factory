@@ -56,7 +56,7 @@ async function main() {
     const hiddenN = (accInfo.mainText.match(/已隐藏/g) || []).length;
     const checkboxes = await cdp.eval(`document.querySelectorAll('main.content input[type=checkbox], .content input[type=checkbox]').length`);
     assert('SUP-FIELD-1', hiddenN > 0 && accInfo.pathname === nav.pathOfRoute('m3-account') && accDiag.httpErrors.length === 0,
-      `finance 账户页默认受限字段隐藏数=${hiddenN}；页面金额切换开关数=${checkboxes}（既有实现：账户页无开关；利润页 FIELD-2 勾选后隐藏 35→0 已验证）`);
+      `finance 账户页默认受限字段隐藏数=${hiddenN}；页面金额切换开关数=${checkboxes}（f42c315 已补显示金额开关，默认隐藏；D4 定向复验 toggle）`);
     res.field = { hiddenN, checkboxes };
 
     // 3) 保留真实业务词：供应页「交付与费用」内部 Tab 保留「交付批次」
@@ -104,8 +104,8 @@ async function main() {
     const capHits = await scanCapacity('planner');
     const capUniq = [...new Map(capHits.map(h => [h.rule + '|' + h.match, h])).values()];
     res.copy.capacityHits = capUniq.map(h => ({ rule: h.rule, match: h.match, context: h.context, label: h.label }));
-    assert('SUP-COPY-CAPACITY-VIOLATION', capUniq.length > 0,
-      `产能台账内部技术话术残留命中=${capUniq.length} 项: ${JSON.stringify(capUniq.slice(0, 8).map(h => h.label + ':' + h.match))}`);
+    assert('SUP-COPY-CAPACITY-CLEAN', capUniq.length === 0,
+      `产能台账页面/抽屉/弹窗内部技术话术命中=${capUniq.length} 项（期望 0）: ${JSON.stringify(capUniq.slice(0, 8).map(h => h.label + ':' + h.match))}`);
     // identity-roles 授权数据仅出现动作编码（授权管理必要标识），不视为文案缺陷
     await login('admin'); await clearDiagnostics(cdp);
     await hardNavigate(cdp, BASE_URL + nav.pathOfRoute('identity-roles'));

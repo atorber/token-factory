@@ -1,0 +1,178 @@
+{
+  "base": "http://localhost:18085",
+  "checks": [
+    {
+      "id": "FIX-D1-capacity-snapshot",
+      "pass": true,
+      "detail": "root=1 exc=[] http=[] 含200,000/40,000/PD混合/无样本=true/true/true/true text=产能台账 产能锁定 容量管理 容量管理 产线容量快照：输入/输出 Token/s、联合瓶颈、可售净额与场景切换 读取容量快照 按产线 ID 读取联合瓶颈与可售净额，支持模拟场景预览 读取快照 显示模拟场景 输入吞吐 200,000Token/s 输出吞吐 40,000Token/s 可售净额·输入 200,000Token/s 基础供给净额 = 可承诺 − 相交锁定量 可售净额·输出 40,000Token/s 联合瓶颈 分离线 = m"
+    },
+    {
+      "id": "FIX-D1-sim",
+      "pass": true,
+      "detail": "模拟数据标签+数值=true/true"
+    },
+    {
+      "id": "FIX-D2-top-active",
+      "pass": true,
+      "detail": "topActive={\"cls\":\"nav-item nav-top active\",\"color\":\"rgb(31, 107, 255)\",\"bg\":\"rgb(232, 242, 255)\",\"icColor\":\"rgb(31, 107, 255)\",\"svgColor\":\"rgb(31, 107, 255)\",\"rgb\":[31,107,255]} brand=#1f6bff"
+    },
+    {
+      "id": "FIX-D2-child-parent-active",
+      "pass": true,
+      "detail": "child={\"cls\":\"nav-item nav-child active\",\"color\":\"rgb(31, 107, 255)\",\"bg\":\"rgb(232, 242, 255)\",\"rgb\":[31,107,255]} parent={\"cls\":\"nav-item nav-top nav-parent has-active\",\"color\":\"rgb(31, 107, 255)\",\"icColor\":\"rgb(31, 107, 255)\",\"rgb\":[31,107,255]}"
+    },
+    {
+      "id": "FIX-D2-collapsed-active",
+      "pass": true,
+      "detail": "collapsed={\"cls\":\"nav-item nav-icon-only active\",\"color\":\"rgb(31, 107, 255)\",\"bg\":\"rgb(232, 242, 255)\",\"rgb\":[31,107,255],\"width\":64}"
+    },
+    {
+      "id": "FIX-D3-capacity-copy-clean",
+      "pass": true,
+      "detail": "产能台账页面/抽屉/弹窗/属性 内部话术命中=0（期望 0） []"
+    },
+    {
+      "id": "FIX-D4-finance-account-toggle",
+      "pass": true,
+      "detail": "accounts={\"hiddenBefore\":35,\"cbCount\":1,\"clicked\":true,\"hiddenAfter\":0,\"hasYuan\":true,\"textLen\":551,\"path\":\"/settlement/accounts\"}"
+    },
+    {
+      "id": "FIX-D4-finance-fees-toggle",
+      "pass": true,
+      "detail": "fees={\"hiddenBefore\":0,\"cbCount\":1,\"clicked\":true,\"hiddenAfter\":0,\"hasYuan\":false,\"textLen\":251,\"path\":\"/settlement/fees\"}"
+    },
+    {
+      "id": "FIX-D4-finance-reconcile-toggle",
+      "pass": true,
+      "detail": "reconcile={\"hiddenBefore\":2,\"cbCount\":1,\"clicked\":true,\"hiddenAfter\":0,\"hasYuan\":true,\"textLen\":398,\"path\":\"/settlement/reconciliation\"}"
+    },
+    {
+      "id": "FIX-D4-usage-no-toggle",
+      "pass": true,
+      "detail": "usage(无金额字段/无 toggle)={\"hiddenBefore\":0,\"cbCount\":0,\"clicked\":false,\"hiddenAfter\":0,\"hasYuan\":false,\"textLen\":156,\"path\":\"/settlement/usage\"}"
+    },
+    {
+      "id": "FIX-D4-owner-denied",
+      "pass": true,
+      "detail": "{\"/settlement/accounts\":{\"denied\":true,\"status\":403},\"/settlement/fees\":{\"denied\":true,\"status\":403},\"/settlement/reconciliation\":{\"denied\":true,\"status\":403}}"
+    },
+    {
+      "id": "REG-NAV-1",
+      "pass": true,
+      "detail": "top=[\"[直达]经营总览\",\"商务管理\",\"算力与模型\",\"生产与产能\",\"生产调度\",\"财务管理\",\"系统管理\"]"
+    },
+    {
+      "id": "REG-NAV-2-promoted",
+      "pass": true,
+      "detail": "[\"item:配方与评测\"]"
+    },
+    {
+      "id": "REG-OLD-m3-charge",
+      "pass": true,
+      "detail": "/m3-charge → /settlement/fees crumb=财务管理 / 用量与费用 / 费用明细"
+    },
+    {
+      "id": "REG-OLD-m2-lowhit",
+      "pass": true,
+      "detail": "/m2-lowhit → /planning/cache-stress crumb=生产与产能 / 生产计划 / 缓存压力测试"
+    },
+    {
+      "id": "REG-OLD-ent-market",
+      "pass": true,
+      "detail": "/ent-market → /console/market crumb=企业控制台 / 商品市场"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "fix-02-capacity-snapshot.jpg"
+    },
+    {
+      "name": "fix-01-overview-top-active.jpg"
+    },
+    {
+      "name": "fix-09-sidebar-collapsed-active.jpg"
+    },
+    {
+      "name": "fix-capacity-trend-clean.jpg"
+    },
+    {
+      "name": "fix-03-capacity-detail-clean.jpg"
+    },
+    {
+      "name": "fix-04-lock-modal-clean.jpg"
+    },
+    {
+      "name": "fix-06-charge-amounts.jpg"
+    },
+    {
+      "name": "fix-05-accounts-amounts.jpg"
+    },
+    {
+      "name": "fix-07-reconcile-amounts.jpg"
+    },
+    {
+      "name": "fix-08-usage-no-toggle.jpg"
+    },
+    {
+      "name": "fix-10-accounts-after-regression.jpg"
+    }
+  ],
+  "copyHits": [],
+  "d4": {
+    "fees": {
+      "hiddenBefore": 0,
+      "cbCount": 1,
+      "clicked": true,
+      "hiddenAfter": 0,
+      "hasYuan": false,
+      "textLen": 251,
+      "path": "/settlement/fees"
+    },
+    "accounts": {
+      "hiddenBefore": 35,
+      "cbCount": 1,
+      "clicked": true,
+      "hiddenAfter": 0,
+      "hasYuan": true,
+      "textLen": 551,
+      "path": "/settlement/accounts"
+    },
+    "reconcile": {
+      "hiddenBefore": 2,
+      "cbCount": 1,
+      "clicked": true,
+      "hiddenAfter": 0,
+      "hasYuan": true,
+      "textLen": 398,
+      "path": "/settlement/reconciliation"
+    },
+    "usage": {
+      "hiddenBefore": 0,
+      "cbCount": 0,
+      "clicked": false,
+      "hiddenAfter": 0,
+      "hasYuan": false,
+      "textLen": 156,
+      "path": "/settlement/usage"
+    }
+  },
+  "ownerDenied": {
+    "/settlement/accounts": {
+      "denied": true,
+      "status": 403
+    },
+    "/settlement/fees": {
+      "denied": true,
+      "status": 403
+    },
+    "/settlement/reconciliation": {
+      "denied": true,
+      "status": 403
+    }
+  },
+  "summary": {
+    "total": 16,
+    "passed": 16,
+    "failed": 0
+  }
+}

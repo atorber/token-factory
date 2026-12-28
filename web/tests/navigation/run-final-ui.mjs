@@ -569,8 +569,8 @@ async function main() {
       const m = document.querySelector('.mask .modal'); if (!m) return false;
       const byPh = (ph) => [...m.querySelectorAll('input,textarea')].find(x => x.placeholder === ph);
       const dts = [...m.querySelectorAll('input[type="datetime-local"]')];
-      set(byPh('contractId'), 'c-bill'); set(byPh('serviceItemId'), 'si-bill-1');
-      set(byPh('inputTps'), '1000'); set(byPh('outputTps'), '200'); set(byPh('锁定原因（审计必填）'), 'QA 验收真实锁定（临时库）');
+      set(byPh('请输入合同 ID'), 'c-bill'); set(byPh('请输入服务项 ID'), 'si-bill-1');
+      set(byPh('请输入输入吞吐量'), '1000'); set(byPh('请输入输出吞吐量'), '200'); set(byPh('锁定原因（必填）'), 'QA 验收真实锁定（临时库）');
       if (dts[0]) set(dts[0], '2026-01-02T00:00'); if (dts[1]) set(dts[1], '2026-02-02T00:00');
       return true;
     })()`);
