@@ -129,6 +129,15 @@ func run() (result error) {
 	// the shared *store.Store and resolve the caller via the shared JWT manager
 	// (commerce) / identity SubjectFromRequest (planning), mirroring M1 wiring.
 	planningSvc := planning.New(st, svc, planning.WithM1Store(st), planning.WithSubjectResolver(svc.SubjectFromRequest))
+	// V2.1 phase-E shared bottleneck budgets (A-CONTRACTS §3.3 C3): the option
+	// planning.WithBottleneckBudgets(budgets, members) declares ceilings shared
+	// across several stable supplyIds and is enforced on the write path. It is
+	// deliberately NOT wired here yet — phase E ships the declaration option and
+	// the joint-accounting enforcement, but there is no persisted/configured
+	// source of declared budgets in main (DIFF-3 known gap). A nil declaration is
+	// safe: the lock path then applies per-supply independent accounting only.
+	// The C/D track is expected to add budget declaration + persistence before
+	// wiring this option.
 	commerceSvc := commerce.New(st, svc, commerce.WithCapacityLocker(planningSvc), commerce.WithM1Store(st), commerce.WithAuthenticator(mgr))
 
 	// M3 (交付批次) module assembly — routing/batch (M3-R) and pricing/accounts/
