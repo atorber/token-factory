@@ -1,0 +1,18 @@
+=== RUN   TestClusterLifecycle_D3
+--- PASS: TestClusterLifecycle_D3 (0.00s)
+=== RUN   TestV2109DevicePluginAndV2119C_D3
+--- PASS: TestV2109DevicePluginAndV2119C_D3 (0.00s)
+=== RUN   TestGroupAndPlacement_D3
+--- PASS: TestGroupAndPlacement_D3 (0.00s)
+=== RUN   TestHTTPSurface_D3
+--- PASS: TestHTTPSurface_D3 (0.00s)
+=== RUN   TestV2105Bootstrap_D3
+--- PASS: TestV2105Bootstrap_D3 (0.00s)
+=== RUN   TestV2106Agent_D3
+--- PASS: TestV2106Agent_D3 (0.00s)
+=== RUN   TestV2124OperationsCrash_D3
+--- PASS: TestV2124OperationsCrash_D3 (0.00s)
+=== RUN   TestTakeoverReadSurface_D3
+--- PASS: TestTakeoverReadSurface_D3 (0.00s)
+PASS
+ok  	token-factory/acceptance/c	0.457s

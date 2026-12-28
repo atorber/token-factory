@@ -1,0 +1,15 @@
+=== internal ===
+internal rc=0 PASS=350 FAIL=0 SKIP=2
+m0 rc=0 PASS=13 FAIL=0 SKIP=0
+m1 rc=0 PASS=23 FAIL=0 SKIP=0
+m2 rc=0 PASS=18 FAIL=0 SKIP=0
+m3 rc=0 PASS=23 FAIL=0 SKIP=0
+m4 rc=0 PASS=32 FAIL=0 SKIP=0
+m5 rc=1 PASS=21 FAIL=1 SKIP=0   (FAIL=TestDeploymentContractMatchesCode: BOTTLENECK_BUDGETS env 未入 V2.0 部署契约)
+b-race rc=0 PASS=6 FAIL=0 SKIP=0
+d-race rc=0 PASS=14 FAIL=0 SKIP=0
+e-race rc=0 PASS=22 FAIL=0 SKIP=0
+c rc=0 PASS=8 FAIL=0 SKIP=0
+integration rc=0 PASS=6 FAIL=0 SKIP=0
+v21qa rc=0 PASS=14 FAIL=0 SKIP=0
+qa/fixtures rc=0 PASS=11 FAIL=0 SKIP=0

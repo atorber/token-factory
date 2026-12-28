@@ -1,0 +1,12 @@
+== 0) 全新隔离目录（服务器演示种子落盘，不触碰仓库 data/） ==
+== 1) 构建并启动（DATA_FILE/OBJECT_DIR 指向 /tmp 副本） ==
+== 2) 冒烟断言 ==
+  [OK] GET /healthz -> 200
+  [OK] GET /v1/models 返回模型列表
+  [OK]   /v1/models 含 tf-general
+  [OK] POST /v1/chat/completions 非流式 -> chat.completion
+  [OK] POST /v1/chat/completions 流式 -> [DONE]
+  [OK] GET /api/v1/enterprise/billing 三方对账一致
+  [OK]   历史账单 BILL-202611-GX 可读
+  [OK] cmb 不越权读取 guosen 账单
+完成。仓库 data/ 未改动；临时目录 /tmp/tf-v21-qa-baseline.ZmG27j 已清理。

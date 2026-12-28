@@ -1,0 +1,26 @@
+?   	token-factory/acceptance/qa/browserseed	[no test files]
+=== RUN   TestR24InventorySumMatchesR21
+--- PASS: TestR24InventorySumMatchesR21 (0.00s)
+=== RUN   TestR24DeviceAndLeaseCounts
+--- PASS: TestR24DeviceAndLeaseCounts (0.00s)
+=== RUN   TestR24ClusterMembership
+--- PASS: TestR24ClusterMembership (0.00s)
+=== RUN   TestR24OccupiedCardsMatchPlacements
+--- PASS: TestR24OccupiedCardsMatchPlacements (0.00s)
+=== RUN   TestR24SupplyWindowsMatchLineCertification
+--- PASS: TestR24SupplyWindowsMatchLineCertification (0.00s)
+=== RUN   TestR24CapacityPointNormal
+--- PASS: TestR24CapacityPointNormal (0.00s)
+=== RUN   TestR24CapacityPointFault
+--- PASS: TestR24CapacityPointFault (0.00s)
+=== RUN   TestR24C3DedupRule
+--- PASS: TestR24C3DedupRule (0.00s)
+=== RUN   TestRentalCostSharesSumToTotal
+--- PASS: TestRentalCostSharesSumToTotal (0.00s)
+=== RUN   TestIdentityFixturesPresent
+--- PASS: TestIdentityFixturesPresent (0.00s)
+=== RUN   TestFaultModesFullyEnumerated
+--- PASS: TestFaultModesFullyEnumerated (0.00s)
+PASS
+ok  	token-factory/acceptance/qa/fixtures	0.423s
+?   	token-factory/acceptance/qa/seed	[no test files]

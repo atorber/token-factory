@@ -202,7 +202,8 @@ try {
         await toggleGroup(cdp, g.label, false);
         await sleep(140);
         const children = await cdp.eval(`(() => {
-          const side = document.querySelector('.side-nav');
+          const side = document.querySelector('.side-nav, aside nav, aside');
+          if (!side) return [];
           const g = [...side.querySelectorAll('.nav-group')].find(el => (el.querySelector('.nav-parent .tx')?.textContent || '').trim() === ${JSON.stringify(g.label)});
           return g ? [...g.querySelectorAll('.nav-child .tx')].map(x => x.textContent.trim()) : [];
         })()`);

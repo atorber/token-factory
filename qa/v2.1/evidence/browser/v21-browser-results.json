@@ -1,0 +1,1784 @@
+{
+  "base": "http://127.0.0.1:18081",
+  "generatedAt": "2026-12-28T17:37:36.693Z",
+  "assertions": [
+    {
+      "id": "MANIFEST.1",
+      "name": "61 条旧路由清单计数",
+      "pass": true,
+      "detail": "count=61"
+    },
+    {
+      "id": "MANIFEST.2",
+      "name": "61 条旧路由 → 规范路径与 nav.ts 一致",
+      "pass": true,
+      "detail": "unique=61 mismatch=[]"
+    },
+    {
+      "id": "MANIFEST.3",
+      "name": "61 条旧路由全部可解析（routeMeta 或 FLOW_ROUTE 特例）",
+      "pass": true,
+      "detail": "missing="
+    },
+    {
+      "id": "MANIFEST.4",
+      "name": "V2.1 新增入口路径均存在于导航模型",
+      "pass": true,
+      "detail": "missing="
+    },
+    {
+      "id": "NAV.MODEL8",
+      "name": "八项一级导航顺序与名称（D-01）",
+      "pass": true,
+      "detail": "groups=[\"经营总览\",\"商务管理\",\"算力管理\",\"模型管理\",\"生产管理\",\"Token 服务\",\"财务管理\",\"系统管理\"]"
+    },
+    {
+      "id": "NAV.ENTERPRISE",
+      "name": "企业控制台独立导航（D-01）",
+      "pass": true,
+      "detail": "enterprise=[\"企业控制台\"]"
+    },
+    {
+      "id": "NAV.ROLE.admin",
+      "name": "角色期望导航与无空组（admin）",
+      "pass": true,
+      "detail": "expected=[\"item:经营总览\",\"group:商务管理\",\"group:算力管理\",\"item:模型仓库\",\"group:生产管理\",\"group:Token 服务\",\"group:财务管理\",\"group:系统管理\"] actual=[\"item:经营总览\",\"group:商务管理\",\"group:算力管理\",\"item:模型仓库\",\"group:生产管理\",\"group:Token 服务\",\"group:财务管理\",\"group:系统管理\"]"
+    },
+    {
+      "id": "NAV.ROLE.planner",
+      "name": "角色期望导航与无空组（planner）",
+      "pass": true,
+      "detail": "expected=[\"item:客户与商机\",\"group:算力管理\",\"group:生产管理\"] actual=[\"item:客户与商机\",\"group:算力管理\",\"group:生产管理\"]"
+    },
+    {
+      "id": "NAV.ROLE.ops",
+      "name": "角色期望导航与无空组（ops）",
+      "pass": true,
+      "detail": "expected=[\"item:算力池\",\"group:生产管理\",\"group:Token 服务\",\"group:财务管理\"] actual=[\"item:算力池\",\"group:生产管理\",\"group:Token 服务\",\"group:财务管理\"]"
+    },
+    {
+      "id": "NAV.ROLE.finance",
+      "name": "角色期望导航与无空组（finance）",
+      "pass": true,
+      "detail": "expected=[\"group:商务管理\",\"group:财务管理\"] actual=[\"group:商务管理\",\"group:财务管理\"]"
+    },
+    {
+      "id": "NAV.ROLE.guosen",
+      "name": "角色期望导航与无空组（guosen）",
+      "pass": true,
+      "detail": "expected=[\"group:企业控制台\"] actual=[\"group:企业控制台\"]"
+    },
+    {
+      "id": "LEGACY.ops-overview",
+      "name": "旧深链 /ops-overview → /overview（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/overview q=?q=v21&x=1#sec-a crumb=经营总览/经营总览 issues=[]"
+    },
+    {
+      "id": "LEGACY.ops-flow",
+      "name": "旧深链 /ops-flow → /help/flow（query/hash 保留）",
+      "pass": true,
+      "detail": "role=planner path=/help/flow q=?q=v21&x=1#sec-a crumb=帮助 / 流程演示/流程演示 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-customer",
+      "name": "旧深链 /m2-customer → /customers/clients（query/hash 保留）",
+      "pass": true,
+      "detail": "role=commerce path=/customers/clients q=?q=v21&x=1#sec-a crumb=商务管理 / 客户与商机 / 客户/商务管理/客户与商机/客户 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-opportunity",
+      "name": "旧深链 /m2-opportunity → /customers/opportunities（query/hash 保留）",
+      "pass": true,
+      "detail": "role=commerce path=/customers/opportunities q=?q=v21&x=1#sec-a crumb=商务管理 / 客户与商机 / 商机/商务管理/客户与商机/商机 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-requirement",
+      "name": "旧深链 /m2-requirement → /customers/requirements（query/hash 保留）",
+      "pass": true,
+      "detail": "role=planner path=/customers/requirements q=?q=v21&x=1#sec-a crumb=客户与商机 / 需求/客户与商机/需求 issues=[]"
+    },
+    {
+      "id": "LEGACY.ops-tenant",
+      "name": "旧深链 /ops-tenant → /customers/enterprises（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/customers/enterprises q=?q=v21&x=1#sec-a crumb=商务管理 / 客户与商机 / 企业客户/商务管理/客户与商机/企业客户 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-quote",
+      "name": "旧深链 /m2-quote → /sales/quotes（query/hash 保留）",
+      "pass": true,
+      "detail": "role=commerce path=/sales/quotes q=?q=v21&x=1#sec-a crumb=商务管理 / 报价与合同 / 报价/商务管理/报价与合同/报价 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-contract",
+      "name": "旧深链 /m2-contract → /sales/contracts（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/sales/contracts q=?q=v21&x=1#sec-a crumb=商务管理 / 报价与合同 / 合同与开通/商务管理/报价与合同/合同与开通 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-project",
+      "name": "旧深链 /m2-project → /sales/projects（query/hash 保留）",
+      "pass": true,
+      "detail": "role=commerce path=/sales/projects q=?q=v21&x=1#sec-a crumb=商务管理 / 报价与合同 / 项目与权益/商务管理/报价与合同/项目与权益 issues=[]"
+    },
+    {
+      "id": "LEGACY.goods-list",
+      "name": "旧深链 /goods-list → /catalog/products（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/catalog/products q=?q=v21&x=1#sec-a crumb=商务管理 / 商品管理/商务管理/商品管理 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-package",
+      "name": "旧深链 /m3-package → /catalog/packages（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/catalog/packages q=?q=v21&x=1#sec-a crumb=商务管理 / 商品管理 / 套餐与额度/商务管理/商品管理/套餐与额度 issues=[]"
+    },
+    {
+      "id": "LEGACY.goods-package",
+      "name": "旧深链 /goods-package → /catalog/product-packages（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/catalog/product-packages q=?q=v21&x=1#sec-a crumb=商务管理 / 商品管理 / 商品套餐/商务管理/商品管理/商品套餐 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-price",
+      "name": "旧深链 /m2-price → /pricing/bases（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/pricing/bases q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 价格基础/商务管理/价格与折扣/价格基础 issues=[]"
+    },
+    {
+      "id": "LEGACY.goods-price",
+      "name": "旧深链 /goods-price → /pricing/management（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/pricing/management q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 定价管理/商务管理/价格与折扣/定价管理 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-price-publish",
+      "name": "旧深链 /m3-price-publish → /pricing/publish（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/pricing/publish q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 价格发布/商务管理/价格与折扣/价格发布 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-discount",
+      "name": "旧深链 /m3-discount → /pricing/discounts（query/hash 保留）",
+      "pass": true,
+      "detail": "role=sales path=/pricing/discounts q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 折扣授权/商务管理/价格与折扣/折扣授权 issues=[]"
+    },
+    {
+      "id": "LEGACY.res-node",
+      "name": "旧深链 /res-node → /compute/nodes（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/compute/nodes q=?q=v21&x=1#sec-a crumb=算力管理 / 算力池 / 节点/算力管理/算力池/节点 issues=[]"
+    },
+    {
+      "id": "LEGACY.res-cluster",
+      "name": "旧深链 /res-cluster → /compute/cluster（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/compute/cluster q=?q=v21&x=1#sec-a crumb=算力管理 / 集群管理 / 历史集群接入/算力管理/集群管理/历史集群接入 issues=[]"
+    },
+    {
+      "id": "LEGACY.m1-supply",
+      "name": "旧深链 /m1-supply → /supply/supply（query/hash 保留）",
+      "pass": true,
+      "detail": "role=planner path=/supply/supply q=?q=v21&x=1#sec-a crumb=算力管理 / 算力申请 / 供应与试租/算力管理/算力申请/供应与试租 issues=[]"
+    },
+    {
+      "id": "LEGACY.model-list",
+      "name": "旧深链 /model-list → /models/repository（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/models/repository q=?q=v21&x=1#sec-a crumb=模型仓库/模型仓库 issues=[]"
+    },
+    {
+      "id": "LEGACY.model-eval",
+      "name": "旧深链 /model-eval → /models/evaluation（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/models/evaluation q=?q=v21&x=1#sec-a crumb=模型仓库 / 模型评测/模型仓库/模型评测 issues=[]"
+    },
+    {
+      "id": "LEGACY.m1-quality",
+      "name": "旧深链 /m1-quality → /quality/quality（query/hash 保留）",
+      "pass": true,
+      "detail": "role=qa path=/quality/quality q=?q=v21&x=1#sec-a crumb=配方与评测/配方与评测 issues=[]"
+    },
+    {
+      "id": "LEGACY.m1-line",
+      "name": "旧深链 /m1-line → /production-line/lines（query/hash 保留）",
+      "pass": true,
+      "detail": "role=ops path=/production-line/lines q=?q=v21&x=1#sec-a crumb=生产管理 / 产线管理/生产管理/产线管理 issues=[]"
+    },
+    {
+      "id": "LEGACY.model-deploy",
+      "name": "旧深链 /model-deploy → /production-line/deploy（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/production-line/deploy q=?q=v21&x=1#sec-a crumb=生产管理 / 产线管理 / 模型部署/生产管理/产线管理/模型部署 issues=[]"
+    },
+    {
+      "id": "LEGACY.model-endpoint",
+      "name": "旧深链 /model-endpoint → /production-line/endpoints（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/production-line/endpoints q=?q=v21&x=1#sec-a crumb=生产管理 / 产线管理 / 推理服务 Endpoint/生产管理/产线管理/推理服务 Endpoint issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-plan",
+      "name": "旧深链 /m2-plan → /planning/plans（query/hash 保留）",
+      "pass": true,
+      "detail": "role=planner path=/planning/plans q=?q=v21&x=1#sec-a crumb=生产管理 / 生产计划/生产管理/生产计划 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-lowhit",
+      "name": "旧深链 /m2-lowhit → /planning/cache-stress（query/hash 保留）",
+      "pass": true,
+      "detail": "role=planner path=/planning/cache-stress q=?q=v21&x=1#sec-a crumb=生产管理 / 生产计划 / 缓存压力测试/生产管理/生产计划/缓存压力测试 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-capacity",
+      "name": "旧深链 /m2-capacity → /capacity/ledger（query/hash 保留）",
+      "pass": true,
+      "detail": "role=planner path=/capacity/ledger q=?q=v21&x=1#sec-a crumb=生产管理 / 产能台账/生产管理/产能台账 issues=[]"
+    },
+    {
+      "id": "LEGACY.m2-reservation",
+      "name": "旧深链 /m2-reservation → /capacity/locks（query/hash 保留）",
+      "pass": true,
+      "detail": "role=planner path=/capacity/locks q=?q=v21&x=1#sec-a crumb=生产管理 / 产能台账 / 产能锁定/生产管理/产能台账/产能锁定 issues=[]"
+    },
+    {
+      "id": "LEGACY.m1-capacity",
+      "name": "旧深链 /m1-capacity → /capacity/snapshot（query/hash 保留）",
+      "pass": true,
+      "detail": "role=planner path=/capacity/snapshot q=?q=v21&x=1#sec-a crumb=生产管理 / 产能台账 / 容量管理/生产管理/产能台账/容量管理 issues=[]"
+    },
+    {
+      "id": "LEGACY.prod-capacity",
+      "name": "旧深链 /prod-capacity → /capacity/overview（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/capacity/overview q=?q=v21&x=1#sec-a crumb=生产管理 / 产能台账 / 产能总览/生产管理/产能台账/产能总览 issues=[]"
+    },
+    {
+      "id": "LEGACY.prod-realtime",
+      "name": "旧深链 /prod-realtime → /dispatch/realtime（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/dispatch/realtime q=?q=v21&x=1#sec-a crumb=Token 服务 / 在线生产 / 在线 Token 生产/Token 服务/在线生产/在线 Token 生产 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-trace",
+      "name": "旧深链 /m3-trace → /dispatch/trace（query/hash 保留）",
+      "pass": true,
+      "detail": "role=ops path=/dispatch/trace q=?q=v21&x=1#sec-a crumb=Token 服务 / 在线生产 / 请求追踪/Token 服务/在线生产/请求追踪 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-batch",
+      "name": "旧深链 /m3-batch → /dispatch/batch-tasks（query/hash 保留）",
+      "pass": true,
+      "detail": "role=ops path=/dispatch/batch-tasks q=?q=v21&x=1#sec-a crumb=Token 服务 / 批量任务/Token 服务/批量任务 issues=[]"
+    },
+    {
+      "id": "LEGACY.prod-batch",
+      "name": "旧深链 /prod-batch → /dispatch/batch-legacy（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/dispatch/batch-legacy q=?q=v21&x=1#sec-a crumb=Token 服务 / 批量任务 / 批量 Token 生产/Token 服务/批量任务/批量 Token 生产 issues=[]"
+    },
+    {
+      "id": "LEGACY.prod-route",
+      "name": "旧深链 /prod-route → /dispatch/routing（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/dispatch/routing q=?q=v21&x=1#sec-a crumb=Token 服务 / 智能调度/Token 服务/智能调度 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-policy",
+      "name": "旧深链 /m3-policy → /dispatch/policies（query/hash 保留）",
+      "pass": true,
+      "detail": "role=ops path=/dispatch/policies q=?q=v21&x=1#sec-a crumb=Token 服务 / 智能调度 / 策略版本/Token 服务/智能调度/策略版本 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-replay",
+      "name": "旧深链 /m3-replay → /dispatch/replay（query/hash 保留）",
+      "pass": true,
+      "detail": "role=ops path=/dispatch/replay q=?q=v21&x=1#sec-a crumb=Token 服务 / 智能调度 / 路由回放/Token 服务/智能调度/路由回放 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-usage",
+      "name": "旧深链 /m3-usage → /settlement/usage（query/hash 保留）",
+      "pass": true,
+      "detail": "role=ops path=/settlement/usage q=?q=v21&x=1#sec-a crumb=财务管理 / 用量与费用 / 用量查询/财务管理/用量与费用/用量查询 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-charge",
+      "name": "旧深链 /m3-charge → /settlement/fees（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/settlement/fees q=?q=v21&x=1#sec-a crumb=财务管理 / 用量与费用 / 费用明细/财务管理/用量与费用/费用明细 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-export",
+      "name": "旧深链 /m3-export → /settlement/export（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/settlement/export q=?q=v21&x=1#sec-a crumb=财务管理 / 用量与费用 / 导出/财务管理/用量与费用/导出 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-account",
+      "name": "旧深链 /m3-account → /settlement/accounts（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/settlement/accounts q=?q=v21&x=1#sec-a crumb=财务管理 / 账户管理/财务管理/账户管理 issues=[]"
+    },
+    {
+      "id": "LEGACY.m4-bill",
+      "name": "旧深链 /m4-bill → /settlement/bills（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/settlement/bills q=?q=v21&x=1#sec-a crumb=财务管理 / 账单结算 / 账单与保底月结/财务管理/账单结算/账单与保底月结 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-reconcile",
+      "name": "旧深链 /m3-reconcile → /settlement/reconciliation（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/settlement/reconciliation q=?q=v21&x=1#sec-a crumb=财务管理 / 账单结算 / 对账差异/财务管理/账单结算/对账差异 issues=[]"
+    },
+    {
+      "id": "LEGACY.m4-reconcile",
+      "name": "旧深链 /m4-reconcile → /settlement/cost-reconciliation（query/hash 保留）",
+      "pass": true,
+      "detail": "role=finance path=/settlement/cost-reconciliation q=?q=v21&x=1#sec-a crumb=财务管理 / 账单结算 / 底座/渠道对账/财务管理/账单结算/底座/渠道对账 issues=[]"
+    },
+    {
+      "id": "LEGACY.m4-cost",
+      "name": "旧深链 /m4-cost → /cost/cost（query/hash 保留）",
+      "pass": true,
+      "detail": "role=ops path=/cost/cost q=?q=v21&x=1#sec-a crumb=财务管理 / 成本核算/财务管理/成本核算 issues=[]"
+    },
+    {
+      "id": "LEGACY.m4-profit",
+      "name": "旧深链 /m4-profit → /profit/profit（query/hash 保留）",
+      "pass": true,
+      "detail": "role=ops path=/profit/profit q=?q=v21&x=1#sec-a crumb=财务管理 / 利润分析/财务管理/利润分析 issues=[]"
+    },
+    {
+      "id": "LEGACY.identity-factory",
+      "name": "旧深链 /identity-factory → /system/factory（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/system/factory q=?q=v21&x=1#sec-a crumb=系统管理 / 组织与权限 / 工厂/系统管理/组织与权限/工厂 issues=[]"
+    },
+    {
+      "id": "LEGACY.identity-departments",
+      "name": "旧深链 /identity-departments → /system/departments（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/system/departments q=?q=v21&x=1#sec-a crumb=系统管理 / 组织与权限 / 部门/系统管理/组织与权限/部门 issues=[]"
+    },
+    {
+      "id": "LEGACY.identity-members",
+      "name": "旧深链 /identity-members → /system/members（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/system/members q=?q=v21&x=1#sec-a crumb=系统管理 / 组织与权限 / 人员/系统管理/组织与权限/人员 issues=[]"
+    },
+    {
+      "id": "LEGACY.identity-roles",
+      "name": "旧深链 /identity-roles → /system/roles（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/system/roles q=?q=v21&x=1#sec-a crumb=系统管理 / 组织与权限 / 角色与授权/系统管理/组织与权限/角色与授权 issues=[]"
+    },
+    {
+      "id": "LEGACY.ops-alert",
+      "name": "旧深链 /ops-alert → /system/alerts（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/system/alerts q=?q=v21&x=1#sec-a crumb=系统管理 / 告警中心/系统管理/告警中心 issues=[]"
+    },
+    {
+      "id": "LEGACY.identity-audit",
+      "name": "旧深链 /identity-audit → /system/audit（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/system/audit q=?q=v21&x=1#sec-a crumb=系统管理 / 审计日志 / 授权审计/系统管理/审计日志/授权审计 issues=[]"
+    },
+    {
+      "id": "LEGACY.ops-audit",
+      "name": "旧深链 /ops-audit → /system/audit/ops（query/hash 保留）",
+      "pass": true,
+      "detail": "role=admin path=/system/audit/ops q=?q=v21&x=1#sec-a crumb=系统管理 / 审计日志 / 运营审计/系统管理/审计日志/运营审计 issues=[]"
+    },
+    {
+      "id": "LEGACY.ent-market",
+      "name": "旧深链 /ent-market → /console/market（query/hash 保留）",
+      "pass": true,
+      "detail": "role=guosen path=/console/market q=?q=v21&x=1#sec-a crumb=企业控制台 / 商品市场/企业控制台/商品市场 issues=[]"
+    },
+    {
+      "id": "LEGACY.ent-order",
+      "name": "旧深链 /ent-order → /console/orders（query/hash 保留）",
+      "pass": true,
+      "detail": "role=guosen path=/console/orders q=?q=v21&x=1#sec-a crumb=企业控制台 / 我的订单/企业控制台/我的订单 issues=[]"
+    },
+    {
+      "id": "LEGACY.ent-key",
+      "name": "旧深链 /ent-key → /console/keys（query/hash 保留）",
+      "pass": true,
+      "detail": "role=guosen path=/console/keys q=?q=v21&x=1#sec-a crumb=企业控制台 / API Key 管理/企业控制台/API Key 管理 issues=[]"
+    },
+    {
+      "id": "LEGACY.ent-usage",
+      "name": "旧深链 /ent-usage → /console/usage（query/hash 保留）",
+      "pass": true,
+      "detail": "role=guosen path=/console/usage q=?q=v21&x=1#sec-a crumb=企业控制台 / 用量与账户 / 用量分析/企业控制台/用量与账户/用量分析 issues=[]"
+    },
+    {
+      "id": "LEGACY.m3-ent-account",
+      "name": "旧深链 /m3-ent-account → /console/account-usage（query/hash 保留）",
+      "pass": true,
+      "detail": "role=guosen path=/console/account-usage q=?q=v21&x=1#sec-a crumb=企业控制台 / 用量与账户 / 企业账户/用量/企业控制台/用量与账户/企业账户/用量 issues=[]"
+    },
+    {
+      "id": "LEGACY.ent-bill",
+      "name": "旧深链 /ent-bill → /console/bills（query/hash 保留）",
+      "pass": true,
+      "detail": "role=guosen path=/console/bills q=?q=v21&x=1#sec-a crumb=企业控制台 / 账单与结算 / 账单与充值/企业控制台/账单与结算/账单与充值 issues=[]"
+    },
+    {
+      "id": "LEGACY.m4-ent-bill",
+      "name": "旧深链 /m4-ent-bill → /console/monthly-bills（query/hash 保留）",
+      "pass": true,
+      "detail": "role=guosen path=/console/monthly-bills q=?q=v21&x=1#sec-a crumb=企业控制台 / 账单与结算 / 企业月结账单/企业控制台/账单与结算/企业月结账单 issues=[]"
+    },
+    {
+      "id": "LEGACY.SUM",
+      "name": "61 条旧深链逐条通过 61/61",
+      "pass": true,
+      "detail": "pass=61/61"
+    },
+    {
+      "id": "NEW.compute-centers",
+      "name": "新增入口 /compute/centers（算力中心·算力中心）",
+      "pass": true,
+      "detail": "role=admin path=/compute/centers crumb=算力管理 / 算力中心 issues=[]"
+    },
+    {
+      "id": "NEW.compute-build",
+      "name": "新增入口 /compute/build（算力中心·投建向导）",
+      "pass": true,
+      "detail": "role=admin path=/compute/build crumb=算力管理 / 算力中心 / 投建向导 issues=[]"
+    },
+    {
+      "id": "NEW.compute-pool",
+      "name": "新增入口 /compute/pool（算力池·算力池）",
+      "pass": true,
+      "detail": "role=planner path=/compute/pool crumb=算力管理 / 算力池 issues=[]"
+    },
+    {
+      "id": "NEW.compute-groups",
+      "name": "新增入口 /compute/groups（资源组管理·资源组管理）",
+      "pass": true,
+      "detail": "role=admin path=/compute/groups crumb=算力管理 / 资源组管理 issues=[]"
+    },
+    {
+      "id": "NEW.compute-demands",
+      "name": "新增入口 /compute/demands（算力申请·算力申请）",
+      "pass": true,
+      "detail": "role=planner path=/compute/demands crumb=算力管理 / 算力申请 issues=[]"
+    },
+    {
+      "id": "NEW.compute-operations",
+      "name": "新增入口 /compute/operations（运维任务·运维任务）",
+      "pass": true,
+      "detail": "role=admin path=/compute/operations crumb=算力管理 / 运维任务 issues=[]"
+    },
+    {
+      "id": "NEW.service-bindings",
+      "name": "新增入口 /services/bindings（服务接入·服务接入）",
+      "pass": true,
+      "detail": "role=ops path=/services/bindings crumb=Token 服务 / 服务接入 issues=[]"
+    },
+    {
+      "id": "NEW.line-placement",
+      "name": "新增入口 /production-line/placement（产线管理·选址与联合验收）",
+      "pass": true,
+      "detail": "role=ops path=/production-line/placement crumb=生产管理 / 产线管理 / 选址与联合验收 issues=[]"
+    },
+    {
+      "id": "NEW.endpoint-tech",
+      "name": "新增入口 /production-line/endpoint-tech（产线管理·端点技术视图）",
+      "pass": true,
+      "detail": "role=ops path=/production-line/endpoint-tech crumb=生产管理 / 产线管理 / 端点技术视图 issues=[]"
+    },
+    {
+      "id": "NEW.SUM",
+      "name": "V2.1 新增入口可达 9/9",
+      "pass": true,
+      "detail": "pass=9/9"
+    },
+    {
+      "id": "VIEWPORT.desktop",
+      "name": "1440px 无横向溢出",
+      "pass": true,
+      "detail": "{\"innerW\":1440,\"docW\":1440,\"bodyW\":1440,\"textLen\":1530}"
+    },
+    {
+      "id": "VIEWPORT.768",
+      "name": "768px 无横向溢出且页面可渲染",
+      "pass": true,
+      "detail": "{\"innerW\":768,\"docW\":768,\"bodyW\":768,\"textLen\":215}"
+    },
+    {
+      "id": "VIEWPORT.360",
+      "name": "360px 无横向溢出且移动导航按钮可见",
+      "pass": true,
+      "detail": "{\"innerW\":360,\"docW\":360,\"bodyW\":360,\"mobileBtn\":true,\"desktopBtnVisible\":false,\"textLen\":1456}"
+    },
+    {
+      "id": "VIEWPORT.360.drawer",
+      "name": "360px 抽屉导航可打开且有遮罩",
+      "pass": true,
+      "detail": "{\"open\":true,\"left\":0,\"mask\":true,\"scrollable\":false}"
+    },
+    {
+      "id": "VIEWPORT.360.drawer-nav",
+      "name": "360 抽屉点击导航项可达 /compute/centers",
+      "pass": true,
+      "detail": "clicked=true path=/compute/centers"
+    },
+    {
+      "id": "ENT.NAV",
+      "name": "企业账号仅企业控制台导航（与 oracle 一致）",
+      "pass": true,
+      "detail": "expected=[\"企业控制台\"] actual=[\"企业控制台\"]"
+    },
+    {
+      "id": "ENT.LEAK",
+      "name": "企业商品市场页面不泄露内部标识/物理拓扑",
+      "pass": true,
+      "detail": "leaks=[]"
+    },
+    {
+      "id": "ENT.LEGACY7",
+      "name": "企业 7 条旧深链重定向/渲染 7/7",
+      "pass": true,
+      "detail": "pass=7/7"
+    },
+    {
+      "id": "CAP.FALLBACK",
+      "name": "产能台账无快照行显示「不可售」而非权威可售",
+      "pass": true,
+      "detail": "found=true row=line-ghost line-ghost · 2027/1/1 ~ 2027/2/1 - - 2027/1/1 ~ 2027/2/1 7,000 / 3,000 2,000 / 1,000 不可售 0 / 0 不可售（资格失效/维护） 详情 ⋯"
+    },
+    {
+      "id": "ROLE.DENY",
+      "name": "单项角色无权限直达被拒（无白屏/越权）",
+      "pass": true,
+      "detail": "path=/system/members textLen=23 text=当前权限无法访问此页面，请从左侧选择其他页面。"
+    }
+  ],
+  "nav": {},
+  "roles": {
+    "admin": {
+      "sub": "usr-ops-1",
+      "expectedTop": [
+        {
+          "type": "item",
+          "label": "经营总览",
+          "promoted": true
+        },
+        {
+          "type": "group",
+          "label": "商务管理",
+          "promoted": false,
+          "items": [
+            "客户与商机",
+            "商品管理",
+            "价格与折扣"
+          ]
+        },
+        {
+          "type": "group",
+          "label": "算力管理",
+          "promoted": false,
+          "items": [
+            "算力中心",
+            "算力池",
+            "集群管理",
+            "资源组管理",
+            "运维任务"
+          ]
+        },
+        {
+          "type": "item",
+          "label": "模型仓库",
+          "promoted": true
+        },
+        {
+          "type": "group",
+          "label": "生产管理",
+          "promoted": false,
+          "items": [
+            "产线管理",
+            "产能台账"
+          ]
+        },
+        {
+          "type": "group",
+          "label": "Token 服务",
+          "promoted": false,
+          "items": [
+            "服务接入",
+            "在线生产",
+            "批量任务",
+            "智能调度"
+          ]
+        },
+        {
+          "type": "group",
+          "label": "财务管理",
+          "promoted": false,
+          "items": [
+            "用量与费用",
+            "账单结算",
+            "成本核算",
+            "利润分析"
+          ]
+        },
+        {
+          "type": "group",
+          "label": "系统管理",
+          "promoted": false,
+          "items": [
+            "组织与权限",
+            "告警中心",
+            "审计日志"
+          ]
+        }
+      ],
+      "actualTop": [
+        {
+          "type": "item",
+          "label": "经营总览",
+          "promoted": true
+        },
+        {
+          "type": "group",
+          "label": "商务管理",
+          "promoted": false,
+          "items": []
+        },
+        {
+          "type": "group",
+          "label": "算力管理",
+          "promoted": false,
+          "items": []
+        },
+        {
+          "type": "item",
+          "label": "模型仓库",
+          "promoted": true
+        },
+        {
+          "type": "group",
+          "label": "生产管理",
+          "promoted": false,
+          "items": []
+        },
+        {
+          "type": "group",
+          "label": "Token 服务",
+          "promoted": false,
+          "items": []
+        },
+        {
+          "type": "group",
+          "label": "财务管理",
+          "promoted": false,
+          "items": []
+        },
+        {
+          "type": "group",
+          "label": "系统管理",
+          "promoted": false,
+          "items": []
+        }
+      ],
+      "ok": true
+    },
+    "planner": {
+      "sub": "usr-planner",
+      "expectedTop": [
+        {
+          "type": "item",
+          "label": "客户与商机",
+          "promoted": true
+        },
+        {
+          "type": "group",
+          "label": "算力管理",
+          "promoted": false,
+          "items": [
+            "算力池",
+            "算力申请"
+          ]
+        },
+        {
+          "type": "group",
+          "label": "生产管理",
+          "promoted": false,
+          "items": [
+            "生产计划",
+            "产能台账"
+          ]
+        }
+      ],
+      "actualTop": [
+        {
+          "type": "item",
+          "label": "客户与商机",
+          "promoted": true
+        },
+        {
+          "type": "group",
+          "label": "算力管理",
+          "promoted": false,
+          "items": []
+        },
+        {
+          "type": "group",
+          "label": "生产管理",
+          "promoted": false,
+          "items": []
+        }
+      ],
+      "ok": true
+    },
+    "ops": {
+      "sub": "usr-ops",
+      "expectedTop": [
+        {
+          "type": "item",
+          "label": "算力池",
+          "promoted": true
+        },
+        {
+          "type": "group",
+          "label": "生产管理",
+          "promoted": false,
+          "items": [
+            "产线管理",
+            "生产计划",
+            "产能台账"
+          ]
+        },
+        {
+          "type": "group",
+          "label": "Token 服务",
+          "promoted": false,
+          "items": [
+            "服务接入",
+            "在线生产",
+            "批量任务",
+            "智能调度"
+          ]
+        },
+        {
+          "type": "group",
+          "label": "财务管理",
+          "promoted": false,
+          "items": [
+            "用量与费用",
+            "成本核算",
+            "利润分析"
+          ]
+        }
+      ],
+      "actualTop": [
+        {
+          "type": "item",
+          "label": "算力池",
+          "promoted": true
+        },
+        {
+          "type": "group",
+          "label": "生产管理",
+          "promoted": false,
+          "items": []
+        },
+        {
+          "type": "group",
+          "label": "Token 服务",
+          "promoted": false,
+          "items": []
+        },
+        {
+          "type": "group",
+          "label": "财务管理",
+          "promoted": false,
+          "items": []
+        }
+      ],
+      "ok": true
+    },
+    "finance": {
+      "sub": "usr-finance",
+      "expectedTop": [
+        {
+          "type": "group",
+          "label": "商务管理",
+          "promoted": false,
+          "items": [
+            "报价与合同",
+            "商品管理",
+            "价格与折扣"
+          ]
+        },
+        {
+          "type": "group",
+          "label": "财务管理",
+          "promoted": false,
+          "items": [
+            "用量与费用",
+            "账户管理",
+            "账单结算",
+            "成本核算",
+            "利润分析"
+          ]
+        }
+      ],
+      "actualTop": [
+        {
+          "type": "group",
+          "label": "商务管理",
+          "promoted": false,
+          "items": [
+            "报价与合同",
+            "商品管理",
+            "价格与折扣"
+          ]
+        },
+        {
+          "type": "group",
+          "label": "财务管理",
+          "promoted": false,
+          "items": []
+        }
+      ],
+      "ok": true
+    },
+    "guosen": {
+      "sub": "usr-ent-gx",
+      "expectedTop": [
+        {
+          "type": "group",
+          "label": "企业控制台",
+          "promoted": false,
+          "items": [
+            "商品市场",
+            "我的订单",
+            "API Key 管理",
+            "用量与账户",
+            "账单与结算"
+          ]
+        }
+      ],
+      "actualTop": [
+        {
+          "type": "group",
+          "label": "企业控制台",
+          "promoted": false,
+          "items": [
+            "商品市场",
+            "我的订单",
+            "API Key 管理",
+            "用量与账户",
+            "账单与结算"
+          ]
+        }
+      ],
+      "ok": true
+    }
+  },
+  "legacy": {
+    "ops-overview": {
+      "role": "admin",
+      "oldPath": "/ops-overview",
+      "expectedPath": "/overview",
+      "actualPath": "/overview",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "经营总览",
+      "expectedCrumb": "经营总览",
+      "issues": [],
+      "pass": true
+    },
+    "ops-flow": {
+      "role": "planner",
+      "oldPath": "/ops-flow",
+      "expectedPath": "/help/flow",
+      "actualPath": "/help/flow",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "帮助 / 流程演示",
+      "expectedCrumb": "流程演示",
+      "issues": [],
+      "pass": true
+    },
+    "m2-customer": {
+      "role": "commerce",
+      "oldPath": "/m2-customer",
+      "expectedPath": "/customers/clients",
+      "actualPath": "/customers/clients",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 客户与商机 / 客户",
+      "expectedCrumb": "商务管理/客户与商机/客户",
+      "issues": [],
+      "pass": true
+    },
+    "m2-opportunity": {
+      "role": "commerce",
+      "oldPath": "/m2-opportunity",
+      "expectedPath": "/customers/opportunities",
+      "actualPath": "/customers/opportunities",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 客户与商机 / 商机",
+      "expectedCrumb": "商务管理/客户与商机/商机",
+      "issues": [],
+      "pass": true
+    },
+    "m2-requirement": {
+      "role": "planner",
+      "oldPath": "/m2-requirement",
+      "expectedPath": "/customers/requirements",
+      "actualPath": "/customers/requirements",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "客户与商机 / 需求",
+      "expectedCrumb": "客户与商机/需求",
+      "issues": [],
+      "pass": true
+    },
+    "ops-tenant": {
+      "role": "admin",
+      "oldPath": "/ops-tenant",
+      "expectedPath": "/customers/enterprises",
+      "actualPath": "/customers/enterprises",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 客户与商机 / 企业客户",
+      "expectedCrumb": "商务管理/客户与商机/企业客户",
+      "issues": [],
+      "pass": true
+    },
+    "m2-quote": {
+      "role": "commerce",
+      "oldPath": "/m2-quote",
+      "expectedPath": "/sales/quotes",
+      "actualPath": "/sales/quotes",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 报价与合同 / 报价",
+      "expectedCrumb": "商务管理/报价与合同/报价",
+      "issues": [],
+      "pass": true
+    },
+    "m2-contract": {
+      "role": "finance",
+      "oldPath": "/m2-contract",
+      "expectedPath": "/sales/contracts",
+      "actualPath": "/sales/contracts",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 报价与合同 / 合同与开通",
+      "expectedCrumb": "商务管理/报价与合同/合同与开通",
+      "issues": [],
+      "pass": true
+    },
+    "m2-project": {
+      "role": "commerce",
+      "oldPath": "/m2-project",
+      "expectedPath": "/sales/projects",
+      "actualPath": "/sales/projects",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 报价与合同 / 项目与权益",
+      "expectedCrumb": "商务管理/报价与合同/项目与权益",
+      "issues": [],
+      "pass": true
+    },
+    "goods-list": {
+      "role": "admin",
+      "oldPath": "/goods-list",
+      "expectedPath": "/catalog/products",
+      "actualPath": "/catalog/products",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 商品管理",
+      "expectedCrumb": "商务管理/商品管理",
+      "issues": [],
+      "pass": true
+    },
+    "m3-package": {
+      "role": "finance",
+      "oldPath": "/m3-package",
+      "expectedPath": "/catalog/packages",
+      "actualPath": "/catalog/packages",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 商品管理 / 套餐与额度",
+      "expectedCrumb": "商务管理/商品管理/套餐与额度",
+      "issues": [],
+      "pass": true
+    },
+    "goods-package": {
+      "role": "admin",
+      "oldPath": "/goods-package",
+      "expectedPath": "/catalog/product-packages",
+      "actualPath": "/catalog/product-packages",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 商品管理 / 商品套餐",
+      "expectedCrumb": "商务管理/商品管理/商品套餐",
+      "issues": [],
+      "pass": true
+    },
+    "m2-price": {
+      "role": "finance",
+      "oldPath": "/m2-price",
+      "expectedPath": "/pricing/bases",
+      "actualPath": "/pricing/bases",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 价格与折扣 / 价格基础",
+      "expectedCrumb": "商务管理/价格与折扣/价格基础",
+      "issues": [],
+      "pass": true
+    },
+    "goods-price": {
+      "role": "admin",
+      "oldPath": "/goods-price",
+      "expectedPath": "/pricing/management",
+      "actualPath": "/pricing/management",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 价格与折扣 / 定价管理",
+      "expectedCrumb": "商务管理/价格与折扣/定价管理",
+      "issues": [],
+      "pass": true
+    },
+    "m3-price-publish": {
+      "role": "finance",
+      "oldPath": "/m3-price-publish",
+      "expectedPath": "/pricing/publish",
+      "actualPath": "/pricing/publish",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 价格与折扣 / 价格发布",
+      "expectedCrumb": "商务管理/价格与折扣/价格发布",
+      "issues": [],
+      "pass": true
+    },
+    "m3-discount": {
+      "role": "sales",
+      "oldPath": "/m3-discount",
+      "expectedPath": "/pricing/discounts",
+      "actualPath": "/pricing/discounts",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "商务管理 / 价格与折扣 / 折扣授权",
+      "expectedCrumb": "商务管理/价格与折扣/折扣授权",
+      "issues": [],
+      "pass": true
+    },
+    "res-node": {
+      "role": "admin",
+      "oldPath": "/res-node",
+      "expectedPath": "/compute/nodes",
+      "actualPath": "/compute/nodes",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "算力管理 / 算力池 / 节点",
+      "expectedCrumb": "算力管理/算力池/节点",
+      "issues": [],
+      "pass": true
+    },
+    "res-cluster": {
+      "role": "admin",
+      "oldPath": "/res-cluster",
+      "expectedPath": "/compute/cluster",
+      "actualPath": "/compute/cluster",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "算力管理 / 集群管理 / 历史集群接入",
+      "expectedCrumb": "算力管理/集群管理/历史集群接入",
+      "issues": [],
+      "pass": true
+    },
+    "m1-supply": {
+      "role": "planner",
+      "oldPath": "/m1-supply",
+      "expectedPath": "/supply/supply",
+      "actualPath": "/supply/supply",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "算力管理 / 算力申请 / 供应与试租",
+      "expectedCrumb": "算力管理/算力申请/供应与试租",
+      "issues": [],
+      "pass": true
+    },
+    "model-list": {
+      "role": "admin",
+      "oldPath": "/model-list",
+      "expectedPath": "/models/repository",
+      "actualPath": "/models/repository",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "模型仓库",
+      "expectedCrumb": "模型仓库",
+      "issues": [],
+      "pass": true
+    },
+    "model-eval": {
+      "role": "admin",
+      "oldPath": "/model-eval",
+      "expectedPath": "/models/evaluation",
+      "actualPath": "/models/evaluation",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "模型仓库 / 模型评测",
+      "expectedCrumb": "模型仓库/模型评测",
+      "issues": [],
+      "pass": true
+    },
+    "m1-quality": {
+      "role": "qa",
+      "oldPath": "/m1-quality",
+      "expectedPath": "/quality/quality",
+      "actualPath": "/quality/quality",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "配方与评测",
+      "expectedCrumb": "配方与评测",
+      "issues": [],
+      "pass": true
+    },
+    "m1-line": {
+      "role": "ops",
+      "oldPath": "/m1-line",
+      "expectedPath": "/production-line/lines",
+      "actualPath": "/production-line/lines",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "生产管理 / 产线管理",
+      "expectedCrumb": "生产管理/产线管理",
+      "issues": [],
+      "pass": true
+    },
+    "model-deploy": {
+      "role": "admin",
+      "oldPath": "/model-deploy",
+      "expectedPath": "/production-line/deploy",
+      "actualPath": "/production-line/deploy",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "生产管理 / 产线管理 / 模型部署",
+      "expectedCrumb": "生产管理/产线管理/模型部署",
+      "issues": [],
+      "pass": true
+    },
+    "model-endpoint": {
+      "role": "admin",
+      "oldPath": "/model-endpoint",
+      "expectedPath": "/production-line/endpoints",
+      "actualPath": "/production-line/endpoints",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "生产管理 / 产线管理 / 推理服务 Endpoint",
+      "expectedCrumb": "生产管理/产线管理/推理服务 Endpoint",
+      "issues": [],
+      "pass": true
+    },
+    "m2-plan": {
+      "role": "planner",
+      "oldPath": "/m2-plan",
+      "expectedPath": "/planning/plans",
+      "actualPath": "/planning/plans",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "生产管理 / 生产计划",
+      "expectedCrumb": "生产管理/生产计划",
+      "issues": [],
+      "pass": true
+    },
+    "m2-lowhit": {
+      "role": "planner",
+      "oldPath": "/m2-lowhit",
+      "expectedPath": "/planning/cache-stress",
+      "actualPath": "/planning/cache-stress",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "生产管理 / 生产计划 / 缓存压力测试",
+      "expectedCrumb": "生产管理/生产计划/缓存压力测试",
+      "issues": [],
+      "pass": true
+    },
+    "m2-capacity": {
+      "role": "planner",
+      "oldPath": "/m2-capacity",
+      "expectedPath": "/capacity/ledger",
+      "actualPath": "/capacity/ledger",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "生产管理 / 产能台账",
+      "expectedCrumb": "生产管理/产能台账",
+      "issues": [],
+      "pass": true
+    },
+    "m2-reservation": {
+      "role": "planner",
+      "oldPath": "/m2-reservation",
+      "expectedPath": "/capacity/locks",
+      "actualPath": "/capacity/locks",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "生产管理 / 产能台账 / 产能锁定",
+      "expectedCrumb": "生产管理/产能台账/产能锁定",
+      "issues": [],
+      "pass": true
+    },
+    "m1-capacity": {
+      "role": "planner",
+      "oldPath": "/m1-capacity",
+      "expectedPath": "/capacity/snapshot",
+      "actualPath": "/capacity/snapshot",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "生产管理 / 产能台账 / 容量管理",
+      "expectedCrumb": "生产管理/产能台账/容量管理",
+      "issues": [],
+      "pass": true
+    },
+    "prod-capacity": {
+      "role": "admin",
+      "oldPath": "/prod-capacity",
+      "expectedPath": "/capacity/overview",
+      "actualPath": "/capacity/overview",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "生产管理 / 产能台账 / 产能总览",
+      "expectedCrumb": "生产管理/产能台账/产能总览",
+      "issues": [],
+      "pass": true
+    },
+    "prod-realtime": {
+      "role": "admin",
+      "oldPath": "/prod-realtime",
+      "expectedPath": "/dispatch/realtime",
+      "actualPath": "/dispatch/realtime",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "Token 服务 / 在线生产 / 在线 Token 生产",
+      "expectedCrumb": "Token 服务/在线生产/在线 Token 生产",
+      "issues": [],
+      "pass": true
+    },
+    "m3-trace": {
+      "role": "ops",
+      "oldPath": "/m3-trace",
+      "expectedPath": "/dispatch/trace",
+      "actualPath": "/dispatch/trace",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "Token 服务 / 在线生产 / 请求追踪",
+      "expectedCrumb": "Token 服务/在线生产/请求追踪",
+      "issues": [],
+      "pass": true
+    },
+    "m3-batch": {
+      "role": "ops",
+      "oldPath": "/m3-batch",
+      "expectedPath": "/dispatch/batch-tasks",
+      "actualPath": "/dispatch/batch-tasks",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "Token 服务 / 批量任务",
+      "expectedCrumb": "Token 服务/批量任务",
+      "issues": [],
+      "pass": true
+    },
+    "prod-batch": {
+      "role": "admin",
+      "oldPath": "/prod-batch",
+      "expectedPath": "/dispatch/batch-legacy",
+      "actualPath": "/dispatch/batch-legacy",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "Token 服务 / 批量任务 / 批量 Token 生产",
+      "expectedCrumb": "Token 服务/批量任务/批量 Token 生产",
+      "issues": [],
+      "pass": true
+    },
+    "prod-route": {
+      "role": "admin",
+      "oldPath": "/prod-route",
+      "expectedPath": "/dispatch/routing",
+      "actualPath": "/dispatch/routing",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "Token 服务 / 智能调度",
+      "expectedCrumb": "Token 服务/智能调度",
+      "issues": [],
+      "pass": true
+    },
+    "m3-policy": {
+      "role": "ops",
+      "oldPath": "/m3-policy",
+      "expectedPath": "/dispatch/policies",
+      "actualPath": "/dispatch/policies",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "Token 服务 / 智能调度 / 策略版本",
+      "expectedCrumb": "Token 服务/智能调度/策略版本",
+      "issues": [],
+      "pass": true
+    },
+    "m3-replay": {
+      "role": "ops",
+      "oldPath": "/m3-replay",
+      "expectedPath": "/dispatch/replay",
+      "actualPath": "/dispatch/replay",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "Token 服务 / 智能调度 / 路由回放",
+      "expectedCrumb": "Token 服务/智能调度/路由回放",
+      "issues": [],
+      "pass": true
+    },
+    "m3-usage": {
+      "role": "ops",
+      "oldPath": "/m3-usage",
+      "expectedPath": "/settlement/usage",
+      "actualPath": "/settlement/usage",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "财务管理 / 用量与费用 / 用量查询",
+      "expectedCrumb": "财务管理/用量与费用/用量查询",
+      "issues": [],
+      "pass": true
+    },
+    "m3-charge": {
+      "role": "finance",
+      "oldPath": "/m3-charge",
+      "expectedPath": "/settlement/fees",
+      "actualPath": "/settlement/fees",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "财务管理 / 用量与费用 / 费用明细",
+      "expectedCrumb": "财务管理/用量与费用/费用明细",
+      "issues": [],
+      "pass": true
+    },
+    "m3-export": {
+      "role": "finance",
+      "oldPath": "/m3-export",
+      "expectedPath": "/settlement/export",
+      "actualPath": "/settlement/export",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "财务管理 / 用量与费用 / 导出",
+      "expectedCrumb": "财务管理/用量与费用/导出",
+      "issues": [],
+      "pass": true
+    },
+    "m3-account": {
+      "role": "finance",
+      "oldPath": "/m3-account",
+      "expectedPath": "/settlement/accounts",
+      "actualPath": "/settlement/accounts",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "财务管理 / 账户管理",
+      "expectedCrumb": "财务管理/账户管理",
+      "issues": [],
+      "pass": true
+    },
+    "m4-bill": {
+      "role": "finance",
+      "oldPath": "/m4-bill",
+      "expectedPath": "/settlement/bills",
+      "actualPath": "/settlement/bills",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "财务管理 / 账单结算 / 账单与保底月结",
+      "expectedCrumb": "财务管理/账单结算/账单与保底月结",
+      "issues": [],
+      "pass": true
+    },
+    "m3-reconcile": {
+      "role": "finance",
+      "oldPath": "/m3-reconcile",
+      "expectedPath": "/settlement/reconciliation",
+      "actualPath": "/settlement/reconciliation",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "财务管理 / 账单结算 / 对账差异",
+      "expectedCrumb": "财务管理/账单结算/对账差异",
+      "issues": [],
+      "pass": true
+    },
+    "m4-reconcile": {
+      "role": "finance",
+      "oldPath": "/m4-reconcile",
+      "expectedPath": "/settlement/cost-reconciliation",
+      "actualPath": "/settlement/cost-reconciliation",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "财务管理 / 账单结算 / 底座/渠道对账",
+      "expectedCrumb": "财务管理/账单结算/底座/渠道对账",
+      "issues": [],
+      "pass": true
+    },
+    "m4-cost": {
+      "role": "ops",
+      "oldPath": "/m4-cost",
+      "expectedPath": "/cost/cost",
+      "actualPath": "/cost/cost",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "财务管理 / 成本核算",
+      "expectedCrumb": "财务管理/成本核算",
+      "issues": [],
+      "pass": true
+    },
+    "m4-profit": {
+      "role": "ops",
+      "oldPath": "/m4-profit",
+      "expectedPath": "/profit/profit",
+      "actualPath": "/profit/profit",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "财务管理 / 利润分析",
+      "expectedCrumb": "财务管理/利润分析",
+      "issues": [],
+      "pass": true
+    },
+    "identity-factory": {
+      "role": "admin",
+      "oldPath": "/identity-factory",
+      "expectedPath": "/system/factory",
+      "actualPath": "/system/factory",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "系统管理 / 组织与权限 / 工厂",
+      "expectedCrumb": "系统管理/组织与权限/工厂",
+      "issues": [],
+      "pass": true
+    },
+    "identity-departments": {
+      "role": "admin",
+      "oldPath": "/identity-departments",
+      "expectedPath": "/system/departments",
+      "actualPath": "/system/departments",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "系统管理 / 组织与权限 / 部门",
+      "expectedCrumb": "系统管理/组织与权限/部门",
+      "issues": [],
+      "pass": true
+    },
+    "identity-members": {
+      "role": "admin",
+      "oldPath": "/identity-members",
+      "expectedPath": "/system/members",
+      "actualPath": "/system/members",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "系统管理 / 组织与权限 / 人员",
+      "expectedCrumb": "系统管理/组织与权限/人员",
+      "issues": [],
+      "pass": true
+    },
+    "identity-roles": {
+      "role": "admin",
+      "oldPath": "/identity-roles",
+      "expectedPath": "/system/roles",
+      "actualPath": "/system/roles",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "系统管理 / 组织与权限 / 角色与授权",
+      "expectedCrumb": "系统管理/组织与权限/角色与授权",
+      "issues": [],
+      "pass": true
+    },
+    "ops-alert": {
+      "role": "admin",
+      "oldPath": "/ops-alert",
+      "expectedPath": "/system/alerts",
+      "actualPath": "/system/alerts",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "系统管理 / 告警中心",
+      "expectedCrumb": "系统管理/告警中心",
+      "issues": [],
+      "pass": true
+    },
+    "identity-audit": {
+      "role": "admin",
+      "oldPath": "/identity-audit",
+      "expectedPath": "/system/audit",
+      "actualPath": "/system/audit",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "系统管理 / 审计日志 / 授权审计",
+      "expectedCrumb": "系统管理/审计日志/授权审计",
+      "issues": [],
+      "pass": true
+    },
+    "ops-audit": {
+      "role": "admin",
+      "oldPath": "/ops-audit",
+      "expectedPath": "/system/audit/ops",
+      "actualPath": "/system/audit/ops",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "系统管理 / 审计日志 / 运营审计",
+      "expectedCrumb": "系统管理/审计日志/运营审计",
+      "issues": [],
+      "pass": true
+    },
+    "ent-market": {
+      "role": "guosen",
+      "oldPath": "/ent-market",
+      "expectedPath": "/console/market",
+      "actualPath": "/console/market",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "企业控制台 / 商品市场",
+      "expectedCrumb": "企业控制台/商品市场",
+      "issues": [],
+      "pass": true
+    },
+    "ent-order": {
+      "role": "guosen",
+      "oldPath": "/ent-order",
+      "expectedPath": "/console/orders",
+      "actualPath": "/console/orders",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "企业控制台 / 我的订单",
+      "expectedCrumb": "企业控制台/我的订单",
+      "issues": [],
+      "pass": true
+    },
+    "ent-key": {
+      "role": "guosen",
+      "oldPath": "/ent-key",
+      "expectedPath": "/console/keys",
+      "actualPath": "/console/keys",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "企业控制台 / API Key 管理",
+      "expectedCrumb": "企业控制台/API Key 管理",
+      "issues": [],
+      "pass": true
+    },
+    "ent-usage": {
+      "role": "guosen",
+      "oldPath": "/ent-usage",
+      "expectedPath": "/console/usage",
+      "actualPath": "/console/usage",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "企业控制台 / 用量与账户 / 用量分析",
+      "expectedCrumb": "企业控制台/用量与账户/用量分析",
+      "issues": [],
+      "pass": true
+    },
+    "m3-ent-account": {
+      "role": "guosen",
+      "oldPath": "/m3-ent-account",
+      "expectedPath": "/console/account-usage",
+      "actualPath": "/console/account-usage",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "企业控制台 / 用量与账户 / 企业账户/用量",
+      "expectedCrumb": "企业控制台/用量与账户/企业账户/用量",
+      "issues": [],
+      "pass": true
+    },
+    "ent-bill": {
+      "role": "guosen",
+      "oldPath": "/ent-bill",
+      "expectedPath": "/console/bills",
+      "actualPath": "/console/bills",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "企业控制台 / 账单与结算 / 账单与充值",
+      "expectedCrumb": "企业控制台/账单与结算/账单与充值",
+      "issues": [],
+      "pass": true
+    },
+    "m4-ent-bill": {
+      "role": "guosen",
+      "oldPath": "/m4-ent-bill",
+      "expectedPath": "/console/monthly-bills",
+      "actualPath": "/console/monthly-bills",
+      "search": "?q=v21&x=1",
+      "hash": "#sec-a",
+      "crumb": "企业控制台 / 账单与结算 / 企业月结账单",
+      "expectedCrumb": "企业控制台/账单与结算/企业月结账单",
+      "issues": [],
+      "pass": true
+    }
+  },
+  "newEntries": {
+    "compute-centers": {
+      "role": "admin",
+      "path": "/compute/centers",
+      "actualPath": "/compute/centers",
+      "issues": [],
+      "pass": true
+    },
+    "compute-build": {
+      "role": "admin",
+      "path": "/compute/build",
+      "actualPath": "/compute/build",
+      "issues": [],
+      "pass": true
+    },
+    "compute-pool": {
+      "role": "planner",
+      "path": "/compute/pool",
+      "actualPath": "/compute/pool",
+      "issues": [],
+      "pass": true
+    },
+    "compute-groups": {
+      "role": "admin",
+      "path": "/compute/groups",
+      "actualPath": "/compute/groups",
+      "issues": [],
+      "pass": true
+    },
+    "compute-demands": {
+      "role": "planner",
+      "path": "/compute/demands",
+      "actualPath": "/compute/demands",
+      "issues": [],
+      "pass": true
+    },
+    "compute-operations": {
+      "role": "admin",
+      "path": "/compute/operations",
+      "actualPath": "/compute/operations",
+      "issues": [],
+      "pass": true
+    },
+    "service-bindings": {
+      "role": "ops",
+      "path": "/services/bindings",
+      "actualPath": "/services/bindings",
+      "issues": [],
+      "pass": true
+    },
+    "line-placement": {
+      "role": "ops",
+      "path": "/production-line/placement",
+      "actualPath": "/production-line/placement",
+      "issues": [],
+      "pass": true
+    },
+    "endpoint-tech": {
+      "role": "ops",
+      "path": "/production-line/endpoint-tech",
+      "actualPath": "/production-line/endpoint-tech",
+      "issues": [],
+      "pass": true
+    }
+  },
+  "viewports": {
+    "keyboardScroll": {
+      "scrollH": 794,
+      "clientH": 794,
+      "scrollable": false,
+      "note": "not scrollable at 1440; verified at 360 drawer"
+    },
+    "keyboardScroll360": {
+      "scrollH": 694,
+      "clientH": 694,
+      "note": "not scrollable at 360 drawer"
+    }
+  },
+  "enterprise": {
+    "nav": [
+      "企业控制台"
+    ],
+    "leaks": [],
+    "sampleText": "Token 商品市场\n浏览、对比与采购标准化 Token 商品；采购开通后即可通过 API Key 调用对应授权模型\n⚖️ 商品对比\n📄 我的订单\nℹ️\n当前企业：国信证券（战略客户 · 已认证）· 账户可用余额 ¥486,200.00 · 生效中额度包 2 个\n全部\n通用\n高性能\n高质量\n批量\nEmbedding\n专属\n共 6 个在售商品\n旗舰推理 Token\n热门\n基于 DeepSeek-V"
+  },
+  "singleRole": {
+    "role": "planner",
+    "denied": {
+      "path": "/system/members",
+      "text": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    }
+  },
+  "capacityFallback": {
+    "found": true,
+    "rowText": "line-ghost line-ghost · 2027/1/1 ~ 2027/2/1 - - 2027/1/1 ~ 2027/2/1 7,000 / 3,000 2,000 / 1,000 不可售 0 / 0 不可售（资格失效/维护） 详情 ⋯",
+    "pageText": "产能台账\n产能锁定\n容量管理\n产能台账\n按产线与时间窗展示可承诺、已锁定、剩余可售与保障缺口（输入/输出双维度，Token/s）；同一供给只计一份台账\n缓存压力测试\n锁定产能\n模拟环境 本页数据来自隔离模拟底座，非实机权威数据（A-CONTRACTS §6 证据口径）\n可承诺产能 (Token/s)\n0\n输入\n0\n输出\n已锁定产能 (Token/s)\n0\n输入\n0\n输出\n剩余可售 (Token/s)\n0\n输入\n0\n输出\n保障缺口 (Token/s)\n0\n输入\n0\n输出\n产线明细\n锁定记录\n变化趋势\n全部机型\n全部状态\n不可售（资格失效/维护）\n产线名称\t机型\t部署方式\t时间窗\t可承诺 输入 / 输出 (Token/s)\t已锁定 输入 / 输出\t可售输入 (Token/s)\t可售输出 (Token/s)\t保障缺口 输入 / 输出\t状态\t操作\n\nline-ghost\nline-ghost · "
+  },
+  "screenshots": [
+    {
+      "name": "legacy-ops-overview-admin.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-ops-overview-admin.png"
+    },
+    {
+      "name": "legacy-m2-capacity-planner.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-m2-capacity-planner.png"
+    },
+    {
+      "name": "legacy-m3-charge-finance.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-m3-charge-finance.png"
+    },
+    {
+      "name": "legacy-m4-bill-finance.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-m4-bill-finance.png"
+    },
+    {
+      "name": "legacy-ent-bill-guosen.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-ent-bill-guosen.png"
+    },
+    {
+      "name": "new-compute-centers-admin.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/new-compute-centers-admin.png"
+    },
+    {
+      "name": "new-compute-operations-admin.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/new-compute-operations-admin.png"
+    },
+    {
+      "name": "new-service-bindings-ops.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/new-service-bindings-ops.png"
+    },
+    {
+      "name": "viewport-1440-overview.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/viewport-1440-overview.png"
+    },
+    {
+      "name": "viewport-768-centers.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/viewport-768-centers.png"
+    },
+    {
+      "name": "viewport-360-overview.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/viewport-360-overview.png"
+    },
+    {
+      "name": "viewport-360-drawer.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/viewport-360-drawer.png"
+    },
+    {
+      "name": "enterprise-guosen-market.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/enterprise-guosen-market.png"
+    },
+    {
+      "name": "capacity-fallback-planner.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/capacity-fallback-planner.png"
+    }
+  ],
+  "failures": [],
+  "summary": {
+    "total": 93,
+    "pass": 93,
+    "fail": 0,
+    "legacy61": 61,
+    "newEntries": "9/9"
+  }
+}

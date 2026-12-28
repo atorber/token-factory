@@ -1,0 +1,34 @@
+=== RUN   TestAcceptance_BindingResolvesStableSupplyID
+--- PASS: TestAcceptance_BindingResolvesStableSupplyID (0.48s)
+=== RUN   TestAcceptance_SharedBottleneckJointlyAccounted
+--- PASS: TestAcceptance_SharedBottleneckJointlyAccounted (0.22s)
+=== RUN   TestAcceptance_SharedBottleneckReleaseFreesBudget
+--- PASS: TestAcceptance_SharedBottleneckReleaseFreesBudget (0.22s)
+=== RUN   TestAcceptance_SharedBottleneckAbsentDeclarationStaysIndependent
+--- PASS: TestAcceptance_SharedBottleneckAbsentDeclarationStaysIndependent (0.22s)
+=== RUN   TestQA_V21_13_R24NormalAndDedupRealWriteEntry
+--- PASS: TestQA_V21_13_R24NormalAndDedupRealWriteEntry (0.27s)
+=== RUN   TestQA_V21_14_FaultMigrationGapClampRealWriteEntry
+--- PASS: TestQA_V21_14_FaultMigrationGapClampRealWriteEntry (0.41s)
+=== RUN   TestQA_G1_G5_RealWriteEntry
+=== RUN   TestQA_G1_G5_RealWriteEntry/G1-stitched-peak-refused
+=== RUN   TestQA_G1_G5_RealWriteEntry/G5-cumulative-joint-feasible-set
+--- PASS: TestQA_G1_G5_RealWriteEntry (0.81s)
+    --- PASS: TestQA_G1_G5_RealWriteEntry/G1-stitched-peak-refused (0.59s)
+    --- PASS: TestQA_G1_G5_RealWriteEntry/G5-cumulative-joint-feasible-set (0.23s)
+=== RUN   TestQA_G2_ExplicitZeroSellableNoFallbackRealWriteEntry
+--- PASS: TestQA_G2_ExplicitZeroSellableNoFallbackRealWriteEntry (0.20s)
+=== RUN   TestQA_G3_FaultAndVersionGateRealWriteEntry
+--- PASS: TestQA_G3_FaultAndVersionGateRealWriteEntry (0.28s)
+=== RUN   TestQA_G6_SameSupplyOverlappingWindowsRealWriteEntry
+--- PASS: TestQA_G6_SameSupplyOverlappingWindowsRealWriteEntry (0.22s)
+=== RUN   TestQA_DisplayFallbackRouteCoexistenceAndAuth
+--- PASS: TestQA_DisplayFallbackRouteCoexistenceAndAuth (0.24s)
+=== RUN   TestQA_V21_11_PlacementPreviewHTTP
+--- PASS: TestQA_V21_11_PlacementPreviewHTTP (0.27s)
+=== RUN   TestQA_V21_01_CenterFactoryRealWriteEntryAndRestart
+--- PASS: TestQA_V21_01_CenterFactoryRealWriteEntryAndRestart (0.32s)
+=== RUN   TestQA_V21_22_CostingSplitRealWriteEntry
+--- PASS: TestQA_V21_22_CostingSplitRealWriteEntry (0.20s)
+PASS
+ok  	token-factory/acceptance/qa	5.112s
