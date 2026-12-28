@@ -134,8 +134,14 @@ type Store struct {
 	hook          platform.FaultHook
 	stopped       error
 	fresh         bool
-	pending       int64 // journal bytes appended since the last compaction
+	pending       int64                       // journal bytes appended since the last compaction
+	receiptIndex  map[string]platform.Receipt // scope+NUL+key -> receipt, hot-path alias of image.Receipts
 }
+
+// receiptKey is the collision-free idempotency key: receipts are unique by
+// (scope,key), and the NUL separator cannot appear in either for HTTP-derived
+// values, unlike a plain concatenation.
+func receiptKey(scope, key string) string { return scope + "\x00" + key }
 
 var _ platform.Transactions = (*Store)(nil)
 var _ platform.M1Store = (*Store)(nil)
@@ -160,6 +166,16 @@ func (s *Store) ReadIdentity(fn func(domain.IdentityState)) { fn(s.current().Ide
 func (s *Store) ReadM1(fn func(domain.M1State))             { fn(s.current().M1) }
 func (s *Store) ReadM2(fn func(domain.M2State))             { fn(s.current().M2) }
 func (s *Store) ReadM3(fn func(domain.M3State))             { fn(s.current().M3) }
+
+// rebuildReceiptIndex re-derives the idempotency hash index from the committed
+// receipt image. Called at open/recover; subsequent keyed commits maintain it
+// incrementally in CommitState.
+func (s *Store) rebuildReceiptIndex() {
+	s.receiptIndex = make(map[string]platform.Receipt, len(s.image.Receipts))
+	for _, r := range s.image.Receipts {
+		s.receiptIndex[receiptKey(r.Operation.Scope, r.Operation.Key)] = r
+	}
+}
 
 var ErrUnavailable = errors.New("store unavailable")
 

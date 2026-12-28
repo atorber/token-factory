@@ -87,6 +87,7 @@ func OpenWithSeed(path string, hook platform.FaultHook, seed func() *State) (ope
 	}
 	s.fresh = true
 	s.hook = hook
+	s.rebuildReceiptIndex()
 	return s, nil
 }
 

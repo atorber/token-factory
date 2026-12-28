@@ -219,6 +219,7 @@ func (s *Store) recover() error {
 	}
 	s.image = image
 	s.live = image.State
+	s.rebuildReceiptIndex()
 	if info, err := s.journal.Stat(); err == nil {
 		s.pending = info.Size()
 	}
