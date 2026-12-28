@@ -8,7 +8,7 @@ import { genIdempotencyKey } from '../api';
 import { m2List, m2Get, m2Write, buildQuery, parseConflict } from './client';
 import { M2Head, EmptyBox, ErrorBox, ConflictBox, RiskModal, RISK_TEMPLATES, DualSpec, GuardedAmount } from './common';
 import { isConflict, errText } from '../m1/client';
-import type { CapacityLedger, CapacitySlice, MaintenanceWindow, Reservation } from './types';
+import type { CapacityLedger, CapacityPoint, CapacitySlice, MaintenanceWindow, Reservation } from './types';
 
 const SLICE_STATE: Record<string, string> = { idle: '空闲', locked: '锁定', guaranteed: '保障', maintenance: '维护', released: '已释放' };
 const SLICE_TONE: Record<string, string> = { idle: 'ghost', locked: 'brand', guaranteed: 'ok', maintenance: 'warn', released: 'off' };
@@ -50,6 +50,39 @@ interface CapRow {
   surplusOut: number;
   version: number;
   source: 'ledger' | 'snapshot';
+  // V2.1 统一口径：C / L / S / gap 逐维分列（S 与 gap 均已钳制为非负）。
+  lockedIn: number;
+  lockedOut: number;
+  sellableIn: number;
+  sellableOut: number;
+  gapIn: number;
+  gapOut: number;
+  authoritative: boolean;
+  eligible: boolean;
+  supplyVersion: string;
+}
+
+function pointRow(p: CapacityPoint, meta: LineMeta, source: 'ledger' | 'snapshot'): CapRow {
+  const n = (v: unknown) => Number(v) || 0;
+  const authoritative = p.authoritative !== false;
+  return {
+    key: `pt:${p.ledgerId || p.supplyId}:${p.windowStart}:${p.windowEnd}`, id: p.ledgerId || `${p.supplyId}:${p.windowStart}`,
+    lineId: p.lineId || p.supplyId, lineName: meta.name || p.lineId || p.supplyId,
+    machine: meta.machine || '-', topologyRaw: meta.topology || p.loadType || '', topology: topologyText(meta.topology || p.loadType),
+    status: !p.eligible ? '不可售（资格失效/维护）' : authoritative ? (meta.status ? lineStatusInfo(meta.status).label : '可售') : '展示值·不可售',
+    statusTone: !p.eligible ? 'err' : authoritative ? 'ok' : 'warn',
+    windowStart: p.windowStart, windowEnd: p.windowEnd,
+    certifiedIn: n(p.committedInputTps), certifiedOut: n(p.committedOutputTps), redundantIn: 0,
+    committedIn: n(p.committedInputTps), committedOut: n(p.committedOutputTps),
+    reservedIn: n(p.lockedInputTps), reservedOut: n(p.lockedOutputTps),
+    // 不可售的展示值不计入剩余可售。
+    surplusIn: authoritative ? n(p.sellableInputTps) : 0, surplusOut: authoritative ? n(p.sellableOutputTps) : 0,
+    version: n(p.version), source,
+    lockedIn: n(p.lockedInputTps), lockedOut: n(p.lockedOutputTps),
+    sellableIn: authoritative ? n(p.sellableInputTps) : 0, sellableOut: authoritative ? n(p.sellableOutputTps) : 0,
+    gapIn: n(p.gapInputTps), gapOut: n(p.gapOutputTps),
+    authoritative, eligible: !!p.eligible, supplyVersion: p.supplyVersion || '',
+  };
 }
 
 const TOPOLOGY_LABEL: Record<string, string> = { mixed: 'PD 混合', split: 'PD 分离', full: 'PD 混合', p: 'PD 分离', d: 'PD 分离' };
@@ -124,8 +157,10 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
     setErr('');
     setLoading(true);
     try {
-      const [ledgerRes, maintRes, lineRes] = await Promise.all([
+      const [ledgerRes, pointRes, supplyRes, maintRes, lineRes] = await Promise.all([
         m2List<CapacityLedger>('/api/v2/capacity', { limit: 100 }),
+        m2List<CapacityPoint>('/api/v2/capacity/ledgers', { limit: 100 }, { allowForbidden: true }).catch(() => ({ items: [], nextCursor: '' })),
+        m2List<CapacityPoint>('/api/v2/capacity/supply', {}, { allowForbidden: true }).catch(() => ({ items: [], nextCursor: '' })),
         m2List<MaintenanceWindow>('/api/v2/capacity/maintenance', { limit: 100 }, { allowForbidden: true }).catch(() => ({ items: [], nextCursor: '' })),
         canReadLines
           ? m2List<any>('/api/v2/lines', { limit: 100 }, { allowForbidden: true }).catch(() => ({ items: [], nextCursor: '' }))
@@ -180,8 +215,24 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
       };
       const maintActive = (id: string) => maintList.some(w => (w.lineId === id || !w.lineId) && ['planned', 'active'].includes(w.status));
 
+      const pointItems: CapacityPoint[] = Array.isArray(pointRes?.items) ? pointRes.items : [];
+      const supplyItems: CapacityPoint[] = Array.isArray(supplyRes?.items) ? supplyRes.items : [];
       const rows: CapRow[] = [];
-      for (const l of ledgerItems) {
+      if (pointItems.length || supplyItems.length) {
+        // V2.1 台账读面：台账时窗取 GET /api/v2/capacity/ledgers，尚无台账的已核定时窗取
+        // GET /api/v2/capacity/supply（同一供给只列一次，按维护边界切窗）。
+        const seen = new Set<string>();
+        for (const p of pointItems) {
+          seen.add(`${p.lineId}|${p.windowStart}|${p.windowEnd}`);
+          rows.push(pointRow(p, lineMeta[p.lineId] || { id: p.lineId }, 'ledger'));
+        }
+        // 尚无任何台账时窗时，以已核定时窗（按维护边界切窗）展示供给，不伪造锁定。
+        for (const p of pointItems.length ? [] : supplyItems) {
+          if (p.ledgerId || seen.has(`${p.lineId}|${p.windowStart}|${p.windowEnd}`)) continue;
+          rows.push(pointRow(p, lineMeta[p.lineId] || { id: p.lineId }, 'snapshot'));
+        }
+      }
+      for (const l of pointItems.length || supplyItems.length ? [] : ledgerItems) {
         const meta = lineMeta[l.lineId] || { id: l.lineId };
         const snap = latestSnapOf(l.lineId);
         const st = lineStatusInfo(meta.status, maintActive(l.lineId), !!snap, true);
@@ -199,6 +250,10 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
           reservedIn: Number(l.reservedInputTps) || 0, reservedOut: Number(l.reservedOutputTps) || 0,
           surplusIn: Number(l.surplusInputTps) || 0, surplusOut: Number(l.surplusOutputTps) || 0,
           version: Number(l.version) || 0, source: 'ledger',
+          lockedIn: Number(l.reservedInputTps) || 0, lockedOut: Number(l.reservedOutputTps) || 0,
+          sellableIn: Math.max(0, Number(l.surplusInputTps) || 0), sellableOut: Math.max(0, Number(l.surplusOutputTps) || 0),
+          gapIn: Math.max(0, -Number(l.surplusInputTps) || 0), gapOut: Math.max(0, -Number(l.surplusOutputTps) || 0),
+          authoritative: false, eligible: true, supplyVersion: '',
         });
       }
       // 若尚无 M2 台账，但具备产线读取权限且产线已核定（M1 容量快照），以真实核定快照展示产线行（不伪造锁定/余量）。
@@ -222,6 +277,8 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
             committedIn: inCap, committedOut: outCap, reservedIn: 0, reservedOut: 0,
             surplusIn: inCap, surplusOut: outCap,
             version: 0, source: 'snapshot',
+            lockedIn: 0, lockedOut: 0, sellableIn: inCap, sellableOut: outCap, gapIn: 0, gapOut: 0,
+          authoritative: false, eligible: true, supplyVersion: '',
           });
         }
       }
@@ -258,11 +315,14 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
   const pagedRows = useMemo(() => filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize), [filteredRows, safePage, pageSize]);
 
   const metric = useMemo(() => {
-    const acc = { committedIn: 0, committedOut: 0, reservedIn: 0, reservedOut: 0, surplusIn: 0, surplusOut: 0 };
+    const acc = { committedIn: 0, committedOut: 0, reservedIn: 0, reservedOut: 0, surplusIn: 0, surplusOut: 0, gapIn: 0, gapOut: 0 };
     for (const r of allRows) {
+      // 汇总只计权威可售时窗；展示兜底行不计入可承诺与剩余可售。
+      acc.gapIn += r.gapIn; acc.gapOut += r.gapOut;
+      if (!r.authoritative) continue;
       acc.committedIn += r.committedIn; acc.committedOut += r.committedOut;
-      acc.reservedIn += r.reservedIn; acc.reservedOut += r.reservedOut;
-      acc.surplusIn += r.surplusIn; acc.surplusOut += r.surplusOut;
+      acc.reservedIn += r.lockedIn; acc.reservedOut += r.lockedOut;
+      acc.surplusIn += r.sellableIn; acc.surplusOut += r.sellableOut;
     }
     return acc;
   }, [allRows]);
@@ -277,8 +337,9 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
         map.set(key, g);
       }
       g.committedIn += r.committedIn; g.committedOut += r.committedOut;
-      g.reservedIn += r.reservedIn; g.reservedOut += r.reservedOut;
-      g.surplusIn += r.surplusIn; g.surplusOut += r.surplusOut;
+      if (!r.authoritative) continue;
+      g.reservedIn += r.lockedIn; g.reservedOut += r.lockedOut;
+      g.surplusIn += r.sellableIn; g.surplusOut += r.sellableOut;
       g.rows += 1;
     }
     return Array.from(map.values()).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
@@ -348,7 +409,7 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
       <div className="page-head capacity-head">
         <div>
           <div className="ph-t">产能台账</div>
-          <div className="ph-d">按产线与时间窗展示可承诺、已锁定与剩余可售（输入/输出双维度，Token/s）</div>
+          <div className="ph-d">按产线与时间窗展示可承诺、已锁定、剩余可售与保障缺口（输入/输出双维度，Token/s）；同一供给只计一份台账</div>
         </div>
         <div className="ph-a">
           {canOpenCacheStress && (
@@ -364,7 +425,7 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
 
       <div className="cap-metrics" aria-label="产能汇总指标">
         <div className="cap-metric">
-          <div className="cm-label" title="台账承诺产能（输入/输出，初始等于核定产能；尚未建立台账时取已核定容量快照的可售产能）">可承诺产能 <span>(Token/s)</span></div>
+          <div className="cm-label" title="可承诺产能 C（输入/输出）：取自已核定的容量快照，已扣除维护窗口；仅汇总权威可售时窗">可承诺产能 <span>(Token/s)</span></div>
           <div className="cm-vals">
             <div className="cm-v"><b>{fmtNum(metric.committedIn)}</b><span>输入</span></div>
             <div className="cm-v"><b>{fmtNum(metric.committedOut)}</b><span>输出</span></div>
@@ -378,10 +439,17 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
           </div>
         </div>
         <div className="cap-metric">
-          <div className="cm-label" title="剩余可售产能（可承诺 − 已锁定，负数保留为缺口）">剩余可售 <span>(Token/s)</span></div>
+          <div className="cm-label" title="剩余可售产能 S = max(可承诺 − 已锁定, 0)，最小为 0；超出部分单列为保障缺口">剩余可售 <span>(Token/s)</span></div>
           <div className="cm-vals">
-            <div className={`cm-v ${metric.surplusIn < 0 ? 'neg' : ''}`}><b>{fmtNum(metric.surplusIn)}</b><span>输入</span></div>
-            <div className={`cm-v ${metric.surplusOut < 0 ? 'neg' : ''}`}><b>{fmtNum(metric.surplusOut)}</b><span>输出</span></div>
+            <div className="cm-v"><b>{fmtNum(metric.surplusIn)}</b><span>输入</span></div>
+            <div className="cm-v"><b>{fmtNum(metric.surplusOut)}</b><span>输出</span></div>
+          </div>
+        </div>
+        <div className="cap-metric">
+          <div className="cm-label" title="保障缺口 = max(已锁定 − 可承诺, 0)：已承诺但当前无供给可覆盖的量">保障缺口 <span>(Token/s)</span></div>
+          <div className="cm-vals">
+            <div className={`cm-v ${metric.gapIn > 0 ? 'neg' : ''}`}><b>{fmtNum(metric.gapIn)}</b><span>输入</span></div>
+            <div className={`cm-v ${metric.gapOut > 0 ? 'neg' : ''}`}><b>{fmtNum(metric.gapOut)}</b><span>输出</span></div>
           </div>
         </div>
       </div>
@@ -436,8 +504,12 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
                         <th>产线名称</th>
                         <th>机型</th>
                         <th>部署方式</th>
+                        <th>时间窗</th>
+                        <th className="num">可承诺 输入 / 输出 (Token/s)</th>
+                        <th className="num">已锁定 输入 / 输出</th>
                         <th className="num">可售输入 (Token/s)</th>
                         <th className="num">可售输出 (Token/s)</th>
+                        <th className="num">保障缺口 输入 / 输出</th>
                         <th>状态</th>
                         <th>操作</th>
                       </tr>
@@ -451,8 +523,12 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
                           </td>
                           <td>{r.machine === '-' ? <span className="sub" title="当前未读取到产线机型（需产线查看权限）">-</span> : r.machine}</td>
                           <td>{r.topology}</td>
-                          <td className="num">{fmtNum(r.surplusIn)}</td>
-                          <td className="num">{fmtNum(r.surplusOut)}</td>
+                          <td className="sub">{windowLabel(r.windowStart, r.windowEnd)}</td>
+                          <td className="num">{fmtNum(r.committedIn)} / {fmtNum(r.committedOut)}</td>
+                          <td className="num">{fmtNum(r.lockedIn)} / {fmtNum(r.lockedOut)}</td>
+                          <td className="num" colSpan={r.authoritative ? 1 : 2}>{r.authoritative ? fmtNum(r.sellableIn) : <span className="sub" title={r.eligible ? '当前时窗无核定容量快照，不可售' : '资格失效或维护中，不可售'}>不可售</span>}</td>
+                          {r.authoritative && <td className="num">{fmtNum(r.sellableOut)}</td>}
+                          <td className={`num ${r.gapIn > 0 || r.gapOut > 0 ? 'cap-gap' : ''}`}>{fmtNum(r.gapIn)} / {fmtNum(r.gapOut)}</td>
                           <td>
                             <span className={`status-inline ${r.statusTone}`}><i className="sdot" />{r.status}</span>
                           </td>
@@ -561,7 +637,8 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
             <div className="cap-detail-grid">
               <div className="cap-detail-cell"><div className="k">可承诺·输入 / 输出</div><div className="v">{fmtNum(detail.committedIn)} / {fmtNum(detail.committedOut)}</div></div>
               <div className="cap-detail-cell"><div className="k">已锁定·输入 / 输出</div><div className="v">{fmtNum(detail.reservedIn)} / {fmtNum(detail.reservedOut)}</div></div>
-              <div className="cap-detail-cell"><div className="k">剩余可售·输入 / 输出</div><div className="v">{fmtNum(detail.surplusIn)} / {fmtNum(detail.surplusOut)}</div></div>
+              <div className="cap-detail-cell"><div className="k">剩余可售·输入 / 输出</div><div className="v">{detail.authoritative ? `${fmtNum(detail.sellableIn)} / ${fmtNum(detail.sellableOut)}` : '不可售'}</div></div>
+              <div className="cap-detail-cell"><div className="k">保障缺口·输入 / 输出</div><div className={`v ${detail.gapIn > 0 || detail.gapOut > 0 ? 'cap-gap' : ''}`}>{fmtNum(detail.gapIn)} / {fmtNum(detail.gapOut)}</div></div>
             </div>
             <div className="dl">
               <dt>产线</dt><dd>{detail.lineName} <span className="mono sub">{detail.lineId}</span></dd>
@@ -572,7 +649,9 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
               <dt>核定·输入 / 输出</dt><dd>{fmtNum(detail.certifiedIn)} / {fmtNum(detail.certifiedOut)} Token/s</dd>
               <dt>冗余·输入</dt><dd>{fmtNum(detail.redundantIn)} Token/s</dd>
               <dt>台账版本</dt><dd>{detail.source === 'ledger' ? detail.version : '-'}</dd>
-              <dt>数据来源</dt><dd>{detail.source === 'ledger' ? '产能台账' : '已核定容量快照（尚未建立台账锁定）'}</dd>
+              <dt>数据来源</dt><dd>{detail.source === 'ledger' ? '产能台账' : '已核定容量快照（尚未建立台账锁定）'}{!detail.authoritative && <span className="tag warn ml8">展示值·不可售</span>}</dd>
+              <dt>供给版本</dt><dd className="mono sub">{detail.supplyVersion || '-'}</dd>
+              <dt>可售资格</dt><dd>{detail.eligible ? (detail.authoritative ? '有效' : '无当前核定快照') : '已失效（维护/故障）'}</dd>
             </div>
             {maintenance.filter(w => w.lineId === detail.lineId || !w.lineId).length > 0 && (
               <div className="alert warn mt16">
@@ -600,7 +679,7 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
         </>}
       >
         <div className="cap-lock-form">
-          <div className="sub mb12">按时间窗为合同服务项锁定产能；产能不足时不会产生部分占用。</div>
+          <div className="sub mb12">按时间窗为合同服务项锁定产能；提交时按当前供给版本与资格复核，累计锁定须落在同一联合可行点内。产能不足、供给版本过期、资格失效或可售量为 0 时不会产生部分占用，也不会改动已确认的锁定。</div>
           {lockConflict && <ConflictBox c={lockConflict} />}
           <div className="form-grid">
             <Field label="合同 ID" req><input className="inp w-full" value={lockForm.contractId} onChange={e => setLockForm({ ...lockForm, contractId: e.target.value })} placeholder="请输入合同 ID" /></Field>
