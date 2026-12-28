@@ -204,7 +204,7 @@ func New(d Deps) *Wiring {
 		upstream = routing.NewMockUpstream(nil)
 	}
 
-	rOpts := []routing.Option{routing.WithCommiter(com)}
+	rOpts := []routing.Option{routing.WithCommiter(com), routing.WithAttributionReader(d.Store)}
 	if d.Subject != nil {
 		rOpts = append(rOpts, routing.WithSubjectResolver(d.Subject))
 	}

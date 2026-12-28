@@ -207,14 +207,41 @@ func (s *Service) drill(st domain.M4State, dimension, period string) drillPayloa
 		}
 	}
 
-	// entry → dimension key
-	for _, e := range st.CostEntries {
-		k := dimensionKey(e, dimension)
-		if e.Bucket == "abnormal" && dimension != "bucket" {
-			add("unallocated", e.Stage, e.Amount)
-			continue
+	// Cost attribution per dimension:
+	// - bucket/resourceBatch/resourceGroup: direct entry attribution (stable baseline).
+	// - sales/customer/channel/line/machine/topology/stageRole/contract/policy/time:
+	//   allocated production fees are attributed through each CostPoolAllocation's
+	//   acceptance-time request snapshot; non-allocated fees (idle/reserve/failureLoss/
+	//   abnormal/unallocated production) are attributed from their own entry snapshot.
+	//   Missing snapshot fields (legacy data) map to "unallocated" and are never
+	//   backfilled from current contract/line configuration.
+	if requestSnapshotDimension(dimension) {
+		for _, a := range st.CostPoolAllocations {
+			stage := a.Stage
+			if stage == "" {
+				stage = "L1"
+			}
+			add(allocationDimensionKey(a, dimension), stage, a.ShareAmount)
 		}
-		add(k, e.Stage, e.Amount)
+		for _, e := range st.CostEntries {
+			if e.Bucket == "production" && e.Status == "allocated" {
+				continue // represented by CostPoolAllocations (no double count)
+			}
+			k := entryDimensionKey(e, dimension)
+			if e.Bucket == "abnormal" {
+				k = "unallocated" // 异常池 = 未归属/未知
+			}
+			add(k, e.Stage, e.Amount)
+		}
+	} else {
+		for _, e := range st.CostEntries {
+			k := entryDimensionKey(e, dimension)
+			if e.Bucket == "abnormal" && dimension != "bucket" {
+				add("unallocated", e.Stage, e.Amount)
+				continue
+			}
+			add(k, e.Stage, e.Amount)
+		}
 	}
 
 	// cumulative totals across all dimension keys (for conservation / 回总额)
@@ -290,7 +317,73 @@ func (s *Service) drill(st domain.M4State, dimension, period string) drillPayloa
 	}
 }
 
-func dimensionKey(e domain.CostEntry, dimension string) string {
+func nonEmptyOrUnallocated(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "unallocated"
+	}
+	return v
+}
+
+func lineLabel(id, name string) string {
+	if strings.TrimSpace(name) != "" {
+		return strings.TrimSpace(name)
+	}
+	return nonEmptyOrUnallocated(id)
+}
+
+// requestSnapshotDimension reports dimensions whose request-level attribution
+// follows acceptance-time snapshots persisted on CostPoolAllocation.
+func requestSnapshotDimension(dimension string) bool {
+	switch dimension {
+	case "sales", "customer", "channel", "line", "machine", "topology",
+		"stageRole", "contract", "policy", "time":
+		return true
+	}
+	return false
+}
+
+func allocationDimensionKey(a domain.CostPoolAllocation, dimension string) string {
+	switch dimension {
+	case "sales":
+		return nonEmptyOrUnallocated(a.SalesID)
+	case "customer":
+		return nonEmptyOrUnallocated(a.CustomerID)
+	case "channel":
+		return nonEmptyOrUnallocated(a.Channel)
+	case "line":
+		return lineLabel(a.LineID, a.LineName)
+	case "machine", "model":
+		return nonEmptyOrUnallocated(a.MachineModel)
+	case "topology":
+		return nonEmptyOrUnallocated(a.Topology)
+	case "stageRole", "stage":
+		role := strings.ToLower(strings.TrimSpace(a.StageRole))
+		if role == "kv" {
+			role = "transport"
+		}
+		if role == "full" {
+			role = "mixed"
+		}
+		return nonEmptyOrUnallocated(role)
+	case "contract":
+		return nonEmptyOrUnallocated(a.ContractID)
+	case "policy":
+		return nonEmptyOrUnallocated(a.PolicyVersion)
+	case "time":
+		at := strings.TrimSpace(a.AcceptedAt)
+		if at == "" {
+			return "unallocated"
+		}
+		if len(at) >= 7 {
+			return at[:7]
+		}
+		return at
+	}
+	return nonEmptyOrUnallocated(a.SalesID)
+}
+
+func entryDimensionKey(e domain.CostEntry, dimension string) string {
 	switch dimension {
 	case "resourceBatch":
 		if e.ResourceBatchID != "" {
@@ -302,7 +395,44 @@ func dimensionKey(e domain.CostEntry, dimension string) string {
 			return e.ResourceGroupID
 		}
 		return "unallocated"
+	case "sales":
+		return nonEmptyOrUnallocated(e.SalesID)
+	case "customer":
+		return nonEmptyOrUnallocated(e.CustomerID)
+	case "channel":
+		return nonEmptyOrUnallocated(e.Channel)
+	case "line":
+		return lineLabel(e.LineID, e.LineName)
+	case "machine", "model":
+		return nonEmptyOrUnallocated(e.MachineModel)
+	case "topology":
+		return nonEmptyOrUnallocated(e.Topology)
+	case "stageRole", "stage":
+		role := strings.ToLower(strings.TrimSpace(e.StageRole))
+		if role == "kv" {
+			role = "transport"
+		}
+		if role == "full" {
+			role = "mixed"
+		}
+		return nonEmptyOrUnallocated(role)
+	case "contract":
+		return nonEmptyOrUnallocated(e.ContractID)
+	case "policy":
+		return nonEmptyOrUnallocated(e.PolicyVersion)
+	case "time":
+		at := strings.TrimSpace(e.PeriodStart)
+		if at == "" {
+			return "unallocated"
+		}
+		if len(at) >= 7 {
+			return at[:7]
+		}
+		return at
 	default: // bucket
+		if e.Bucket == "" {
+			return "unallocated"
+		}
 		return e.Bucket
 	}
 }

@@ -364,6 +364,21 @@ type CostEntry struct {
 	OverlapStart    string `json:"overlapStart,omitempty"` // 重叠时间拆分
 	OverlapEnd      string `json:"overlapEnd,omitempty"`
 	Status          string `json:"status"` // provisional | imported | allocated | verified | closed
+
+	// ---- M5-T16 optional stage/attribution snapshot (omitempty; old data decodes empty = unknown) ----
+	// StageRole separates split-line P/D/transport stages and mixed/full lines so one fee is
+	// booked into exactly one pool. Unknown/empty for legacy entries: never inferred from
+	// current M1 configuration.
+	StageRole     string `json:"stageRole,omitempty"`    // p | d | transport | mixed | full
+	LineID        string `json:"lineId,omitempty"`       // snapshot line
+	LineName      string `json:"lineName,omitempty"`     // snapshot line name (rename-safe)
+	MachineModel  string `json:"machineModel,omitempty"` // snapshot machine
+	Topology      string `json:"topology,omitempty"`     // mixed | split
+	SalesID       string `json:"salesId,omitempty"`      // optional cost-side sales snapshot
+	CustomerID    string `json:"customerId,omitempty"`
+	Channel       string `json:"channel,omitempty"`
+	ContractID    string `json:"contractId,omitempty"`
+	PolicyVersion string `json:"policyVersion,omitempty"`
 }
 
 // AllocationRuleVersion freezes one allocation rule (分摊规则版本): cost 口径
@@ -392,6 +407,19 @@ type CostPoolAllocation struct {
 	ShareAmount           string `json:"shareAmount"`
 	Bucket                string `json:"bucket,omitempty"`
 	Stage                 string `json:"stage,omitempty"`
+
+	// ---- M5-T16 optional attribution snapshot (omitempty; old data decodes empty = unallocated) ----
+	StageRole     string `json:"stageRole,omitempty"`    // pool stage: p | d | transport | mixed | full
+	SalesID       string `json:"salesId,omitempty"`      // request acceptance snapshot
+	CustomerID    string `json:"customerId,omitempty"`   // request acceptance snapshot
+	Channel       string `json:"channel,omitempty"`      // request acceptance snapshot
+	LineID        string `json:"lineId,omitempty"`       // request acceptance snapshot
+	LineName      string `json:"lineName,omitempty"`     // request acceptance snapshot (rename-safe)
+	MachineModel  string `json:"machineModel,omitempty"` // request acceptance snapshot
+	Topology      string `json:"topology,omitempty"`     // request acceptance snapshot
+	ContractID    string `json:"contractId,omitempty"`
+	PolicyVersion string `json:"policyVersion,omitempty"`
+	AcceptedAt    string `json:"acceptedAt,omitempty"`
 }
 
 // RequestCostWeight is the request attribution weight w = U×a + H×b + O×c (R6).
@@ -409,6 +437,10 @@ type RequestCostWeight struct {
 	FactorB      string `json:"factorB,omitempty"` // b
 	FactorC      string `json:"factorC,omitempty"` // c
 	Weight       string `json:"weight"`            // decimal
+	// Optional weight provenance (M5-T16): mixed lines prefer engine actual consumption
+	// when present; otherwise QA-calibrated factorA/B/C weights apply.
+	ActualConsumed string `json:"actualConsumed,omitempty"`
+	WeightSource   string `json:"weightSource,omitempty"` // engineActual | engineMissing | qaCalibrated
 }
 
 // CostPeriod is a cost close period (成本期间): estimated → imported → allocated

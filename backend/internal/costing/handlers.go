@@ -39,7 +39,16 @@ type importReq struct {
 	ResourceGroupID string `json:"resourceGroupId"`
 	OverlapStart    string `json:"overlapStart"`
 	OverlapEnd      string `json:"overlapEnd"`
-	Reason          string `json:"reason"`
+	// Optional M5-T16 stage/attribution snapshot fields (omitempty; empty = unknown).
+	StageRole    string `json:"stageRole"`    // p | d | transport | mixed | full (+ kv alias)
+	LineID       string `json:"lineId"`       // snapshot line
+	MachineModel string `json:"machineModel"` // snapshot machine
+	Topology     string `json:"topology"`     // mixed | split
+	SalesID      string `json:"salesId"`
+	CustomerID   string `json:"customerId"`
+	Channel      string `json:"channel"`
+	ContractID   string `json:"contractId"`
+	Reason       string `json:"reason"`
 }
 
 func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +85,17 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Currency == "" {
 		req.Currency = "CNY"
+	}
+	if !validStageRoleInput(req.StageRole) {
+		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "stageRole 无效", newTrace(), false, nil)
+		return
+	}
+	// Capture stage/line/machine/topology snapshot for NEW imports from the
+	// then-current M1 resource group/line/allocation only when not explicitly set.
+	// Old persisted entries without these fields stay unknown (never backfilled).
+	resolved := s.resolveImportMetadata(req.StageRole, req.LineID, req.MachineModel, req.Topology, req.ResourceGroupID, req.ResourceBatchID)
+	if resolved.ResourceBatchID != "" && req.ResourceBatchID == "" {
+		req.ResourceBatchID = resolved.ResourceBatchID
 	}
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
@@ -142,6 +162,15 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 			OverlapStart:    req.OverlapStart,
 			OverlapEnd:      req.OverlapEnd,
 			Status:          entryStatus,
+			StageRole:       resolved.StageRole,
+			LineID:          resolved.LineID,
+			LineName:        resolved.LineName,
+			MachineModel:    resolved.MachineModel,
+			Topology:        resolved.Topology,
+			SalesID:         strings.TrimSpace(req.SalesID),
+			CustomerID:      strings.TrimSpace(req.CustomerID),
+			Channel:         strings.TrimSpace(req.Channel),
+			ContractID:      strings.TrimSpace(req.ContractID),
 		}
 		st.CostEntries = append(st.CostEntries, entry)
 
@@ -172,6 +201,9 @@ type requestWeightIn struct {
 	MissTokens   int64  `json:"missTokens"`
 	HitTokens    int64  `json:"hitTokens"`
 	OutputTokens int64  `json:"outputTokens"`
+	// Optional engine actual consumption for mixed lines (M5-T16): when present
+	// and valid, it takes precedence over the QA-calibrated formula weight.
+	ActualConsumed string `json:"actualConsumed"`
 }
 
 func (s *Service) handleAllocate(w http.ResponseWriter, r *http.Request) {
@@ -205,6 +237,12 @@ func (s *Service) handleAllocate(w http.ResponseWriter, r *http.Request) {
 			baseTotal = ratDec(tot)
 		})
 	}
+	// Acceptance-attribution snapshots keyed by requestId (read-only M3 input).
+	ids := make([]string, 0, len(req.Weights))
+	for _, in := range req.Weights {
+		ids = append(ids, in.RequestID)
+	}
+	reqSnaps := s.requestSnapshots(ids)
 	digest := requestDigest(r.Method, r.URL.Path, r.Header.Get("If-Match"), r.URL.Query(), req)
 	res, err := s.db.CommitM4(r.Context(), platform.Operation{Scope: "cost-allocate", Key: idem, PayloadDigest: digest}, func(st *domain.M4State, tx platform.Tx) (platform.Result, error) {
 		p := findCostPeriod(st, req.CostPeriodID)
@@ -229,47 +267,90 @@ func (s *Service) handleAllocate(w http.ResponseWriter, r *http.Request) {
 		b := orDefault(rule.FactorB, "1")
 		c := orDefault(rule.FactorC, "1")
 
-		// compute weights and persist RequestCostWeight records
+		// Pools separated by cost layer + P/D/transport/mixed stage + attribution
+		// snapshot (line/machine/topology). Each production entry belongs to exactly
+		// one pool (fee conservation across pools; no duplicate booking).
+		pools := s.buildPools(st, p.ID, req.PoolID)
+
+		// Compute weights: mixed lines prefer engine actual consumption; without it
+		// use the QA-calibrated weights w = U*a + H*b + O*c (rule factorA/B/C).
 		weights := make([]requestWeight, 0, len(req.Weights))
+		weightSources := make([]string, 0, len(req.Weights))
+		actuals := make([]string, 0, len(req.Weights))
 		for _, in := range req.Weights {
-			w, okW := computeWeight(in.MissTokens, in.HitTokens, in.OutputTokens, a, b, c)
-			if !okW {
-				return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(map[string]any{"code": CodeInvalidArgument, "message": "权重系数无效或为负"})}, nil
+			var w string
+			var okW bool
+			src := "qaCalibrated"
+			actual := strings.TrimSpace(in.ActualConsumed)
+			if actual != "" {
+				ar, okA := ratFromDecimal(actual)
+				if !okA || ratIsNeg(ar) {
+					return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(map[string]any{"code": CodeInvalidArgument, "message": "actualConsumed 无效或为负"})}, nil
+				}
+				w, okW = ratDec(ar), true
+				src = "engineActual"
+			} else {
+				w, okW = computeWeight(in.MissTokens, in.HitTokens, in.OutputTokens, a, b, c)
+				if !okW {
+					return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(map[string]any{"code": CodeInvalidArgument, "message": "权重系数无效或为负"})}, nil
+				}
 			}
 			weights = append(weights, requestWeight{
 				RequestID: in.RequestID, MissTokens: in.MissTokens, HitTokens: in.HitTokens,
 				OutputTokens: in.OutputTokens, Weight: w,
 			})
+			weightSources = append(weightSources, src)
+			actuals = append(actuals, actual)
+		}
+		// RequestCostWeight: one record per request weight (Stage = the pool layer
+		// when all pools share one layer, else L1). Close's unitCost sums unique records.
+		weightStage := StageL1
+		if len(pools) > 1 {
+			same := true
+			for _, pl := range pools[1:] {
+				if pl.stage != pools[0].stage {
+					same = false
+					break
+				}
+			}
+			if same {
+				weightStage = pools[0].stage
+			}
+		} else if len(pools) == 1 && pools[0].stage != "" {
+			weightStage = pools[0].stage
+		}
+		for i, rw := range weights {
 			st.RequestCostWeights = append(st.RequestCostWeights, domain.RequestCostWeight{
 				Metadata:     metadataOf(auth.RandomID("rcw"), 1, actor, now),
-				RequestID:    in.RequestID,
+				RequestID:    rw.RequestID,
 				Period:       p.Period,
-				Stage:        StageL1,
-				MissTokens:   in.MissTokens,
-				HitTokens:    in.HitTokens,
-				OutputTokens: in.OutputTokens,
+				Stage:        weightStage,
+				MissTokens:   rw.MissTokens,
+				HitTokens:    rw.HitTokens,
+				OutputTokens: rw.OutputTokens,
 				FactorA:      a, FactorB: b, FactorC: c,
-				Weight: w,
+				Weight:         rw.Weight,
+				ActualConsumed: actuals[i],
+				WeightSource:   weightSources[i],
 			})
 		}
 
-		// pool = allocatable production cost in this period (imported, known amount)
-		poolRat := ratZero()
-		poolID := req.PoolID
-		if poolID == "" {
-			poolID = p.ID + ":production"
+		totalPool := ratZero()
+		poolSummaries := make([]map[string]any, 0, len(pools))
+		for _, pl := range pools {
+			totalPool = ratAdd(totalPool, pl.amount)
+			poolSummaries = append(poolSummaries, map[string]any{
+				"poolId":       pl.poolID,
+				"stage":        pl.stage,
+				"stageRole":    pl.stageRole,
+				"lineId":       pl.lineID,
+				"machineModel": pl.machineModel,
+				"topology":     pl.topology,
+				"amount":       ratDec(pl.amount),
+				"entryCount":   len(pl.entries),
+			})
 		}
-		var poolEntries []int
-		for i := range st.CostEntries {
-			e := &st.CostEntries[i]
-			if e.Status == entryImported && e.Bucket == BucketProduction {
-				if amt, okA := ratFromDecimal(e.Amount); okA {
-					poolRat = ratAdd(poolRat, amt)
-					poolEntries = append(poolEntries, i)
-				}
-			}
-		}
-		pool := ratDec(poolRat)
+		poolTotalStr := ratDec(totalPool)
 
 		sigmaW := ratZero()
 		for _, w := range weights {
@@ -277,42 +358,69 @@ func (s *Service) handleAllocate(w http.ResponseWriter, r *http.Request) {
 			sigmaW = ratAdd(sigmaW, sw)
 		}
 		sigmaStr := ratDec(sigmaW)
+		primaryPoolID := pools[0].poolID
 
 		if ratIsZero(sigmaW) && len(weights) > 0 {
 			// 权重和为零 → 挂起，不发射分摊
 			return platform.Result{Status: http.StatusOK, Body: marshalBody(map[string]any{
-				"status": "suspended", "costPeriodId": p.ID, "poolId": poolID,
-				"poolAmount": pool, "sigmaW": "0", "shares": []any{},
+				"status": "suspended", "costPeriodId": p.ID, "poolId": primaryPoolID,
+				"poolAmount": poolTotalStr, "sigmaW": "0", "shares": []any{},
+				"pools": poolSummaries,
 			})}, nil
 		}
 
-		// 分摊（守恒：可分摊 = Σ share）
+		// 分摊（守恒：每个池 可分摊 = Σ share；跨池合计 == 生产费用合计）
 		var shares []map[string]any
-		for _, w := range weights {
-			share, okS := allocShare(pool, w.Weight, sigmaStr)
-			if !okS {
-				return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(map[string]any{"code": CodeInvalidArgument, "message": "权重和为零，分摊挂起"})}, nil
+		var poolShareCount = make([]int, len(pools))
+		for pi, pl := range pools {
+			poolDec := ratDec(pl.amount)
+			for _, rw := range weights {
+				share, okS := allocShare(poolDec, rw.Weight, sigmaStr)
+				if !okS {
+					return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(map[string]any{"code": CodeInvalidArgument, "message": "权重和为零，分摊挂起"})}, nil
+				}
+				snap := reqSnaps[rw.RequestID] // missing Request/snapshot → empty = unallocated
+				alloc := domain.CostPoolAllocation{
+					Metadata:              metadataOf(auth.RandomID("cpa"), 1, actor, now),
+					CostPeriodID:          p.ID,
+					AllocationRuleVersion: rule.Version,
+					PoolID:                pl.poolID,
+					RequestID:             rw.RequestID,
+					Weight:                rw.Weight,
+					ShareAmount:           share,
+					Bucket:                BucketProduction,
+					Stage:                 pl.stage,
+					StageRole:             pl.stageRole,
+					SalesID:               snap.SalesID,
+					CustomerID:            snap.CustomerID,
+					Channel:               snap.Channel,
+					LineID:                snap.LineID,
+					LineName:              snap.LineName,
+					MachineModel:          snap.MachineModel,
+					Topology:              snap.Topology,
+					ContractID:            snap.ContractID,
+					PolicyVersion:         snap.PolicyVersion,
+					AcceptedAt:            snap.AcceptedAt,
+				}
+				st.CostPoolAllocations = append(st.CostPoolAllocations, alloc)
+				poolShareCount[pi]++
+				shares = append(shares, map[string]any{
+					"requestId": rw.RequestID, "weight": rw.Weight, "shareAmount": share,
+					"allocationId": alloc.ID, "poolId": pl.poolID, "stage": pl.stage, "stageRole": pl.stageRole,
+				})
+				tx.Emit(event(map[string]any{"costPeriodId": p.ID, "poolId": pl.poolID, "shareAmount": share},
+					"CostAllocated", alloc.ID, 1, now, traceID))
 			}
-			alloc := domain.CostPoolAllocation{
-				Metadata:              metadataOf(auth.RandomID("cpa"), 1, actor, now),
-				CostPeriodID:          p.ID,
-				AllocationRuleVersion: rule.Version,
-				PoolID:                poolID,
-				RequestID:             w.RequestID,
-				Weight:                w.Weight,
-				ShareAmount:           share,
-				Bucket:                BucketProduction,
-				Stage:                 StageL1,
-			}
-			st.CostPoolAllocations = append(st.CostPoolAllocations, alloc)
-			shares = append(shares, map[string]any{"requestId": w.RequestID, "weight": w.Weight, "shareAmount": share, "allocationId": alloc.ID})
-			tx.Emit(event(map[string]any{"costPeriodId": p.ID, "poolId": poolID, "shareAmount": share},
-				"CostAllocated", alloc.ID, 1, now, traceID))
+		}
+		for pi := range pools {
+			poolSummaries[pi]["shareCount"] = poolShareCount[pi]
 		}
 
 		// mark pool entries allocated; advance period
-		for _, i := range poolEntries {
-			st.CostEntries[i].Status = entryAllocated
+		for _, pl := range pools {
+			for _, i := range pl.entries {
+				st.CostEntries[i].Status = entryAllocated
+			}
 		}
 		if p.Status == periodEstimated || p.Status == periodImported {
 			p.Status = periodAllocated
@@ -320,13 +428,14 @@ func (s *Service) handleAllocate(w http.ResponseWriter, r *http.Request) {
 		p.UpdatedAt = now
 
 		// conservation: 可分费用 = 已分摊 + 未归属/异常/闲置（差异项）
-		cons := s.conservation(st, p.ID, pool)
+		cons := s.conservation(st, p.ID, poolTotalStr)
 		appendAudit(tx.Identity(), now, actor, "cost.allocate", p.ID, req.Reason, traceID, nil, cons)
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(map[string]any{
-			"status": "allocated", "costPeriodId": p.ID, "poolId": poolID,
-			"ruleVersion": rule.Version, "poolAmount": pool, "sigmaW": sigmaStr,
+			"status": "allocated", "costPeriodId": p.ID, "poolId": primaryPoolID,
+			"pools": poolSummaries, "ruleVersion": rule.Version,
+			"poolAmount": poolTotalStr, "sigmaW": sigmaStr,
 			"shares": shares, "conservation": cons,
-			"baseCharges": baseTotal, "matchesBase": baseTotal != "" && baseTotal == pool,
+			"baseCharges": baseTotal, "matchesBase": baseTotal != "" && baseTotal == poolTotalStr,
 		})}, nil
 	})
 	s.writeResult(w, res, err)

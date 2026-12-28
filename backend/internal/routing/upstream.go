@@ -151,13 +151,17 @@ func (s *Service) ApplyAttempt(st *domain.M3State, tx platform.Tx, in AttemptRec
 		usage.Source = usageMeasured
 	}
 
+	instanceID := in.InstanceID
+	if instanceID == "" {
+		instanceID = s.instanceFor(in.LineID, in.GroupID)
+	}
 	attempt := domain.Attempt{
 		Metadata:         metadataOf(auth.RandomID("att"), 1, "", now),
 		RequestID:        in.RequestID,
 		AttemptNo:        in.AttemptNo,
 		LineID:           in.LineID,
 		GroupID:          in.GroupID,
-		InstanceID:       in.InstanceID,
+		InstanceID:       instanceID,
 		Outcome:          outcome,
 		PartialDelivered: in.Result.PartialDelivered,
 		Usage:            usage,

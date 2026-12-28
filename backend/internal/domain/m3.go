@@ -28,27 +28,27 @@ import "encoding/json"
 // store.State. Empty collections marshal as [] (aligning with IdentityState,
 // M1State and M2State).
 type M3State struct {
-	RoutingProducts    []RoutingProduct        `json:"routingProducts"`
-	SupplyBindings     []SupplyBinding         `json:"supplyBindings"`
-	PolicyVersions     []PolicyVersion         `json:"policyVersions"`
-	RouteDecisions     []RouteDecision         `json:"routeDecisions"`
-	Requests           []Request               `json:"requests"`
-	Attempts           []Attempt               `json:"attempts"`
-	PriceCalendars     []PriceCalendar         `json:"priceCalendars"`
-	TimeBands          []TimeBand              `json:"timeBands"`
-	PriceTiers         []PriceTier             `json:"priceTiers"`
-	DiscountAuths      []DiscountAuthorization `json:"discountAuthorizations"`
-	EmployeeDiscounts  []EmployeeDiscount      `json:"employeeDiscounts"`
-	Usages             []Usage                 `json:"usages"`
-	Charges            []Charge                `json:"charges"`
-	Accounts           []Account               `json:"accounts"`
-	AccountLedgers     []AccountLedgerEntry    `json:"accountLedgers"`
-	UsagePackages      []UsagePackage          `json:"usagePackages"`
-	Reconciliations    []Reconciliation        `json:"reconciliations"`
-	BatchTasks         []BatchTask             `json:"batchTasks"`
-	BatchRows          []BatchRow              `json:"batchRows"`
-	BatchOutputs       []BatchOutput           `json:"batchOutputs"`
-	MockUpstreams      []MockUpstreamConfig    `json:"mockUpstreams"`
+	RoutingProducts   []RoutingProduct        `json:"routingProducts"`
+	SupplyBindings    []SupplyBinding         `json:"supplyBindings"`
+	PolicyVersions    []PolicyVersion         `json:"policyVersions"`
+	RouteDecisions    []RouteDecision         `json:"routeDecisions"`
+	Requests          []Request               `json:"requests"`
+	Attempts          []Attempt               `json:"attempts"`
+	PriceCalendars    []PriceCalendar         `json:"priceCalendars"`
+	TimeBands         []TimeBand              `json:"timeBands"`
+	PriceTiers        []PriceTier             `json:"priceTiers"`
+	DiscountAuths     []DiscountAuthorization `json:"discountAuthorizations"`
+	EmployeeDiscounts []EmployeeDiscount      `json:"employeeDiscounts"`
+	Usages            []Usage                 `json:"usages"`
+	Charges           []Charge                `json:"charges"`
+	Accounts          []Account               `json:"accounts"`
+	AccountLedgers    []AccountLedgerEntry    `json:"accountLedgers"`
+	UsagePackages     []UsagePackage          `json:"usagePackages"`
+	Reconciliations   []Reconciliation        `json:"reconciliations"`
+	BatchTasks        []BatchTask             `json:"batchTasks"`
+	BatchRows         []BatchRow              `json:"batchRows"`
+	BatchOutputs      []BatchOutput           `json:"batchOutputs"`
+	MockUpstreams     []MockUpstreamConfig    `json:"mockUpstreams"`
 }
 
 // MarshalJSON coerces nil collections to [] so a fresh state encodes stably and
@@ -170,10 +170,10 @@ type PolicyVersion struct {
 
 // CandidateScore is the normalized score of one surviving candidate line/group.
 type CandidateScore struct {
-	GroupID        string `json:"groupId,omitempty"`
-	LineID         string `json:"lineId,omitempty"`
+	GroupID         string `json:"groupId,omitempty"`
+	LineID          string `json:"lineId,omitempty"`
 	NormalizedScore string `json:"normalizedScore"` // 0..1 decimal
-	CacheEstimate  string `json:"cacheEstimate,omitempty"`
+	CacheEstimate   string `json:"cacheEstimate,omitempty"`
 }
 
 // ExclusionReason records why a candidate was filtered out (T09 智能切换记录
@@ -190,14 +190,14 @@ type ExclusionReason struct {
 // estimate, chosen group and alternates under the applicable policy version.
 type RouteDecision struct {
 	Metadata
-	RequestID     string            `json:"requestId"`
-	PolicyVersion string            `json:"policyVersion"`
-	Candidates    []CandidateScore  `json:"candidates"`
-	Exclusions    []ExclusionReason `json:"exclusions"`
-	ChosenGroup   string            `json:"chosenGroup,omitempty"`
-	AlternateGroups []string        `json:"alternateGroups,omitempty"`
-	CacheEstimate string            `json:"cacheEstimate,omitempty"`
-	DecidedAt     string            `json:"decidedAt"`
+	RequestID       string            `json:"requestId"`
+	PolicyVersion   string            `json:"policyVersion"`
+	Candidates      []CandidateScore  `json:"candidates"`
+	Exclusions      []ExclusionReason `json:"exclusions"`
+	ChosenGroup     string            `json:"chosenGroup,omitempty"`
+	AlternateGroups []string          `json:"alternateGroups,omitempty"`
+	CacheEstimate   string            `json:"cacheEstimate,omitempty"`
+	DecidedAt       string            `json:"decidedAt"`
 }
 
 // PriceSnapshot is the frozen price card at request acceptance (R5 受理时间锁价,
@@ -205,7 +205,7 @@ type RouteDecision struct {
 type PriceSnapshot struct {
 	PriceBaseID      string          `json:"priceBaseId"`
 	PriceBaseVersion string          `json:"priceBaseVersion"`
-	AcceptedAt       string          `json:"acceptedAt"` // 受理时间（锁价基准）
+	AcceptedAt       string          `json:"acceptedAt"`     // 受理时间（锁价基准）
 	UnitInputRate    string          `json:"unitInputRate"`  // 未命中价 元/百万
 	UnitHitRate      string          `json:"unitHitRate"`    // 命中价
 	UnitOutputRate   string          `json:"unitOutputRate"` // 输出价
@@ -234,6 +234,24 @@ type Request struct {
 	AcceptedAt    string        `json:"acceptedAt"`
 	BudgetHold    string        `json:"budgetHold,omitempty"` // 预算预占（decimal）
 	Status        string        `json:"status"`
+
+	// ---- M5-T16 acceptance-time attribution snapshots (all omitempty/backward-compatible) ----
+	// Filled once at request acceptance from the then-current M2 contract / M1 line-resource
+	// state. They never drift when a sales owner is reassigned or a line is renamed. Old
+	// persisted Requests without these fields decode to "" = unknown / 未归属 and MUST NOT be
+	// backfilled from current configuration.
+	SalesID           string `json:"salesId,omitempty"`           // M2 Contract.SalesID at acceptance
+	CustomerID        string `json:"customerId,omitempty"`        // M2 Contract.CustomerID at acceptance
+	Channel           string `json:"channel,omitempty"`           // M3 Account.Channel at acceptance
+	LineID            string `json:"lineId,omitempty"`            // M1 Line.ID
+	LineName          string `json:"lineName,omitempty"`          // M1 Line.Name at acceptance (rename-safe label)
+	GroupID           string `json:"groupId,omitempty"`           // routing candidate group / supply pool
+	ResourceGroupID   string `json:"resourceGroupId,omitempty"`   // M1 ResourceGroup.ID
+	ResourceGroupRole string `json:"resourceGroupRole,omitempty"` // full | p | d | kv
+	ResourceBatchID   string `json:"resourceBatchId,omitempty"`   // M1 Allocation.DeliveryID
+	MachineModel      string `json:"machineModel,omitempty"`      // M1 ResourceGroup.Machine at acceptance
+	Topology          string `json:"topology,omitempty"`          // M1 Line/Recipe topology: mixed | split
+	PolicyVersion     string `json:"policyVersion,omitempty"`     // routing PolicyVersion at acceptance
 }
 
 // Attempt is one execution attempt within a Request (T11 成本追到各次尝试).
@@ -393,17 +411,17 @@ type Charge struct {
 // Status: active | suspended | closed.
 type Account struct {
 	Metadata
-	Channel       string `json:"channel"` // open | internal | enterprise
-	TenantID      string `json:"tenantId,omitempty"`
-	CostCenterID  string `json:"costCenterId,omitempty"`
-	EnterpriseID  string `json:"enterpriseId,omitempty"`
-	Balance       string `json:"balance,omitempty"`
-	Credit        string `json:"credit,omitempty"`    // 企业月结信用额度
-	Budget        string `json:"budget,omitempty"`    // 内部成本中心预算
-	Hold          string `json:"hold,omitempty"`      // 预占
-	Available     string `json:"available,omitempty"` // 可用
-	Currency      string `json:"currency"`
-	Status        string `json:"status"`
+	Channel      string `json:"channel"` // open | internal | enterprise
+	TenantID     string `json:"tenantId,omitempty"`
+	CostCenterID string `json:"costCenterId,omitempty"`
+	EnterpriseID string `json:"enterpriseId,omitempty"`
+	Balance      string `json:"balance,omitempty"`
+	Credit       string `json:"credit,omitempty"`    // 企业月结信用额度
+	Budget       string `json:"budget,omitempty"`    // 内部成本中心预算
+	Hold         string `json:"hold,omitempty"`      // 预占
+	Available    string `json:"available,omitempty"` // 可用
+	Currency     string `json:"currency"`
+	Status       string `json:"status"`
 }
 
 // AccountLedgerEntry is an immutable account ledger row (不可变账本, T19 流水).
@@ -439,10 +457,10 @@ type UsagePackage struct {
 
 // ReconciliationItem is one difference row of a reconciliation (对账差异项).
 type ReconciliationItem struct {
-	Kind   string `json:"kind"` // usage | charge | ledger | pending
+	Kind    string `json:"kind"`    // usage | charge | ledger | pending
 	ItemKey string `json:"itemKey"` // 差异项键（账本/费用行引用）
-	Amount string `json:"amount"`
-	Diff   string `json:"diff,omitempty"`
+	Amount  string `json:"amount"`
+	Diff    string `json:"diff,omitempty"`
 }
 
 // Reconciliation reconciles usage/charge/ledger per channel (T19 三渠道可追踪,
@@ -478,13 +496,13 @@ type BatchTask struct {
 // result on retry (成功行不重复生产); cancel stops only not-yet-run rows.
 type BatchRow struct {
 	Metadata
-	BatchTaskID   string `json:"batchTaskId"`
-	RowNo         int    `json:"rowNo"`
-	IdempotencyKey string `json:"idempotencyKey"` // 行键
-	RequestID     string `json:"requestId,omitempty"` // 成功结果复用
-	Status        string `json:"status"`
-	RetryCount    int    `json:"retryCount"`
-	FailureReason string `json:"failureReason,omitempty"`
+	BatchTaskID    string `json:"batchTaskId"`
+	RowNo          int    `json:"rowNo"`
+	IdempotencyKey string `json:"idempotencyKey"`      // 行键
+	RequestID      string `json:"requestId,omitempty"` // 成功结果复用
+	Status         string `json:"status"`
+	RetryCount     int    `json:"retryCount"`
+	FailureReason  string `json:"failureReason,omitempty"`
 }
 
 // BatchOutput guards result-file download by permission (T12 结果按权限下载,
