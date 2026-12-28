@@ -1,0 +1,11 @@
+{
+  "before": "产能台账 产能锁定 容量管理 容量管理 产线容量快照：输入/输出 Token/s、联合瓶颈、可售净额与场景切换 读取容量快照 按产线 ID 读取（lineId, scenario, start, end）联合瓶颈与可售净额 读取快照 显示模",
+  "rootChildren": 0,
+  "textLen": 0,
+  "exceptions": [
+    "TypeError: Cannot read properties of undefined (reading 'toLocaleString')     at DN (http://localhost:18082/assets/index-CO3uQXms.js:80:101981)"
+  ],
+  "http": [],
+  "url": "/capacity/snapshot",
+  "crumb": ""
+}

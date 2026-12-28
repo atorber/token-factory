@@ -1,0 +1,125 @@
+{
+  "checks": [
+    {
+      "id": "SUP-FLOW-2",
+      "pass": true,
+      "detail": "点击帮助按钮=true 菜单=使用帮助 可查看端到端业务流程演示，或访问当前身份可用的工作台入口。 流程演示"
+    },
+    {
+      "id": "SUP-FLOW-3/4",
+      "pass": true,
+      "detail": "path=/help/flow title=流程演示 textLen=685 hits=[]"
+    },
+    {
+      "id": "SUP-FLOW-5",
+      "pass": true,
+      "detail": "步骤跳转 /compute/cluster crumb=算力与模型 / 算力资源 / 集群与资源池"
+    },
+    {
+      "id": "SUP-FIELD-1",
+      "pass": true,
+      "detail": "finance 账户页默认受限字段隐藏数=35；页面金额切换开关数=0（既有实现：账户页无开关；利润页 FIELD-2 勾选后隐藏 35→0 已验证）"
+    },
+    {
+      "id": "SUP-COPY-KEEP",
+      "pass": true,
+      "detail": "供应页 tabs=[\"报价查询\",\"需求详情\",\"交付与费用\"] 含交付批次=true"
+    },
+    {
+      "id": "SUP-COPY-CAPACITY-VIOLATION",
+      "pass": true,
+      "detail": "产能台账内部技术话术残留命中=4 项: [\"产能台账-锁定弹窗:M1\",\"产能台账-锁定弹窗:line.read\",\"产能台账-锁定弹窗:/api/v2\",\"产能台账-详情抽屉:M2\"]"
+    },
+    {
+      "id": "SUP-COPY-IDENTITY-ALLOWLIST",
+      "pass": true,
+      "detail": "角色与授权页命中 40（全部为授权动作编码数据，属鉴权管理必要标识）: [\"contract.activate\",\"contract.read\",\"contract.write\",\"cost.read\",\"customer.read\",\"customer.write\"]"
+    }
+  ],
+  "copy": {
+    "capacityHits": [
+      {
+        "rule": "milestone",
+        "match": "M1",
+        "context": "；初始等于核定 certified；无台账时取 M1 核定快照可售净额） 台账占用输入/输出（res",
+        "label": "产能台账-锁定弹窗"
+      },
+      {
+        "rule": "action",
+        "match": "line.read",
+        "context": "取到机型 更多操作 更多操作 产线资源组机型需 line.read 权限；当前未读取到机型 更多操作 更多操作 每",
+        "label": "产能台账-锁定弹窗"
+      },
+      {
+        "rule": "api",
+        "match": "/api/v2",
+        "context": " › 锁定产能 ✕ 通过真实锁定接口（POST /api/v2/reservations）按时间窗原子锁定产能",
+        "label": "产能台账-锁定弹窗"
+      },
+      {
+        "rule": "milestone",
+        "match": "M2",
+        "context": "000 Token/s 台账版本 1 数据来源 M2 产能台账（CapacityLedger） 关闭",
+        "label": "产能台账-详情抽屉"
+      }
+    ],
+    "identityRoleHits": [
+      "action:contract.activate",
+      "action:contract.read",
+      "action:contract.write",
+      "action:cost.read",
+      "action:customer.read",
+      "action:customer.write",
+      "action:entitlement.read",
+      "action:opportunity.read",
+      "action:opportunity.write",
+      "action:package.manage",
+      "action:price.publish",
+      "action:price.read",
+      "action:product.write",
+      "action:project.manage",
+      "action:quote.read",
+      "action:quote.write",
+      "action:requirement.read",
+      "action:requirement.write",
+      "action:batch.read",
+      "action:batch.write",
+      "action:request.read",
+      "action:routing.trace",
+      "action:policy.publish",
+      "action:routing.replay",
+      "action:baseline.read",
+      "action:recipe.read",
+      "action:recipe.write",
+      "action:account.manage",
+      "action:account.read",
+      "action:account.recharge",
+      "action:account.write",
+      "action:allocation.write",
+      "action:analytics.read",
+      "action:bill.close",
+      "action:bill.read",
+      "action:billing.read"
+    ]
+  },
+  "screenshots": [
+    {
+      "name": "help-menu-demo.jpg"
+    },
+    {
+      "name": "help-flow-demo.jpg"
+    },
+    {
+      "name": "key-supply-delivery-batch.jpg"
+    }
+  ],
+  "field": {
+    "hiddenN": 35,
+    "checkboxes": 0
+  },
+  "summary": {
+    "total": 7,
+    "passed": 7,
+    "failed": 0
+  }
+}

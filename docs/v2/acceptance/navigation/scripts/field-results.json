@@ -1,0 +1,55 @@
+{
+  "base": "http://localhost:18085",
+  "checks": [
+    {
+      "id": "FIELD-API-0 member",
+      "pass": true,
+      "detail": "status=201"
+    },
+    {
+      "id": "FIELD-API-1 grant",
+      "pass": true,
+      "detail": "status=201 {\"action\":\"request.read\",\"actorId\":\"usr-ops-1\",\"createdAt\":\"2026-12-28T09:34:37Z\",\"department\":\"dept-default\",\"effect\":\"allow\",\"factoryId\":\"factory-default\",\"fi"
+    },
+    {
+      "id": "FIELD-API-2 list-own-tenant-200",
+      "pass": true,
+      "detail": "status=200 rows=3"
+    },
+    {
+      "id": "FIELD-API-3 whitelist-fields-only",
+      "pass": true,
+      "detail": "返回字段=[\"id\",\"status\",\"tenantId\"] (允许 id,tenantId,status)"
+    },
+    {
+      "id": "FIELD-API-4 tenant-isolated",
+      "pass": true,
+      "detail": "仅含 t-gx，无 t-cmb"
+    },
+    {
+      "id": "FIELD-API-5 cross-tenant-403",
+      "pass": true,
+      "detail": "status=403"
+    },
+    {
+      "id": "FIELD-API-6 disallowed-field-403",
+      "pass": true,
+      "detail": "status=403 {\"code\":\"FORBIDDEN\",\"message\":\"请求了无权访问的字段\",\"traceId\":\"trace-c26e4640\",\"retryable\":false,\"details\":{}"
+    },
+    {
+      "id": "FIELD-API-7 requested-subset-200",
+      "pass": true,
+      "detail": "status=200 fields=[\"id\",\"status\"]"
+    },
+    {
+      "id": "FIELD-API-8 no-sensitive",
+      "pass": true,
+      "detail": "响应无明文 Key/提示词/口令"
+    }
+  ],
+  "summary": {
+    "total": 9,
+    "passed": 9,
+    "failed": 0
+  }
+}

@@ -29,9 +29,9 @@ export const ROLES = [
   { key: 'finance', label: '财务 finance', sub: 'usr-finance', usr: 'usr-finance', name: '财务', role: 'finance', avatar: '财', kind: 'ops' },
   { key: 'owner', label: '负责人 owner', sub: 'usr-owner', usr: 'usr-owner', name: '负责人', role: 'owner', avatar: '负', kind: 'ops' },
   { key: 'dispatcher', label: '调度 dispatcher', sub: 'usr-dispatcher', usr: 'usr-dispatcher', name: '调度', role: 'dispatcher', avatar: '调', kind: 'ops' },
-  { key: 'developer', label: '企业开发者 developer', sub: 'usr-developer', usr: 'usr-developer', name: '开发者', role: 'developer', avatar: '开', kind: 'tenant' },
-  { key: 'tenant_admin', label: '企业管理员 tenant_admin', sub: 'usr-tenant-admin', usr: 'usr-tenant-admin', name: '企业管理员', role: 'tenant_admin', avatar: '企', kind: 'tenant' },
-  { key: 'tenant_finance', label: '企业财务 tenant_finance', sub: 'usr-tenant-finance', usr: 'usr-tenant-finance', name: '企业财务', role: 'tenant_finance', avatar: '企', kind: 'tenant' },
+  { key: 'developer', label: '企业开发者 developer', sub: 'usr-developer', usr: 'usr-developer', name: '开发者', role: 'developer', tid: 't-gx', tname: '国信证券', avatar: '开', kind: 'tenant' },
+  { key: 'tenant_admin', label: '企业管理员 tenant_admin', sub: 'usr-tenant-admin', usr: 'usr-tenant-admin', name: '企业管理员', role: 'tenant_admin', tid: 't-gx', tname: '国信证券', avatar: '企', kind: 'tenant' },
+  { key: 'tenant_finance', label: '企业财务 tenant_finance', sub: 'usr-tenant-finance', usr: 'usr-tenant-finance', name: '企业财务', role: 'tenant_finance', tid: 't-gx', tname: '国信证券', avatar: '企', kind: 'tenant' },
 ];
 
 export function claimsFor(role) {

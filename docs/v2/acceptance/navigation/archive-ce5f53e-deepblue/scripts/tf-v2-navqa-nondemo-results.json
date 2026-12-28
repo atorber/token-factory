@@ -1,0 +1,45 @@
+{
+  "base": "http://localhost:18083",
+  "assertions": [
+    {
+      "id": "NONDEMO-1-login-home",
+      "pass": true,
+      "detail": "登录后 path=/system/factory crumb=系统管理 / 组织与权限 / 工厂 textLen=184"
+    },
+    {
+      "id": "NONDEMO-2-no-demo-chrome",
+      "pass": true,
+      "detail": "无演示切换/重置/流程演示文案"
+    },
+    {
+      "id": "NONDEMO-3-system-group",
+      "pass": true,
+      "detail": "分组=[\"商务管理\",\"算力与模型\",\"生产与产能\",\"生产调度\",\"系统管理\"] items=[\"组织与权限\",\"告警中心\",\"审计日志\"]"
+    },
+    {
+      "id": "NONDEMO-4-no-help-flow",
+      "pass": true,
+      "detail": "非演示顶栏: {\"hasHelp\":false,\"hasFlowText\":false,\"hasSearch\":true,\"hasNotify\":true,\"hasProfile\":true}"
+    },
+    {
+      "id": "NONDEMO-5-ops-flow-denied",
+      "pass": true,
+      "detail": "path=/help/flow text=当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    {
+      "id": "NONDEMO-7-no-flow-chrome",
+      "pass": true,
+      "detail": "非演示流程路由不渲染流程演示标签栏/按钮: {\"tabs\":[],\"back\":false}"
+    },
+    {
+      "id": "NONDEMO-6-deeplink-reload",
+      "pass": true,
+      "detail": "direct=/system/members reload=/system/members crumb=系统管理 / 组织与权限 / 人员"
+    }
+  ],
+  "summary": {
+    "total": 7,
+    "passed": 7,
+    "failed": 0
+  }
+}

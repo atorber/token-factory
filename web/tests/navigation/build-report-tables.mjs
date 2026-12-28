@@ -6,10 +6,12 @@ const resPath = process.argv[2];
 const fieldPath = process.argv[3];
 const nondemoPath = process.argv[4];
 const probePath = process.argv[5];
+const uiPath = process.argv[6];
 const r = JSON.parse(readFileSync(resPath, 'utf8'));
 const field = fieldPath ? JSON.parse(readFileSync(fieldPath, 'utf8')) : null;
 const nondemo = nondemoPath ? JSON.parse(readFileSync(nondemoPath, 'utf8')) : null;
 const probe = probePath ? JSON.parse(readFileSync(probePath, 'utf8')) : null;
+const ui = uiPath ? JSON.parse(readFileSync(uiPath, 'utf8')) : null;
 
 const lines = [];
 const P = (...a) => lines.push(...a);
@@ -19,15 +21,24 @@ const roleOkPages = (rec) => Object.entries(rec.pages || {}).filter(([, p]) => p
 const roleBadPages = (rec) => Object.entries(rec.pages || {}).filter(([, p]) => !pageOk(p)).map(([id, p]) => ({ id, issues: p.issues, clicked: p.clicked }));
 
 P('## 角色 × 授权功能可达矩阵（摘要）', '');
-P('| 角色 | claims role / 类型 | 期望可见分组（固定顺序） | 期望授权路由数 | 实际遍历通过 / 失败 | 首页落地 | 说明 |');
-P('|---|---|---|---|---|---|---|');
+P('| 角色 | claims role / 类型 | 期望可见分组（固定顺序） | 单项提升 | 默认展开组 | 期望授权路由数 | 实际遍历通过 / 失败 | 首页落地 | 说明 |');
+P('|---|---|---|---|---|---|---|---|---|');
 for (const [k, v] of Object.entries(r.roles)) {
   const expectedRoutes = v.expected.visibleRoutes;
   const okPages = roleOkPages(v).filter(x => expectedRoutes.includes(x));
   const badPages = roleBadPages(v).filter(x => expectedRoutes.includes(x));
   const groups = v.expected.groups.map(g => g.group).join(' > ') || '（空）';
   const homeOk = v.home && v.home.issues && v.home.issues.length === 0 && !badPages.length;
-  P(`| ${k} | ${v.claims.role} / ${v.isEnterpriseRole ? '企业控制台' : '工厂'} | ${groups} | ${expectedRoutes.length} | ${okPages.length} / ${badPages.length} | ${v.home?.pathname || '-'}${v.home?.issues?.length ? '（' + v.home.issues.join(';').slice(0, 80) + '）' : ''} | ${badPages.length ? '失败：' + badPages.map(b => b.id).join(',') : (v.isEnterpriseRole ? '企业控制台独立' : 'OK')} |`);
+  P(`| ${k} | ${v.claims.role} / ${v.isEnterpriseRole ? '企业控制台' : '工厂'} | ${groups} | ${(v.promoted || []).map(p => p.tx).join('、') || '—'} | ${JSON.stringify(v.collapse?.defaultExpanded || [])} | ${expectedRoutes.length} | ${okPages.length} / ${badPages.length} | ${v.home?.pathname || '-'}${v.home?.issues?.length ? '（' + v.home.issues.join(';').slice(0, 80) + '）' : ''} | ${badPages.length ? '失败：' + badPages.map(b => b.id).join(',') : (v.isEnterpriseRole ? '企业控制台独立' : 'OK')} |`);
+}
+P('');
+P('## 单项提升直达项与默认折叠矩阵', '');
+P('| 角色 | 期望顶层节点（分组 / 直达项） | 实际顶层节点 | 单项提升项 | 默认展开组 |');
+P('|---|---|---|---|---|');
+for (const [k, v] of Object.entries(r.roles)) {
+  const expTop = (v.expected.rendered || []).map(n => n.type === 'item' ? `[直达]${n.tx}` : `[组]${n.group}`).join(' / ');
+  const domTop = (v.topNodes || []).map(n => n.type === 'item' ? `[直达]${n.item}` : `[组]${n.group}`).join(' / ');
+  P(`| ${k} | ${expTop || '—'} | ${domTop || '—'} | ${(v.promoted || []).map(p => p.tx).join('、') || '—'} | ${JSON.stringify(v.collapse?.defaultExpanded ?? null)} |`);
 }
 P('');
 
@@ -121,6 +132,14 @@ if (probe) {
 }
 P('');
 
+if (ui) {
+  P('## UI 专项断言（滚动/样式/图标/搜索/通知/个人中心/产能台账/窄屏/企业回归）', '');
+  P(`- 总计 ${ui.summary.total}；通过 ${ui.summary.passed}；失败 ${ui.summary.failed}`);
+  for (const a of ui.assertions) P(`- ${a.pass ? '✅' : '❌'} ${a.id}：${String(a.detail).replace(/\|/g, '/').slice(0, 260)}`);
+  if (ui.capacity) P('- 产能台账采集：' + JSON.stringify({ path: ui.capacity.path, url: ui.capacity.url, crumb: ui.capacity.crumb, apis: ui.capacity.apis, http: ui.capacity.http, labels: ui.capacity.labelsOnLedger }).slice(0, 600));
+  P('');
+}
+
 P('## 截图清单（`docs/v2/acceptance/navigation/screenshots/`）', '');
 P('| 文件 | 说明 |');
 P('|---|---|');
@@ -136,17 +155,18 @@ const shotDesc = (n) => {
   return '证据截图';
 };
 for (const s of r.screenshots) P(`| ${s.name} | ${shotDesc(s.name)} |`);
+if (ui) for (const s of (ui.screenshots || [])) if (!r.screenshots.some(x => x.name === s.name)) P(`| ${s.name} | ${shotDesc(s.name)}（UI 专项） |`);
 P('');
 
 P('## 全部断言汇总', '');
 P(`- 总计 ${r.summary.total}；通过 ${r.summary.passed}；失败 ${r.summary.failed}（失败均为已登记缺陷/脚本旧标签漂移，见 QA-report 缺陷清单）。`);
-const fails = r.assertions.filter(a => !a.pass);
+const fails = r.assertions.filter(a => !a.pass).concat((ui ? ui.assertions.filter(a => !a.pass).map(a => ({ ...a, id: 'UI:' + a.id })) : []));
 if (fails.length) {
   P('| 断言 | 组 | 详情 |');
   P('|---|---|---|');
   for (const f of fails) P(`| ${f.id} | ${f.group} | ${String(f.detail).replace(/\|/g, '/').slice(0, 220)} |`);
 }
 
-const outPath = process.argv[6] || '/tmp/tf-v2-navqa-report-tables.md';
+const outPath = process.argv[7] || '/tmp/tf-v2-navqa-report-tables.md';
 writeFileSync(outPath, lines.join('\n'));
 console.log('wrote', outPath, 'lines', lines.length);

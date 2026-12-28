@@ -103,37 +103,85 @@ export function diagnosticsOf(cdp) {
   return { consoleErrors, exceptions, logErrors, httpErrors, streamErrors };
 }
 
-// 从 DOM 抽取侧边导航结构（兼容折叠分组）。返回按渲染顺序的分组/条目。
+// 从 DOM 抽取侧边导航结构：区分多入口分组节点与单项提升的顶层直达项，保留渲染顺序。
 export async function snapshotNav(cdp) {
   return cdp.eval(`(() => {
     const side = document.querySelector('.side-nav, aside nav, aside');
-    if (!side) return { groups: [], raw: '' };
-    const groupEls = [...side.querySelectorAll('.nav-group, details, section, [data-nav-group]')];
-    const groups = [];
-    for (const g of groupEls) {
-      const headerEl = g.querySelector('.gt, .nav-group-title, .group-title, summary, [data-nav-group-header]');
-      const items = [...g.querySelectorAll('.nav-item, [data-nav-item]')];
-      const mapped = items.map(b => {
-        const cs = getComputedStyle(b);
-        return {
-          label: (b.querySelector('.tx')?.textContent || b.textContent || '').trim(),
-          title: (b.title || '').trim(),
-          badge: (b.querySelector('.bd, .badge')?.textContent || '').trim(),
-          active: b.classList.contains('active') || b.getAttribute('aria-current') === 'page',
-          visible: !(b.hidden || cs.display === 'none' || cs.visibility === 'hidden'),
-        };
-      }).filter(x => x.label || x.title);
+    if (!side) return { nodes: [], groups: [], directItems: [], raw: '' };
+    const itemInfo = (b) => {
+      const cs = getComputedStyle(b);
+      const iconEl = b.querySelector('.ic, .nav-ico, .nav-icon, svg');
+      const iconText = (b.querySelector('.ic, .nav-ico, .nav-icon')?.textContent || '').trim();
+      const svg = b.querySelector('svg');
+      return {
+        label: (b.querySelector('.tx')?.textContent || b.textContent || '').trim(),
+        title: (b.title || '').trim(),
+        badge: (b.querySelector('.bd, .badge')?.textContent || '').trim(),
+        active: b.classList.contains('active') || b.getAttribute('aria-current') === 'page',
+        visible: !(b.hidden || cs.display === 'none' || cs.visibility === 'hidden' || b.offsetParent === null),
+        hasSvg: !!svg,
+        iconHtml: iconEl ? iconEl.outerHTML.slice(0, 220) : '',
+        iconText,
+        href: b.getAttribute('href') || '',
+        className: b.className,
+      };
+    };
+    const isDirectGroupEl = (el) => el.matches('.nav-group.nav-direct, .nav-direct, [data-nav-direct]');
+    const isGroupEl = (el) => el.matches('.nav-group, details, section, [data-nav-group]') && !isDirectGroupEl(el);
+    const isItemEl = (el) => el.matches('.nav-item, [data-nav-item]');
+    const headerOf = (g) => g.querySelector('.nav-parent, .gt, .nav-group-title, .group-title, summary, [data-nav-group-header]');
+    const extractGroup = (g) => {
+      const h = headerOf(g);
+      const headerInfo = h ? itemInfo(h) : null;
+      const items = [...g.querySelectorAll('.nav-item, [data-nav-item]')].filter(el => el !== h && !el.matches('.nav-parent, .gt')).map(itemInfo).filter(x => x.label || x.title);
+      const headerText = (h?.querySelector('.tx, .gt-text')?.textContent || h?.textContent || '').trim();
       const collapsed = g.classList.contains('is-collapsed') || g.classList.contains('collapsed') ||
-        headerEl?.getAttribute('aria-expanded') === 'false' || (g.tagName === 'DETAILS' && !g.open);
-      groups.push({
-        group: (headerEl?.querySelector('.gt-text')?.textContent || headerEl?.textContent || '').trim().replace(/[▾▸▼▶+\\-−\\s]+$/g, '').trim(),
+        h?.getAttribute('aria-expanded') === 'false' || (g.tagName === 'DETAILS' && !g.open);
+      return {
+        type: 'group',
+        group: headerText.replace(/[▾▸▼▶+\\-−\\s]+$/g, '').trim(),
         groupId: g.id || '',
         collapsed,
-        expandedAttr: headerEl?.getAttribute('aria-expanded'),
-        items: mapped,
-      });
+        expandedAttr: h?.getAttribute('aria-expanded'),
+        hasArrow: !!g.querySelector('.gt-arrow, .arrow, .chevron'),
+        headerIcon: headerInfo,
+        items,
+      };
+    };
+    const nodes = [];
+    const classify = (el) => {
+      if (isDirectGroupEl(el)) {
+        const b = el.querySelector('.nav-item, [data-nav-item]');
+        if (b) { const it = itemInfo(b); if (it.label || it.title) nodes.push({ type: 'item', group: '', promoted: true, item: it }); }
+      } else if (isGroupEl(el)) nodes.push(extractGroup(el));
+      else if (isItemEl(el)) { const it = itemInfo(el); if (it.label || it.title) nodes.push({ type: 'item', group: '', promoted: true, item: it }); }
+      else {
+        for (const child of [...(el.children || [])]) {
+          if (isDirectGroupEl(child)) {
+            const b = child.querySelector('.nav-item, [data-nav-item]');
+            if (b) { const it = itemInfo(b); if (it.label || it.title) nodes.push({ type: 'item', group: '', promoted: true, item: it }); }
+          } else if (isGroupEl(child)) nodes.push(extractGroup(child));
+          else if (isItemEl(child)) { const it = itemInfo(child); if (it.label || it.title) nodes.push({ type: 'item', group: '', promoted: true, item: it }); }
+        }
+      }
+    };
+    for (const el of [...side.children]) classify(el);
+    if (!nodes.length) {
+      for (const g of [...side.querySelectorAll('.nav-group, details, section, [data-nav-group]')]) {
+        if (isDirectGroupEl(g)) {
+          const b = g.querySelector('.nav-item, [data-nav-item]');
+          if (b) { const it = itemInfo(b); if (it.label || it.title) nodes.push({ type: 'item', group: '', promoted: true, item: it }); }
+        } else nodes.push(extractGroup(g));
+      }
+      for (const b of [...side.querySelectorAll('.nav-item, [data-nav-item]')]) {
+        if (!b.closest('.nav-group, details, section, [data-nav-group]')) {
+          const it = itemInfo(b); if (it.label || it.title) nodes.push({ type: 'item', group: '', promoted: true, item: it });
+        }
+      }
     }
-    return { groups, raw: side.innerText };
+    const groups = nodes.filter(n => n.type === 'group').map(n => ({ group: n.group, groupId: n.groupId, collapsed: n.collapsed, expandedAttr: n.expandedAttr, hasArrow: n.hasArrow, headerIcon: n.headerIcon, items: n.items }));
+    const directItems = nodes.filter(n => n.type === 'item').map(n => n.item);
+    return { nodes, groups, directItems, raw: side.innerText };
   })()`);
 }
 
@@ -143,8 +191,8 @@ export async function toggleGroup(cdp, groupName, forceCollapse = null) {
     if (!side) return false;
     const want = ${JSON.stringify(groupName)};
     for (const g of [...side.querySelectorAll('.nav-group, details, section, [data-nav-group]')]) {
-      const h = g.querySelector('.gt, .nav-group-title, .group-title, summary, [data-nav-group-header]');
-      const txt = (h?.querySelector('.gt-text')?.textContent || h?.textContent || '').trim().replace(/[▾▸▼▶+\\-−\\s]+$/g, '').trim();
+      const h = g.querySelector('.nav-parent, .gt, .nav-group-title, .group-title, summary, [data-nav-group-header]');
+      const txt = (h?.querySelector('.tx, .gt-text')?.textContent || h?.textContent || '').trim().replace(/[▾▸▼▶+\\-−\\s]+$/g, '').trim();
       if (txt !== want) continue;
       const collapsed = g.classList.contains('is-collapsed') || g.classList.contains('collapsed') || h?.getAttribute('aria-expanded') === 'false';
       const desired = ${forceCollapse === null ? 'null' : forceCollapse ? 'true' : 'false'};
@@ -156,26 +204,49 @@ export async function toggleGroup(cdp, groupName, forceCollapse = null) {
   })()`);
 }
 
-export async function clickNavByLabel(cdp, label) {
-  const clicked = await cdp.eval(`(() => {
+export async function clickEntry(cdp, label, groupName = '') {
+  const step = (expand) => cdp.eval(`(() => {
     const side = document.querySelector('.side-nav, aside nav, aside');
-    if (!side) return false;
+    if (!side) return { clicked: false, expanded: false };
     const want = ${JSON.stringify(label)};
-    const b = [...side.querySelectorAll('.nav-item, [data-nav-item] a, [data-nav-item]')].find(el => {
+    const findItem = () => [...side.querySelectorAll('.nav-item, [data-nav-item]')].find(el => {
       const tx = (el.querySelector('.tx')?.textContent || el.textContent || '').trim();
-      return tx === want || (el.title || '').trim() === want;
+      const title = (el.title || '').trim();
+      const cs = getComputedStyle(el);
+      if (el.hidden || cs.display === 'none' || cs.visibility === 'hidden' || el.offsetParent === null) return false;
+      return tx === want || title === want;
     });
-    if (!b) return false;
+    let b = findItem();
+    if (!b && ${expand ? 'true' : 'false'}) {
+      const gWant = ${JSON.stringify(groupName)};
+      for (const g of [...side.querySelectorAll('.nav-group, details, section, [data-nav-group]')]) {
+        const h = g.querySelector('.nav-parent, .gt, .nav-group-title, .group-title, summary, [data-nav-group-header]');
+        const txt = (h?.querySelector('.tx, .gt-text')?.textContent || h?.textContent || '').trim().replace(/[▾▸▼▶+\\-−\\s]+$/g, '').trim();
+        const collapsed = g.classList.contains('is-collapsed') || g.classList.contains('collapsed') || h?.getAttribute('aria-expanded') === 'false' || (g.tagName === 'DETAILS' && !g.open);
+        if (txt === gWant && collapsed) {
+          (h || g.firstElementChild)?.click();
+          if (g.tagName === 'DETAILS') g.open = true;
+          return { clicked: false, expanded: true };
+        }
+      }
+    }
+    if (!b) return { clicked: false, expanded: false };
     b.click();
-    return true;
+    return { clicked: true, expanded: false };
   })()`);
-  if (clicked) await sleep(500);
-  return clicked;
+  let r = await step(true);
+  if (r.expanded) { await sleep(180); r = await step(false); }
+  if (r.clicked) await sleep(450);
+  return r.clicked;
+}
+
+export async function clickNavByLabel(cdp, label) {
+  return clickEntry(cdp, label, '');
 }
 
 export async function clickTab(cdp, label) {
   const clicked = await cdp.eval(`(() => {
-    const tabs = [...document.querySelectorAll('.entry-tabs [role="tab"], .tabs [role="tab"], .tabs button')];
+    const tabs = [...document.querySelectorAll('.entry-tabs [role="tab"]')];
     const b = tabs.find(x => (x.textContent || '').trim() === ${JSON.stringify(label)});
     if (!b) return false;
     b.click();
@@ -192,7 +263,7 @@ export async function pageInfo(cdp) {
     const head = document.querySelector('.page-head .ph-t, .page-head h1, .page-head h2, h1, .page-title');
     const errAlerts = [...document.querySelectorAll('.alert.err')].map(e => (e.innerText || '').trim()).filter(Boolean);
     const warnAlerts = [...document.querySelectorAll('.alert.warn')].map(e => (e.innerText || '').trim()).filter(Boolean);
-    const tabs = [...document.querySelectorAll('.entry-tabs [role="tab"], .tabs [role="tab"]')].map(x => ({
+    const tabs = [...document.querySelectorAll('.entry-tabs [role="tab"]')].map(x => ({
       label: (x.textContent || '').trim(), selected: x.getAttribute('aria-selected') === 'true' || x.classList.contains('on'),
     }));
     const buttons = [...document.querySelectorAll('main button, .content button')].filter(b => {

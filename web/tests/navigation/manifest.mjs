@@ -40,6 +40,7 @@ export function loadActionMaps() {
     m3Actions: parseObjectLiteral(src, 'm3Actions'),
     m4Actions: parseObjectLiteral(src, 'm4Actions'),
   };
+  try { maps.enterpriseActions = parseObjectLiteral(src, 'enterpriseActions'); } catch { maps.enterpriseActions = {}; }
   const entRoles = (src.match(/const\s+ENTERPRISE_ROLES\s*=\s*new Set\(\[([^\]]*)\]\)/) || [])[1] || '';
   maps.enterpriseRoles = new Set([...entRoles.matchAll(/['"]([^'"]+)['"]/g)].map(m => m[1]));
   if (!maps.enterpriseRoles.size) {
@@ -78,13 +79,25 @@ export function expectedVisibleRoutes({ role, claims, access, maps, nav, demo = 
   const isEnterpriseRole = !!claims.tid || maps.enterpriseRoles.has(claims.role);
   const visible = (id) => {
     if (id === nav.FLOW_ROUTE) return demo;
-    if (isEnterpriseRole && !(nav.routeMeta(id)?.enterprise || id.startsWith('ent-'))) return false;
+    const isEnterpriseRoute = !!(nav.routeMeta(id)?.enterprise || id.startsWith('ent-'));
+    if (isEnterpriseRole && !isEnterpriseRoute) return false;
+    if (!isEnterpriseRole && !isOps && isEnterpriseRoute) return false;
+    if (isEnterpriseRoute) {
+      if (isOps && !isEnterpriseRole) return true;
+      if (maps.enterpriseActions && id in maps.enterpriseActions) {
+        const reqs = maps.enterpriseActions[id];
+        return reqs.length === 0 ? true : actionReadable(access, claims.sub, reqs);
+      }
+      if (id === 'm3-ent-account') return actionReadable(access, claims.sub, maps.m3Actions[id] || []);
+      if (id === 'm4-ent-bill') return actionReadable(access, claims.sub, maps.m4Actions[id] || []);
+      return false;
+    }
     if (maps.identityActions[id]) return access?.subject === claims.sub && factoryAccess(access, maps.identityActions[id]);
     if (maps.m1Actions[id]) return actionReadable(access, claims.sub, maps.m1Actions[id]);
     if (maps.m2Actions[id]) return actionReadable(access, claims.sub, maps.m2Actions[id]);
     if (maps.m3Actions[id]) return actionReadable(access, claims.sub, maps.m3Actions[id]);
     if (maps.m4Actions[id]) return actionReadable(access, claims.sub, maps.m4Actions[id]);
-    return isOps || id.startsWith('ent-');
+    return isOps;
   };
   return { visible, isOps, isEnterpriseRole };
 }
@@ -100,14 +113,28 @@ export function expectedNav({ role, claims, access, maps, nav, demo = true }) {
       return tabs.length ? { id: item.id, tx: item.tx, path: item.path, tabs } : null;
     }).filter(Boolean),
   })).filter(g => g.items.length > 0);
+  // 单项可达组自动提升为同级直达项（无组标题/折叠箭头/组名面包屑）。
+  const rendered = groups.map(g => g.items.length === 1
+    ? { type: 'item', group: g.group, promoted: true, id: g.items[0].id, tx: g.items[0].tx, path: g.items[0].path, tabs: g.items[0].tabs }
+    : { type: 'group', group: g.group, promoted: false, items: g.items });
+  const promotedRoutes = new Set();
+  const routeGroup = {};
+  for (const g of groups) for (const it of g.items) for (const t of it.tabs) {
+    routeGroup[t.id] = g.group;
+    if (g.items.length === 1) promotedRoutes.add(t.id);
+  }
   let firstRoute = '';
   if (!demo && !isEnterpriseRole && visible('identity-factory')) firstRoute = 'identity-factory';
   else {
     outer: for (const g of groups) for (const { tabs } of g.items) { if (tabs.length) { firstRoute = tabs[0].id; break outer; } }
   }
+  // 当前首页所属分组（若首页属于多入口组则是默认展开组；若单项提升则无当前组）。
+  const firstGroup = routeGroup[firstRoute] || '';
+  const firstGroupObj = groups.find(g => g.group === firstGroup);
+  const activeGroup = firstGroupObj && firstGroupObj.items.length > 1 ? firstGroup : '';
   const visibleTabs = [];
   for (const g of baseGroups) for (const item of g.items) for (const t of item.tabs) if (visible(t.id)) visibleTabs.push({ group: g.group, entryId: item.id, entry: item.tx, tab: t });
-  return { groups, firstRoute, isOps, isEnterpriseRole, visibleTabs, visible };
+  return { groups, rendered, promotedRoutes, routeGroup, activeGroup, firstRoute, isOps, isEnterpriseRole, visibleTabs, visible };
 }
 
 export function staticCopyScan() {
@@ -146,4 +173,28 @@ export function fileLineHits(file, re, desc) {
     }
   });
   return hits;
+}
+
+// 面包屑期望：单项提升入口不重复组名；多入口组为 组/入口[/标签页]。
+export function expectedCrumb(routeId, exp, nav) {
+  if (routeId === nav.FLOW_ROUTE) return '流程演示';
+  const meta = nav.routeMeta(routeId);
+  if (!meta) return '';
+  const entry = nav.entryOfRoute(routeId)?.item;
+  const rawTabs = entry ? entry.tabs.length : 0;
+  const promoted = exp.promotedRoutes.has(routeId);
+  const rawParts = [];
+  if (!promoted && meta.group) rawParts.push(meta.group);
+  rawParts.push(meta.entry);
+  if (rawTabs > 1) rawParts.push(meta.tab);
+  const parts = [];
+  for (const p of rawParts) if (p && (parts.length === 0 || parts[parts.length - 1] !== p)) parts.push(p);
+  return parts.join('/');
+}
+
+// 期望顶层导航节点（用于 DOM 结构对照）：[{type, group, tx|items}]
+export function expectedTopLevel(exp) {
+  return exp.rendered.map(n => n.type === 'item'
+    ? { type: 'item', label: n.tx, promoted: true }
+    : { type: 'group', label: n.group });
 }
