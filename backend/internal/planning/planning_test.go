@@ -739,3 +739,152 @@ func TestReadEndpointsAlignWithUI(t *testing.T) {
 		t.Fatalf("stranger GET plans want 403, got %d", frob.Code)
 	}
 }
+
+// ---- D1: Move within the same capacity-ledger window nets out cleanly ----
+
+func moveBody(ws, we, reason string) string {
+	b, _ := json.Marshal(map[string]any{"windowStart": ws, "windowEnd": we, "reason": reason})
+	return string(b)
+}
+
+func lockedTotals(st domain.M2State) (int64, int64) {
+	var in, out int64
+	for _, sl := range st.CapacitySlices {
+		if sl.State == "locked" {
+			in += sl.InputTps
+			out += sl.OutputTps
+		}
+	}
+	return in, out
+}
+
+func TestMoveSameLedgerNetSettlement(t *testing.T) {
+	e := newEnv(t)
+	seedCapacity(t, e.st,
+		[]domain.Line{mkLine("ln-1", "mixed", "bl-1", "serving")},
+		[]domain.CapacitySnapshot{mkSnapshot("cs-1", "ln-1", w0, w3, "mixed", 1000, 200)},
+		nil)
+
+	rec := e.call(t, http.MethodPost, "/api/v2/reservations", reserveBody("c-1", "s-1", w0, w1, 1000, 200, "锁定"), "k-d1-1", "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("reserve: %d %s", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	decode(t, rec, &created)
+	resID := created["reservations"].([]any)[0].(map[string]any)["id"].(string)
+
+	// Move to the SAME window ([w0,w1)): net settlement must conserve totals.
+	mv := e.call(t, http.MethodPost, "/api/v2/reservations/"+resID+"/move", moveBody(w0, w1, "同窗重整"), "k-d1-2", `"1"`)
+	if mv.Code != http.StatusOK {
+		t.Fatalf("same-window move: %d %s", mv.Code, mv.Body.String())
+	}
+	var rv domain.Reservation
+	decode(t, mv, &rv)
+	if rv.Version != 2 {
+		t.Fatalf("reservation version want 2, got %d", rv.Version)
+	}
+	if len(rv.SliceIDs) != 1 {
+		t.Fatalf("same-window move must keep exactly 1 slice, got %d", len(rv.SliceIDs))
+	}
+
+	var st domain.M2State
+	e.st.ReadM2(func(s domain.M2State) { st = s })
+	if len(st.CapacityLedgers) != 1 {
+		t.Fatalf("want 1 ledger, got %d", len(st.CapacityLedgers))
+	}
+	l := st.CapacityLedgers[0]
+	if l.ReservedInputTps != 1000 || l.ReservedOutputTps != 200 {
+		t.Fatalf("conserved reserved want 1000/200 got %d/%d", l.ReservedInputTps, l.ReservedOutputTps)
+	}
+	if l.SurplusInputTps != 0 || l.SurplusOutputTps != 0 {
+		t.Fatalf("surplus want 0/0 got %d/%d", l.SurplusInputTps, l.SurplusOutputTps)
+	}
+	tin, tout := lockedTotals(st)
+	if tin != 1000 || tout != 200 {
+		t.Fatalf("locked slice total want 1000/200 got %d/%d (residual)", tin, tout)
+	}
+	if countLockedSlices(st) != 1 {
+		t.Fatalf("want exactly 1 locked slice (old idle, new locked), got %d", countLockedSlices(st))
+	}
+
+	// Consecutive move to a different window then back: ids stay unique, totals
+	// conserved, no residual occupation on either ledger.
+	mv2 := e.call(t, http.MethodPost, "/api/v2/reservations/"+resID+"/move", moveBody(w1, w2, "迁到相邻窗"), "k-d1-3", `"2"`)
+	if mv2.Code != http.StatusOK {
+		t.Fatalf("cross-window move: %d %s", mv2.Code, mv2.Body.String())
+	}
+	mv3 := e.call(t, http.MethodPost, "/api/v2/reservations/"+resID+"/move", moveBody(w0, w1, "迁回原窗"), "k-d1-4", `"3"`)
+	if mv3.Code != http.StatusOK {
+		t.Fatalf("move back: %d %s", mv3.Code, mv3.Body.String())
+	}
+	var rv3 domain.Reservation
+	decode(t, mv3, &rv3)
+	e.st.ReadM2(func(s domain.M2State) {
+		ids := map[string]bool{}
+		for _, sl := range s.CapacitySlices {
+			if ids[sl.ID] {
+				t.Fatalf("duplicate slice id %q across consecutive moves", sl.ID)
+			}
+			ids[sl.ID] = true
+		}
+		tin, tout := lockedTotals(s)
+		if tin != 1000 || tout != 200 {
+			t.Fatalf("after 连迁 locked total want 1000/200 got %d/%d", tin, tout)
+		}
+		for _, l := range s.CapacityLedgers {
+			if l.ReservedInputTps < 0 || l.ReservedOutputTps < 0 {
+				t.Fatalf("negative reserved residual on ledger %s: %d/%d", l.ID, l.ReservedInputTps, l.ReservedOutputTps)
+			}
+		}
+		// every locked slice must be referenced by the reservation
+		for _, sl := range s.CapacitySlices {
+			if sl.State == "locked" && !contains(rv3.SliceIDs, sl.ID) {
+				t.Fatalf("orphan locked slice %q not referenced by reservation", sl.ID)
+			}
+		}
+	})
+
+	// Cross-ledger move failure keeps the old allocation intact (version=4 now).
+	bad := e.call(t, http.MethodPost, "/api/v2/reservations/"+resID+"/move", moveBody(w5, w6, "迁到无容量窗"), "k-d1-5", `"4"`)
+	if bad.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("move to empty window should conflict: %d %s", bad.Code, bad.Body.String())
+	}
+	var aerr platform.APIError
+	decode(t, bad, &aerr)
+	if aerr.Code != "CAPACITY_CONFLICT" {
+		t.Fatalf("move conflict should be CAPACITY_CONFLICT, got %q", aerr.Code)
+	}
+	// reservation window must still be w0-w1 with locked totals conserved
+	e.st.ReadM2(func(s domain.M2State) {
+		for _, r := range s.Reservations {
+			if r.ID == resID {
+				if r.WindowStart != w0 || r.WindowEnd != w1 {
+					t.Fatalf("failed move must keep old window, got %s/%s", r.WindowStart, r.WindowEnd)
+				}
+			}
+		}
+		tin, tout := lockedTotals(s)
+		if tin != 1000 || tout != 200 {
+			t.Fatalf("failed move must conserve locked totals, got %d/%d", tin, tout)
+		}
+	})
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func countLockedSlices(st domain.M2State) int {
+	n := 0
+	for _, sl := range st.CapacitySlices {
+		if sl.State == "locked" {
+			n++
+		}
+	}
+	return n
+}
