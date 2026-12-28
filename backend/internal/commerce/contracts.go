@@ -11,6 +11,8 @@ import (
 	"token-factory/internal/auth"
 	"token-factory/internal/domain"
 	"token-factory/internal/platform"
+	"token-factory/internal/planning"
+	"token-factory/internal/v21"
 )
 
 // ---- finders ----
@@ -179,6 +181,26 @@ func (s *Service) reserve(ctx context.Context, st *domain.M2State, m1 domain.M1S
 		return nil, nil, errors.New("capacity locker not configured")
 	}
 	return s.locker.Reserve(ctx, st, m1, actor, reason, traceID, now, reqs)
+}
+
+// reserveBound locks capacity with an optional stable-supply / previewed-version
+// binding. A refused lock is returned as a rejection (nothing was written).
+func (s *Service) reserveBound(st *domain.M2State, m1 domain.M1State, actor, reason, traceID string, now time.Time, reqs []platform.CapacityRequest, lineID, supplyVersion string) ([]domain.Reservation, *planning.LockRejection) {
+	if s.locker == nil {
+		return nil, &planning.LockRejection{Code: v21.CodeUnavailable, Reason: "capacity locker not configured"}
+	}
+	bound, ok := s.locker.(planning.BoundCapacityLocker)
+	if !ok {
+		res, conflict, err := s.locker.Reserve(context.Background(), st, m1, actor, reason, traceID, now, reqs)
+		if err != nil {
+			return nil, &planning.LockRejection{Code: v21.CodeUnavailable, Reason: err.Error()}
+		}
+		if conflict != nil {
+			return nil, &planning.LockRejection{Code: v21.CodeCapacityConflict, Reason: "产能冲突", Conflict: conflict}
+		}
+		return res, nil
+	}
+	return bound.ReserveBoundLock(context.Background(), st, m1, actor, reason, traceID, now, reqs, lineID, supplyVersion)
 }
 
 func (s *Service) release(ctx context.Context, st *domain.M2State, contractID, actor, reason, traceID string, now time.Time) ([]domain.Reservation, error) {
@@ -444,8 +466,10 @@ func (s *Service) handleActivateContract(w http.ResponseWriter, r *http.Request)
 	}
 	id := r.PathValue("id")
 	var req struct {
-		ProjectID string `json:"projectId"`
-		Reason    string `json:"reason"`
+		ProjectID     string `json:"projectId"`
+		LineID        string `json:"lineId"`        // optional: bind the guarantee to one stable supply
+		SupplyVersion string `json:"supplyVersion"` // optional: previewed supply version, re-verified in this commit
+		Reason        string `json:"reason"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "请求体非法或含未知字段", newTrace(), false, nil)
@@ -492,20 +516,12 @@ func (s *Service) handleActivateContract(w http.ResponseWriter, r *http.Request)
 
 		now := s.now()
 		reqs := capacityRequests(c.ID, items)
-		reservations, conflict, rerr := s.reserve(r.Context(), st, m1, subject, req.Reason, traceID, now, reqs)
-		if rerr != nil {
-			return platform.Result{}, rerr
-		}
-		if conflict != nil {
-			// Atomic lock failed: return conflict, commit callback aborts and the
-			// M2 copy is discarded — no partial occupation.
-			return platform.Result{Status: http.StatusConflict, Body: marshalBody(errorBody(CodeCapacityConflict, "产能冲突", traceID, false, map[string]any{
-				"start":     conflict.Start,
-				"end":       conflict.End,
-				"required":  conflict.Required,
-				"available": conflict.Available,
-				"shortfall": conflict.Shortfall,
-			}))}, nil
+		reservations, rj := s.reserveBound(st, m1, subject, req.Reason, traceID, now, reqs, req.LineID, req.SupplyVersion)
+		if rj != nil {
+			// Atomic lock refused (capacity / stale supply version / ineligible /
+			// explicit zero): the commit callback aborts and the M2 copy is
+			// discarded — no partial occupation, no change to confirmed locks.
+			return lockRejectionResult(rj, traceID), nil
 		}
 
 		nowStr := now.Format(time.RFC3339)
@@ -543,6 +559,10 @@ func (s *Service) handleActivateContract(w http.ResponseWriter, r *http.Request)
 		}
 		_ = entitlementIDs
 
+		// Supply provenance of this activation (§2.3): the versions and eligibility
+		// the locks were committed against in this very commit.
+		supplyVersions, supplyEligible := reservationsSupply(st, m1, reservations)
+
 		// Events + audit in the same commit (§7.10): commerce activates emits
 		// ContractActivated + one ReservationLocked/CapacityLocked per lock. The
 		// capacity events mirror planning's convention (aggregate = reservation /
@@ -552,20 +572,26 @@ func (s *Service) handleActivateContract(w http.ResponseWriter, r *http.Request)
 			"contractId":        c.ID,
 			"entitlementCount":  len(entitlements),
 			"reservationCount":  len(reservations),
+			"supplyVersion":    supplyVersions,
+			"eligible":         supplyEligible,
 		}, "ContractActivated", c.ID, 1, nowStr, traceID))
 		for i := range reservations {
-			emitReservationLocked(tx, reservations[i], nowStr, traceID)
-			emitCapacityLockedForReservation(tx, st, reservations[i], nowStr, traceID)
+			emitReservationLocked(tx, st, m1, reservations[i], nowStr, traceID)
+			emitCapacityLockedForReservation(tx, st, m1, reservations[i], nowStr, traceID)
 		}
 		appendAudit(ident, nowStr, subject, "contract.activate", c.ID, req.Reason, traceID, nil, map[string]any{
 			"contractId":       c.ID,
 			"reservationCount": len(reservations),
 			"entitlementCount": len(entitlements),
+			"supplyVersion":    supplyVersions,
+			"eligible":         supplyEligible,
 		})
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(map[string]any{
 			"entitlements":   entitlements,
 			"reservationIds": reservationIDs(reservations),
 			"version":        v.Version,
+			"supplyVersion":  supplyVersions,
+			"eligible":       supplyEligible,
 		})}, nil
 	})
 	s.writeResult(w, res, err)
@@ -585,7 +611,8 @@ func reservationIDs(rs []domain.Reservation) []string {
 // emitReservationLocked emits a ReservationLocked event on the reservation's own
 // stream at its current Version (mirrors planning: aggregate=reservation id,
 // revision=.Version). The payload carries only §5 minimal fields.
-func emitReservationLocked(tx platform.Tx, rv domain.Reservation, now, traceID string) {
+func emitReservationLocked(tx platform.Tx, st *domain.M2State, m1 domain.M1State, rv domain.Reservation, now, traceID string) {
+	version, eligible := planning.ReservationSupply(st, m1, rv)
 	tx.Emit(event(map[string]any{
 		"contractId":      rv.ContractID,
 		"serviceItemId":   rv.ServiceItemID,
@@ -593,7 +620,33 @@ func emitReservationLocked(tx platform.Tx, rv domain.Reservation, now, traceID s
 		"windowEnd":       rv.WindowEnd,
 		"lockedInputTps":  rv.LockedInputTps,
 		"lockedOutputTps": rv.LockedOutputTps,
+		"supplyVersion":   version,
+		"eligible":        eligible,
 	}, "ReservationLocked", rv.ID, rv.Version, now, traceID))
+}
+
+// reservationsSupply returns the distinct supply versions and the combined
+// eligibility the reservations were committed against.
+func reservationsSupply(st *domain.M2State, m1 domain.M1State, rs []domain.Reservation) (string, bool) {
+	versions := []string{}
+	eligible := true
+	for _, rv := range rs {
+		v, e := planning.ReservationSupply(st, m1, rv)
+		versions = append(versions, v)
+		eligible = eligible && e
+	}
+	return strings.Join(dedupe(versions), "+"), eligible
+}
+
+// lockRejectionResult renders a refused capacity lock on the commerce surface.
+// A capacity conflict keeps the V2.0 commerce answer (409 "产能冲突" with the
+// conflict window); the V2.1 codes follow §2.4 through planning's mapping.
+func lockRejectionResult(rj *planning.LockRejection, traceID string) platform.Result {
+	status, message := planning.RejectionStatus(rj), planning.RejectionMessage(rj)
+	if rj.Code == v21.CodeCapacityConflict {
+		status, message = http.StatusConflict, "产能冲突"
+	}
+	return platform.Result{Status: status, Body: marshalBody(errorBody(rj.Code, message, traceID, false, planning.RejectionDetails(rj)))}
 }
 
 // emitReservationReleased emits a ReservationReleased event (used by terminate /
@@ -611,7 +664,7 @@ func emitReservationReleased(tx platform.Tx, rv domain.Reservation, now, traceID
 // id). The event uses the ledger's own id + current Version so the ledger stream
 // stays continuous across Reserve/Release/Reserve cycles. It mirrors planning's
 // /reservations event convention exactly.
-func emitCapacityLockedForReservation(tx platform.Tx, st *domain.M2State, rv domain.Reservation, now, traceID string) {
+func emitCapacityLockedForReservation(tx platform.Tx, st *domain.M2State, m1 domain.M1State, rv domain.Reservation, now, traceID string) {
 	seen := map[string]bool{}
 	for _, sid := range rv.SliceIDs {
 		sl, ok := sliceByID(st, sid)
@@ -623,12 +676,15 @@ func emitCapacityLockedForReservation(tx platform.Tx, st *domain.M2State, rv dom
 		if !ok {
 			continue
 		}
+		version, eligible := planning.LedgerSupply(st, m1, led)
 		tx.Emit(event(map[string]any{
 			"lineId":            led.LineID,
 			"windowStart":       led.WindowStart,
 			"windowEnd":         led.WindowEnd,
 			"reservedInputTps":  led.ReservedInputTps,
 			"reservedOutputTps": led.ReservedOutputTps,
+			"supplyVersion":     version,
+			"eligible":          eligible,
 		}, "CapacityLocked", led.ID, led.Version, now, traceID))
 	}
 }
@@ -830,16 +886,12 @@ func (s *Service) handleContractVersionChange(w http.ResponseWriter, r *http.Req
 		added := addedRequests(c.ID, items, *st)
 		var addedReservations []domain.Reservation
 		if len(added) > 0 {
-			rs, conflict, rerr := s.reserve(r.Context(), st, m1, subject, req.ChangeReason, traceID, s.now(), added)
-			if rerr != nil {
-				return platform.Result{}, rerr
-			} else if conflict != nil {
-				// Conflict → old allocation preserved (callback aborts, no writes).
-				return platform.Result{Status: http.StatusConflict, Body: marshalBody(errorBody(CodeCapacityConflict, "产能冲突", traceID, false, map[string]any{
-					"start": conflict.Start, "end": conflict.End, "required": conflict.Required, "available": conflict.Available, "shortfall": conflict.Shortfall,
-				}))}, nil
+			rs, rj := s.reserveBound(st, m1, subject, req.ChangeReason, traceID, s.now(), added, "", "")
+			if rj != nil {
+				// Refused → old allocation preserved (callback aborts, no writes).
+				return lockRejectionResult(rj, traceID), nil
 			}
-			addedReservations = rs
+		addedReservations = rs
 		}
 
 		// Commit: append service items + new version; if replace mode, supersede
@@ -884,8 +936,8 @@ func (s *Service) handleContractVersionChange(w http.ResponseWriter, r *http.Req
 		appendAudit(ident, now, subject, "contract.write", c.ID, req.ChangeReason, traceID, nil, newVersion)
 		tx.Emit(event(map[string]any{"contractId": c.ID, "version": newVersion.Version, "changeReason": req.ChangeReason}, "ContractChanged", newVersion.ID, 1, now, traceID))
 		for _, rv := range addedReservations {
-			emitReservationLocked(tx, rv, now, traceID)
-			emitCapacityLockedForReservation(tx, st, rv, now, traceID)
+			emitReservationLocked(tx, st, m1, rv, now, traceID)
+			emitCapacityLockedForReservation(tx, st, m1, rv, now, traceID)
 		}
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(newVersion)}, nil
 	})
@@ -998,7 +1050,7 @@ func (s *Service) handleTerminateContract(w http.ResponseWriter, r *http.Request
 		// continuous (no revision gap on a later Reserve).
 		for i := range released {
 			emitReservationReleased(tx, released[i], nowStr, traceID)
-			emitCapacityLockedForReservation(tx, st, released[i], nowStr, traceID)
+			emitCapacityLockedForReservation(tx, st, s.m1Snapshot(), released[i], nowStr, traceID)
 		}
 		appendAudit(ident, nowStr, subject, "contract.write", c.ID, req.Reason, traceID, nil, c)
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(c)}, nil

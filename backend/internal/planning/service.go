@@ -22,6 +22,10 @@ type Service struct {
 	authz   platform.Authorizer
 	subject func(*http.Request) (string, bool)
 	clock   func() string // RFC3339 UTC string
+
+	// Declared shared bottleneck budgets (C3): budget id → budget, line id → budget.
+	budgets  map[string]BottleneckBudget
+	budgetOf map[string]string
 }
 
 // var _ platform.CapacityLocker = (*Service)(nil) — planning is the sole owner of
@@ -92,6 +96,13 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v2/plans/{id}/supply-demand", s.handleSupplyDemand)
 	mux.HandleFunc("GET /api/v2/capacity", s.handleListCapacity)
 	mux.HandleFunc("GET /api/v2/capacity/maintenance", s.handleListMaintenance)
+	// V2.1 ledger read surface (A-CONTRACTS §3.5 frozen paths). Specific literals:
+	// no overlap with the M1 route GET /api/v2/capacity/lines/{id}.
+	mux.HandleFunc("GET /api/v2/capacity/ledgers", s.handleListLedgerPoints)
+	mux.HandleFunc("GET /api/v2/capacity/ledgers/{ledgerId}", s.handleGetLedgerPoint)
+	mux.HandleFunc("GET /api/v2/capacity/ledgers/{ledgerId}/slices", s.handleListLedgerSlices)
+	mux.HandleFunc("GET /api/v2/capacity/supply", s.handleListSupply)
+	mux.HandleFunc("GET /api/v2/capacity/summary", s.handleCapacitySummary)
 	mux.HandleFunc("POST /api/v2/reservations", s.handleReserve)
 	mux.HandleFunc("GET /api/v2/reservations", s.handleListReservations)
 	mux.HandleFunc("GET /api/v2/reservations/{id}", s.handleGetReservation)

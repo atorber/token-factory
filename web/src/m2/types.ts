@@ -232,6 +232,32 @@ export interface CapacityLedger extends M2Metadata {
   version: number;
 }
 
+// V2.1 产能台账统一口径（逐窗双维）：可承诺 C、已锁定 L、剩余可售 S=max(C−L,0)、
+// 保障缺口 gap=max(L−C,0)。authoritative=false 表示该时窗无当前核定快照，数值仅为
+// 历史台账展示值，不可售。
+export interface CapacityPoint extends M2Metadata {
+  ledgerId?: string;
+  lineId: string;
+  supplyId: string;
+  windowStart: string;
+  windowEnd: string;
+  committedInputTps: number;
+  lockedInputTps: number;
+  sellableInputTps: number;
+  gapInputTps: number;
+  committedOutputTps: number;
+  lockedOutputTps: number;
+  sellableOutputTps: number;
+  gapOutputTps: number;
+  supplyVersion: string;
+  eligible: boolean;
+  authoritative: boolean;
+  authoritativeNote?: string;
+  version: number;
+  blockedByMaintenance?: boolean;
+  loadType?: string;
+}
+
 export interface CapacitySlice extends M2Metadata {
   ledgerId: string;
   lineId: string;
