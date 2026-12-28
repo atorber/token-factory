@@ -835,14 +835,23 @@ func (g *Gateway) HandleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	if req.Model == "" {
 		req.Model = "tf-embed"
 	}
+	reqID := auth.RandomID("req")
+	inTokens := metering.EstimateTokens(fmt.Sprint(req.Input))
+
+	// M3 unified data-plane chain: /v1/embeddings 与 chat/completions 同一条
+	// 统一链路（M3-CONTRACTS §4.2）。模型映射到 active M3 RoutingProduct 时走
+	// Router→Hold→Usage→Price→Charge→Debit/Release（输入 tokens 计费、输出 0）；
+	// 否则保留 legacy M0–M2 兼容路径。
+	if g.m3 != nil && g.serveM3Embeddings(w, r, key, tenant, req, inTokens) {
+		return
+	}
+
 	dec, rcode, err := g.ResolveRoute(key, req.Model, false)
 	if err != nil {
 		writeOpenAIError(w, rcode, err.Error(), "routing_error")
 		return
 	}
 
-	reqID := auth.RandomID("req")
-	inTokens := metering.EstimateTokens(fmt.Sprint(req.Input))
 	if ok, msg := g.limiter.Allow(key.ID, key.RPM, key.TPM, inTokens); !ok {
 		writeOpenAIError(w, http.StatusTooManyRequests, msg, "rate_limit_error")
 		return
