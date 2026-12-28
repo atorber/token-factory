@@ -1126,3 +1126,14 @@ table.tbl th.num { text-align: right; }
 @media (max-width: 520px) {
   .kpi .kv { font-size: 20px; white-space: normal; overflow-wrap: anywhere; }
 }
+
+
+/* Nav active top-level color parity (light blue bg + brand blue text/icon) */
+.nav-item.nav-top.active,
+.nav-item.nav-top.active:hover,
+.nav-item.nav-top.has-active,
+.nav-item.nav-top.has-active:hover { color: var(--brand); }
+.nav-item.nav-top.active .ic,
+.nav-item.nav-top.has-active .ic,
+.nav-item.nav-parent.has-active .ic,
+.nav-item.nav-child.active .ic { color: var(--brand); }

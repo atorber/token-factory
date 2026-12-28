@@ -364,21 +364,21 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
 
       <div className="cap-metrics" aria-label="产能汇总指标">
         <div className="cap-metric">
-          <div className="cm-label" title="台账承诺输入/输出（committedInputTps/committedOutputTps；初始等于核定 certified；无台账时取 M1 核定快照可售净额）">可承诺产能 <span>(Token/s)</span></div>
+          <div className="cm-label" title="台账承诺产能（输入/输出，初始等于核定产能；尚未建立台账时取已核定容量快照的可售产能）">可承诺产能 <span>(Token/s)</span></div>
           <div className="cm-vals">
             <div className="cm-v"><b>{fmtNum(metric.committedIn)}</b><span>输入</span></div>
             <div className="cm-v"><b>{fmtNum(metric.committedOut)}</b><span>输出</span></div>
           </div>
         </div>
         <div className="cap-metric">
-          <div className="cm-label" title="台账占用输入/输出（reservedInputTps/reservedOutputTps = 已锁定分片合计）">已锁定产能 <span>(Token/s)</span></div>
+          <div className="cm-label" title="台账已锁定产能（输入/输出，已锁定分片合计）">已锁定产能 <span>(Token/s)</span></div>
           <div className="cm-vals">
             <div className="cm-v"><b>{fmtNum(metric.reservedIn)}</b><span>输入</span></div>
             <div className="cm-v"><b>{fmtNum(metric.reservedOut)}</b><span>输出</span></div>
           </div>
         </div>
         <div className="cap-metric">
-          <div className="cm-label" title="台账余缺（surplusInputTps/surplusOutputTps = 承诺 − 占用，负数保留为缺口）">剩余可售 <span>(Token/s)</span></div>
+          <div className="cm-label" title="剩余可售产能（可承诺 − 已锁定，负数保留为缺口）">剩余可售 <span>(Token/s)</span></div>
           <div className="cm-vals">
             <div className={`cm-v ${metric.surplusIn < 0 ? 'neg' : ''}`}><b>{fmtNum(metric.surplusIn)}</b><span>输入</span></div>
             <div className={`cm-v ${metric.surplusOut < 0 ? 'neg' : ''}`}><b>{fmtNum(metric.surplusOut)}</b><span>输出</span></div>
@@ -447,9 +447,9 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
                         <tr key={r.key}>
                           <td>
                             <div className="cell-main">{r.lineName}</div>
-                            <div className="cell-sub">{r.lineId}{r.source === 'snapshot' ? ' · M1 核定快照' : ''}{r.windowStart ? ` · ${windowLabel(r.windowStart, r.windowEnd)}` : ''}</div>
+                            <div className="cell-sub">{r.lineId}{r.source === 'snapshot' ? ' · 已核定容量快照' : ''}{r.windowStart ? ` · ${windowLabel(r.windowStart, r.windowEnd)}` : ''}</div>
                           </td>
-                          <td>{r.machine === '-' ? <span className="sub" title="产线资源组机型需 line.read 权限；当前未读取到机型">-</span> : r.machine}</td>
+                          <td>{r.machine === '-' ? <span className="sub" title="当前未读取到产线机型（需产线查看权限）">-</span> : r.machine}</td>
                           <td>{r.topology}</td>
                           <td className="num">{fmtNum(r.surplusIn)}</td>
                           <td className="num">{fmtNum(r.surplusOut)}</td>
@@ -492,11 +492,11 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
       {tab === 'trend' && (
         <div className="cap-trend-card">
           {trendGroups.length === 0 ? (
-            <EmptyBox icon="📈" title="暂无趋势样本" desc="后端未提供独立趋势序列接口，且当前筛选范围内暂无可用时窗台账数据。" />
+            <EmptyBox icon="📈" title="暂无趋势样本" desc="暂无可用时窗台账数据，无法生成变化趋势。" />
           ) : (
             <>
               {trendGroups.length >= 2 ? (
-                <Card title="变化趋势（按台账时窗聚合，真实数据）" className="mb16">
+                <Card title="变化趋势（按时窗汇总）" className="mb16">
                   <MultiLineChart
                     series={[
                       { name: '可承诺输入', color: '#1f6bff', data: trendGroups.map(g => g.committedIn) },
@@ -510,7 +510,7 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
               ) : (
                 <div className="alert info">
                   <span className="ai" />
-                  <div>后端未提供独立趋势序列接口；当前筛选范围仅有 {trendGroups.length} 个时窗台账记录，样本不足，暂不绘制趋势线，下方展示真实时窗汇总。</div>
+                  <div>当前仅有 {trendGroups.length} 个时窗台账记录，样本不足，暂不绘制趋势线，下方展示真实时窗汇总。</div>
                 </div>
               )}
               <div className="tbl-wrap">
@@ -518,7 +518,7 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
                   <thead>
                     <tr>
                       <th>时窗</th>
-                      <th className="num">台账行</th>
+                      <th className="num">台账记录数</th>
                       <th className="num">可承诺输入</th>
                       <th className="num">已锁定输入</th>
                       <th className="num">剩余可售输入</th>
@@ -543,7 +543,7 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
                   </tbody>
                 </table>
               </div>
-              <div className="sub mt8">数据来源：GET /api/v2/capacity 台账时窗聚合（可承诺=committed，已锁定=reserved，剩余可售=surplus=committed−reserved）；无独立历史趋势序列端点，不伪造平滑曲线。</div>
+              <div className="sub mt8">数据来源：产能台账按时窗汇总（可承诺 = 台账承诺，已锁定 = 已锁定，剩余可售 = 可承诺 − 已锁定）；暂无连续历史数据源，不绘制推测曲线。</div>
             </>
           )}
         </div>
@@ -572,7 +572,7 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
               <dt>核定·输入 / 输出</dt><dd>{fmtNum(detail.certifiedIn)} / {fmtNum(detail.certifiedOut)} Token/s</dd>
               <dt>冗余·输入</dt><dd>{fmtNum(detail.redundantIn)} Token/s</dd>
               <dt>台账版本</dt><dd>{detail.source === 'ledger' ? detail.version : '-'}</dd>
-              <dt>数据来源</dt><dd>{detail.source === 'ledger' ? 'M2 产能台账（CapacityLedger）' : 'M1 容量快照（尚无 M2 台账锁定时）'}</dd>
+              <dt>数据来源</dt><dd>{detail.source === 'ledger' ? '产能台账' : '已核定容量快照（尚未建立台账锁定）'}</dd>
             </div>
             {maintenance.filter(w => w.lineId === detail.lineId || !w.lineId).length > 0 && (
               <div className="alert warn mt16">
@@ -600,16 +600,16 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
         </>}
       >
         <div className="cap-lock-form">
-          <div className="sub mb12">通过真实锁定接口（POST /api/v2/reservations）按时间窗原子锁定产能；冲突时不产生部分占用。</div>
+          <div className="sub mb12">按时间窗为合同服务项锁定产能；产能不足时不会产生部分占用。</div>
           {lockConflict && <ConflictBox c={lockConflict} />}
           <div className="form-grid">
-            <Field label="合同 ID" req><input className="inp w-full" value={lockForm.contractId} onChange={e => setLockForm({ ...lockForm, contractId: e.target.value })} placeholder="contractId" /></Field>
-            <Field label="服务项 ID" req><input className="inp w-full" value={lockForm.serviceItemId} onChange={e => setLockForm({ ...lockForm, serviceItemId: e.target.value })} placeholder="serviceItemId" /></Field>
+            <Field label="合同 ID" req><input className="inp w-full" value={lockForm.contractId} onChange={e => setLockForm({ ...lockForm, contractId: e.target.value })} placeholder="请输入合同 ID" /></Field>
+            <Field label="服务项 ID" req><input className="inp w-full" value={lockForm.serviceItemId} onChange={e => setLockForm({ ...lockForm, serviceItemId: e.target.value })} placeholder="请输入服务项 ID" /></Field>
             <Field label="开始时间" req><input className="inp w-full" type="datetime-local" value={lockForm.windowStart} onChange={e => setLockForm({ ...lockForm, windowStart: e.target.value })} /></Field>
             <Field label="结束时间" req><input className="inp w-full" type="datetime-local" value={lockForm.windowEnd} onChange={e => setLockForm({ ...lockForm, windowEnd: e.target.value })} /></Field>
-            <Field label="输入 Token/s" req><input className="inp w-full" type="number" min={0} value={lockForm.inputTps} onChange={e => setLockForm({ ...lockForm, inputTps: e.target.value })} placeholder="inputTps" /></Field>
-            <Field label="输出 Token/s" req><input className="inp w-full" type="number" min={0} value={lockForm.outputTps} onChange={e => setLockForm({ ...lockForm, outputTps: e.target.value })} placeholder="outputTps" /></Field>
-            <Field label="操作原因" req><textarea className="inp w-full" rows={2} value={lockForm.reason} onChange={e => setLockForm({ ...lockForm, reason: e.target.value })} placeholder="锁定原因（审计必填）" /></Field>
+            <Field label="输入 Token/s" req><input className="inp w-full" type="number" min={0} value={lockForm.inputTps} onChange={e => setLockForm({ ...lockForm, inputTps: e.target.value })} placeholder="请输入输入吞吐量" /></Field>
+            <Field label="输出 Token/s" req><input className="inp w-full" type="number" min={0} value={lockForm.outputTps} onChange={e => setLockForm({ ...lockForm, outputTps: e.target.value })} placeholder="请输入输出吞吐量" /></Field>
+            <Field label="操作原因" req><textarea className="inp w-full" rows={2} value={lockForm.reason} onChange={e => setLockForm({ ...lockForm, reason: e.target.value })} placeholder="锁定原因（必填）" /></Field>
           </div>
         </div>
       </Modal>
@@ -694,7 +694,7 @@ export function ReservationPage({ notify, embedded, onChanged }: PageProps & { e
           </select>
         </div>
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="🔒" title="暂无锁定" desc="合同开通成功后生成锁定（active/locked）" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="🔒" title="暂无锁定" desc="合同开通成功后生成锁定记录" />}
         {items && items.length > 0 && filtered.length === 0 && (
           <EmptyBox icon="🔒" title="无匹配锁定记录" desc="调整搜索关键字或状态筛选。" />
         )}
