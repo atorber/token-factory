@@ -1,8 +1,8 @@
 # V2.1 阶段 A：共享契约冻结（评审与契约）
 
 - 基线：`main` @ `7b817fd`（docs/v2.1 七册冻结，标签 `v2.1-baseline-2026-12-28`）；本分支 `atorber/tf-v2.1-contract`
-- 状态：**A 阶段契约冻结稿（评审后修订 rev2）**，供 B–F 并行 Track 作为共同契约基线；任何 Track 需改契约先回报总控
-- 修订：评审意见 1–5 已并入——§3.3 冻结约束 C1/C2/C3、§3.4 金标 G-1..G-4（落 `v21/capacity_contract_test.go`）、§2.3/2.4/2.5 供给版本与资格入事件+错误码+同提交重验、§3.5 冻结 DIFF-7 路由与兼容规则
+- 状态：**A 阶段契约冻结稿（评审后修订 rev3）**，供 B–F 并行 Track 作为共同契约基线；任何 Track 需改契约先回报总控
+- 修订：评审意见 1–5 已并入——§3.3 冻结约束 C1（累计联合点/可行集合校验）、C2（提交内重验）、C3（独立分配同窗并行），§3.4 金标 G-1..G-6（落 `v21/capacity_contract_test.go`），§2.3/2.4/2.5 供给版本与资格入事件+错误码+同提交重验，§3.5 冻结 DIFF-7 路由与兼容规则；rev3 依据复审阻塞 1/2 修正 C1 累计联合点验证与 C3 同窗并行口径
 - 范围：仅契约产物 + 最小可编译共享骨架，不改 docs/v2.1 七册原文、不改 V2.0 行为、不触碰 `data/`、不开始 B–F 业务实现
 - 依据：docs/v2.1 七册（01–06 + README）、docs/v2/（Navigation-Mapping、contracts/M0–M5、05-architecture、DEPLOYMENT-CONTRACT）、V2.0 实现（domain/capacity/planning/commerce/compute/store/api）
 
@@ -270,9 +270,10 @@
 
 以下三条为**冻结约束**（评审意见 1/2/3），写路径必须遵守，B–F 不得偏离；已落为可复用金标测试（`backend/internal/v21/capacity_contract_test.go`）。
 
-**C1 · 单点/可行集合校验，禁止写路径沿用 buildLineCaps。**
-- 每个切窗必须以**同一联合可行点**或经校验的**可行集合**（feasible set，绑定 supply version）校验累计锁定与可承诺/可售；严禁「输入取最大、输出取最大」跨快照拼峰。
-- `buildLineCaps` 的零值回退 `baselineCapacity`/`Input*` 与「分别取最大值」**只允许读侧展示兜底**；**写路径**（locking/activation/move）禁止沿用。
+**C1 · 累计联合点/可行集合校验，禁止写路径沿用 buildLineCaps。**
+- 写路径按**提交后累计锁定**做双维联合校验：Reserve/合同激活 = 当前已确认 `Locked` + 本次增量；Move = 移动净额后的新占用；取消/释放 = 递减后的占用。必须合成**累计向量** `(Locked + req)`（Move 为净额后累计），再校验该累计向量 `<=` **同一联合可行点**或属于**同一可行集合**（feasible set，绑定 supply version），并 `<=` 同一窗口的权威可承诺 `C`。
+- **禁止按维度独立余额放行**：`req.Input <= C_in − Locked_in`、`req.Output <= C_out − Locked_out` 逐维通过并不成立——它可把输入取 A 点、输出取 B 点，合成一个任何单一联合可行点都覆盖不了的累计向量；必须整体校验累计向量同源，禁止按维度拆分校验拼峰。
+- 每个切窗严禁「输入取最大、输出取最大」跨快照拼峰；`buildLineCaps` 的零值回退 `baselineCapacity`/`Input*` 与「分别取最大值」**只允许读侧展示兜底**，**写路径**（locking/activation/move）禁止沿用。
 - **显式零售量 0 或资格失效**，即使历史基线非零，也必须拒绝，不得回退。
 - 统一输出 C/L/S/gap 必须由**同一 feasible set** 产生，输入/输出逐维同源。
 
@@ -283,8 +284,9 @@
 
 **C3 · 稳定供给标识去重与独立分配并行条件。**
 - 同一物理分配在旧版摘流、新版灰度、多端点/多商品/多策略/多域名场景，必须以**稳定供给标识**（`supplyId` / physical allocation identity）防重复售卖，不能因端点/商品/版本不同重复计入可售。
-- **独立分配可并行**条件：不同物理设备/资源组、互不重叠时窗、满足同集群/租户/隔离/SLA 约束，且物理排他与净额校验在同一事务内。
-- **同物理分配不可并行售卖**：任何重叠时窗 + 同一 supplyId 不得同时计入两份可售。
+- **独立分配同窗并行**：物理设备/资源组相互独立**且**共享瓶颈预算独立（或已显式共同核算共享瓶颈）时，允许**同窗并行锁定**（如 R24：A 混合线与 B 混合线同窗并行，A 锁 5 单元、B 锁 2 单元），无需时窗排他。
+- **排他或统一扣减**：仅当复用**同一物理分配/资源组**，或共享**同一瓶颈预算且未显式共同核算**时，才要求时窗排他，或按共同瓶颈预算统一扣减。
+- **同物理分配不可并行售卖**：任何重叠时窗 + 同一 supplyId 不得同时计入两份可售（防跨版本/多端点多商品重复售卖）。
 
 ### 3.4 逐窗双维验收用例（QA 验收标准）
 
@@ -297,17 +299,19 @@
 | 维护扣减 | 某 line 进入维护窗口 | C 扣维护（或该窗 blocked），S 不虚高 | DIFF-2 |
 | 供给版本/资格禁用 | 物理故障禁资格/升供给版本 | 旧台账不可再签约；SupplyChanged 事件；摘要刷新 | DIFF-3 |
 
-**金标用例（评审意见 4，已落为 `backend/internal/v21/capacity_contract_test.go` 并跑通）**：
+**金标用例（评审意见 4 与复审阻塞 1/2，已落为 `backend/internal/v21/capacity_contract_test.go` 并跑通）**：
 
 | 金标 | 输入 | 期望（错误码/结果） |
 |---|---|---|
-| G-1 禁跨快照拼峰 | 同窗两可行点 (50,000, 6,000) 与 (30,000, 10,000)，请求 (50,000, 10,000) | 拒绝，`CAPACITY_CONFLICT`（无单一联合可行点）；单点 (50,000,6,000) 或 (30,000,10,000) 各自可行 |
+| G-1 禁跨快照拼峰 | 同窗两可行点 (50,000, 6,000) 与 (30,000, 10,000)，请求/累计 (50,000, 10,000)（无既有锁定） | 拒绝，`CAPACITY_CONFLICT`（无单一联合可行点）；单点 (50,000,6,000) 或 (30,000,10,000) 各自可行 |
 | G-2 显式零售卖 0 不回退 | eligible=true、feasible 非空、committed=0/0（历史 baseline 非零不参与） | 拒绝锁定/新增合同，`SELLABLE_ZERO`；S=0/0 |
 | G-3a 预览后版本过期 | 预览绑定 v0，提交时供给版本已 v1 | 拒绝，`SUPPLY_VERSION_STALE`；故障前旧锁定 35,000/7,000 保留不变 |
 | G-3b 预览后资格失效 | 提交时 eligible=false（维护/故障/禁用） | 拒绝，`NOT_ELIGIBLE`；旧锁定保留不变 |
 | G-4 S/gap 钳制 | committed=20,000/4,000、locked=35,000/7,000 | S=0/0、gap=15,000/3,000（不再用负 Surplus 承载缺口） |
+| G-5 累计联合点反例 | C=50,000/10,000、可行点 (50,000,6,000)/(30,000,10,000)、已锁定 (30,000,6,000)、新增 (20,000,4,000) → 累计 (50,000,10,000) | 拒绝，`CAPACITY_CONFLICT`（累计非任何单一联合可行点，禁逐维余额 50k/10k 足够即拼峰放行）；累计 (30,000,10,000) 落在单点放行 |
+| G-6 同窗 A/B 并行 + 同物理分配 overlap | R24：A 锁 5 单元(25,000/5,000)、B 锁 2 单元(10,000/2,000)，同窗、supplyId 不同 | A/B 各自 `CanLock` 成功；累计锁定 35,000/7,000、可售 15,000/3,000、供给总单元(10)不重复；同一 supplyId 重叠时窗 → `CAPACITY_CONFLICT` |
 
-上述金标由 v21 包 `TestGolden*` 函数固化，作为 B–F/E 写路径的机器可复验基线；E Track 落地时须在真实写路径（Reserve/activate/Move）复跑同等断言。
+上述金标由 v21 包 `TestGolden*` 函数固化（7 条：G-1..G-6，含累计联合点反例与 C3 同窗并行/同物理分配 overlap），作为 B–F/E 写路径的机器可复验基线；E Track 落地时须在真实写路径（Reserve/activate/Move）复跑同等断言。
 
 ### 3.5 路由与兼容冻结（DIFF-7）
 
@@ -374,11 +378,11 @@
 | `events.go` | 事件名注册表（10 个 V2.1 新事件 + M0–M4 全部沿用事件）+ EventSchemaVersion=2 |
 | `status.go` | 五状态轴、R21 物理库存五类、隔离/用途/拓扑/角色、集群/组/分配/绑定/任务状态、适配器与环境标识、心跳默认(15s/3 次) |
 | `types.go` | 领域对象骨架（ComputeCenter…OperationTask，JSON tag 仅复合字段名）+ CapacityPoint（R23 四元组）、Metadata/ChangeInfo、FactoryCenter/DeliveryExt/LinePlacementExt |
-| `capacity_contract.go` | 供给窗口冻结语义（纯函数、无状态）：FeasiblePoint/SupplyWindow/LockRequest/LockDecision + `FeasibleFor`/`CanLock`/`Point`（评审约束 C1/C2/C3 与 DIFF-1 钳制） |
+| `capacity_contract.go` | 供给窗口冻结语义（纯函数、无状态）：FeasiblePoint/SupplyWindow(含 SupplyID)/LockRequest/LockDecision + `FeasibleFor`/`CanLock`(累计联合点校验)/`Point`/`SamePhysicalAllocation`/`Overlaps`/`ParallelDecision`（评审约束 C1/C2/C3 与 DIFF-1 钳制） |
 | `types_test.go` | 契约测试：常量无空/无重复、JSON tag 无裸敏感词、类型可往返 |
-| `capacity_contract_test.go` | 金标测试（§3.4 G-1..G-4）：禁跨快照拼峰、显式零售卖 0 不回退、预览后版本过期/资格失效、S/gap 钳制 |
+| `capacity_contract_test.go` | 金标测试（§3.4 G-1..G-6）：禁跨快照拼峰、显式零售卖 0 不回退、预览后版本过期/资格失效、S/gap 钳制、累计联合点反例、C3 同窗 A/B 并行与同物理分配 overlap |
 
-**验证**（本 worktree 已跑）：`go build ./...`、`go vet ./...`、`go test ./internal/...` 全绿（含 5 条 `TestGolden*` 金标），不影响既有包。
+**验证**（本 worktree 已跑）：`go build ./...`、`go vet ./...`、`go test ./internal/...` 全绿（含 7 条 `TestGolden*` 金标），不影响既有包。
 
 ---
 
@@ -425,6 +429,6 @@
 2. `GET /api/v2/operations/{id}` 当前恒 completed（无独立任务服务），V2.1 Task 落地前 V21-05/06/08/19/20 的异步语义为模拟/同步写路径。
 3. 导航八项中「算力中心/算力池/资源组管理/算力申请/运维任务/服务接入」六视图为新增（无旧路由），页面走查与 61 条旧路由兼容回归由 F 执行；`/api/v2/capacity/ledgers/...` 台账读面路由为契约冻结、待 E/F 落地。
 4. simulation fixtures（§2.7）只定义故障注入点，具体 mock 由 C/D Track 实现；实机验收另立证据级别「实机」，不在本阶段。
-5. **C1/C2/C3 为契约冻结、非实现**：`v21/capacity_contract.go` 仅提供纯校验语义与金标，真实 Reserve/activate/Move 供给版本/资格重验由 E Track 在同一写提交落地；B–F 保持暂停等待复审。
+5. **C1/C2/C3 为契约冻结、非实现**：`v21/capacity_contract.go` 仅提供纯校验语义与金标（rev3 已按复审阻塞 1/2 修正 C1 累计联合点验证与 C3 同窗并行口径），真实 Reserve/activate/Move 供给版本/资格重验由 E Track 在同一写提交落地；B–F 保持暂停等待复审。
 
 （正文完）
