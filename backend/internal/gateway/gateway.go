@@ -77,6 +77,7 @@ type Gateway struct {
 	broker  *sse.Broker
 	limiter *RateLimiter
 	client  *http.Client
+	m3      *M3Chain // optional M3 unified data-plane chain (nil = legacy only)
 }
 
 func New(st *store.Store, meter *metering.Engine, broker *sse.Broker) *Gateway {
@@ -341,6 +342,26 @@ func (g *Gateway) HandleModels(w http.ResponseWriter, r *http.Request) {
 				OwnedBy: p.Supplier,
 			})
 		}
+		// Expose active M3 RoutingProducts alongside legacy catalog models so
+		// M3-only deployments list their SKU/model identifiers too.
+		for _, p := range st.M3.RoutingProducts {
+			if p.Status != "active" || p.SKUCode == "" {
+				continue
+			}
+			id := p.SKUCode
+			if p.ModelID != "" {
+				id = p.ModelID
+			}
+			if len(key.AllowedProductIDs) > 0 && !slices.Contains(key.AllowedProductIDs, id) && !slices.Contains(key.AllowedProductIDs, p.SKUCode) && !slices.Contains(key.AllowedProductIDs, p.ID) {
+				continue
+			}
+			list = append(list, modelObj{
+				ID:      id,
+				Object:  "model",
+				Created: 1764547200,
+				OwnedBy: "m3-" + p.Kind,
+			})
+		}
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": list})
 }
@@ -380,6 +401,14 @@ func (g *Gateway) ServeChatCompletion(w http.ResponseWriter, r *http.Request, ke
 		promptBuilder.WriteByte('\n')
 	}
 	estIn := metering.EstimateTokens(promptBuilder.String())
+
+	// M3 unified data-plane chain: when the requested model maps to an active
+	// M3 RoutingProduct, serve through Router.Route → Hold → Invoke → Usage →
+	// Price → Charge → Debit/Release (M3-CONTRACTS §4.2). Otherwise keep the
+	// legacy M0–M2 path untouched for regression compatibility.
+	if g.m3 != nil && g.serveM3Chat(w, r, key, tenant, bodyBytes, req, estIn) {
+		return
+	}
 
 	// Rate limit check
 	if key != nil {
