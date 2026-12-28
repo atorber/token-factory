@@ -172,8 +172,16 @@ func getContractRevision(h *harness, contractID string) (uint64, string) {
 func stateCounts(h *harness) (reservations, slices, servicesActive, contractsActive int) {
 	h.t.Helper()
 	h.st.ReadM2(func(st domain.M2State) {
-		reservations = len(st.Reservations)
-		slices = len(st.CapacitySlices)
+		for _, r := range st.Reservations {
+			if r.Status != "released" {
+				reservations++
+			}
+		}
+		for _, sl := range st.CapacitySlices {
+			if sl.State == "locked" {
+				slices++
+			}
+		}
 		for _, s := range st.ServiceItems {
 			if s.Status == "active" {
 				servicesActive++

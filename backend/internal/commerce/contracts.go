@@ -543,32 +543,19 @@ func (s *Service) handleActivateContract(w http.ResponseWriter, r *http.Request)
 		}
 		_ = entitlementIDs
 
-		// Events + audit in the same commit (§7.10): Commerce activates emits
-		// ContractActivated + one ReservationLocked/CapacityLocked per lock.
+		// Events + audit in the same commit (§7.10): commerce activates emits
+		// ContractActivated + one ReservationLocked/CapacityLocked per lock. The
+		// capacity events mirror planning's convention (aggregate = reservation /
+		// ledger id, revision = that aggregate's current Version) so the sameStream
+		// revisions stay continuous across activate / terminate / re-reserve.
 		tx.Emit(event(map[string]any{
 			"contractId":        c.ID,
 			"entitlementCount":  len(entitlements),
 			"reservationCount":  len(reservations),
 		}, "ContractActivated", c.ID, 1, nowStr, traceID))
 		for i := range reservations {
-			rv := reservations[i]
-			tx.Emit(event(map[string]any{
-				"contractId":       rv.ContractID,
-				"serviceItemId":    rv.ServiceItemID,
-				"windowStart":      rv.WindowStart,
-				"windowEnd":        rv.WindowEnd,
-				"lockedInputTps":   rv.LockedInputTps,
-				"lockedOutputTps":  rv.LockedOutputTps,
-				"sliceIds":         rv.SliceIDs,
-			}, "ReservationLocked", rv.ID, 1, nowStr, traceID))
-			line := lineIDFor(st, rv)
-			tx.Emit(event(map[string]any{
-				"lineId":              line,
-				"windowStart":         rv.WindowStart,
-				"windowEnd":           rv.WindowEnd,
-				"reservedInputTps":    rv.LockedInputTps,
-				"reservedOutputTps":   rv.LockedOutputTps,
-			}, "CapacityLocked", "ledger:"+rv.ID, 1, nowStr, traceID))
+			emitReservationLocked(tx, reservations[i], nowStr, traceID)
+			emitCapacityLockedForReservation(tx, st, reservations[i], nowStr, traceID)
 		}
 		appendAudit(ident, nowStr, subject, "contract.activate", c.ID, req.Reason, traceID, nil, map[string]any{
 			"contractId":       c.ID,
@@ -592,18 +579,76 @@ func reservationIDs(rs []domain.Reservation) []string {
 	return out
 }
 
-// lineIDFor resolves the capacity line for a reservation from its first slice
-// (planning writes CapacitySlice entries in the same commit).
-func lineIDFor(st *domain.M2State, rv domain.Reservation) string {
-	if len(rv.SliceIDs) == 0 {
-		return ""
+// lineIDFor is no longer used; capacity events are emitted per-touched-ledger
+// via emitCapacityLockedForReservation (see below).
+
+// emitReservationLocked emits a ReservationLocked event on the reservation's own
+// stream at its current Version (mirrors planning: aggregate=reservation id,
+// revision=.Version). The payload carries only §5 minimal fields.
+func emitReservationLocked(tx platform.Tx, rv domain.Reservation, now, traceID string) {
+	tx.Emit(event(map[string]any{
+		"contractId":      rv.ContractID,
+		"serviceItemId":   rv.ServiceItemID,
+		"windowStart":     rv.WindowStart,
+		"windowEnd":       rv.WindowEnd,
+		"lockedInputTps":  rv.LockedInputTps,
+		"lockedOutputTps": rv.LockedOutputTps,
+	}, "ReservationLocked", rv.ID, rv.Version, now, traceID))
+}
+
+// emitReservationReleased emits a ReservationReleased event (used by terminate /
+// change that frees locks) at the released reservation's Version.
+func emitReservationReleased(tx platform.Tx, rv domain.Reservation, now, traceID string) {
+	tx.Emit(event(map[string]any{
+		"reservationId": rv.ID,
+		"windowStart":   rv.WindowStart,
+		"windowEnd":     rv.WindowEnd,
+	}, "ReservationReleased", rv.ID, rv.Version, now, traceID))
+}
+
+// emitCapacityLockedForReservation emits one CapacityLocked event per capacity
+// ledger touched by rv (resolved through its slices' LedgerID, deduped by ledger
+// id). The event uses the ledger's own id + current Version so the ledger stream
+// stays continuous across Reserve/Release/Reserve cycles. It mirrors planning's
+// /reservations event convention exactly.
+func emitCapacityLockedForReservation(tx platform.Tx, st *domain.M2State, rv domain.Reservation, now, traceID string) {
+	seen := map[string]bool{}
+	for _, sid := range rv.SliceIDs {
+		sl, ok := sliceByID(st, sid)
+		if !ok || sl.LedgerID == "" || seen[sl.LedgerID] {
+			continue
+		}
+		seen[sl.LedgerID] = true
+		led, ok := ledgerByID(st, sl.LedgerID)
+		if !ok {
+			continue
+		}
+		tx.Emit(event(map[string]any{
+			"lineId":            led.LineID,
+			"windowStart":       led.WindowStart,
+			"windowEnd":         led.WindowEnd,
+			"reservedInputTps":  led.ReservedInputTps,
+			"reservedOutputTps": led.ReservedOutputTps,
+		}, "CapacityLocked", led.ID, led.Version, now, traceID))
 	}
+}
+
+func sliceByID(st *domain.M2State, id string) (domain.CapacitySlice, bool) {
 	for _, s := range st.CapacitySlices {
-		if s.ID == rv.SliceIDs[0] {
-			return s.LineID
+		if s.ID == id {
+			return s, true
 		}
 	}
-	return ""
+	return domain.CapacitySlice{}, false
+}
+
+func ledgerByID(st *domain.M2State, id string) (domain.CapacityLedger, bool) {
+	for _, l := range st.CapacityLedgers {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return domain.CapacityLedger{}, false
 }
 
 // grantEntitlements creates pending entitlements + quotas for a project (or for
@@ -738,8 +783,10 @@ func (s *Service) handleContractVersionChange(w http.ResponseWriter, r *http.Req
 
 		// Lock only the windows genuinely added (renew/change 仅占新增时段).
 		added := addedRequests(c.ID, items, *st)
+		var addedReservations []domain.Reservation
 		if len(added) > 0 {
-			if _, conflict, rerr := s.reserve(r.Context(), st, m1, subject, req.ChangeReason, traceID, s.now(), added); rerr != nil {
+			rs, conflict, rerr := s.reserve(r.Context(), st, m1, subject, req.ChangeReason, traceID, s.now(), added)
+			if rerr != nil {
 				return platform.Result{}, rerr
 			} else if conflict != nil {
 				// Conflict → old allocation preserved (callback aborts, no writes).
@@ -747,6 +794,7 @@ func (s *Service) handleContractVersionChange(w http.ResponseWriter, r *http.Req
 					"start": conflict.Start, "end": conflict.End, "required": conflict.Required, "available": conflict.Available, "shortfall": conflict.Shortfall,
 				}))}, nil
 			}
+			addedReservations = rs
 		}
 
 		// Commit: append service items + new version; if replace mode, supersede
@@ -788,6 +836,10 @@ func (s *Service) handleContractVersionChange(w http.ResponseWriter, r *http.Req
 		c.ActorID = subject
 		appendAudit(ident, now, subject, "contract.write", c.ID, req.ChangeReason, traceID, nil, newVersion)
 		tx.Emit(event(map[string]any{"contractId": c.ID, "version": newVersion.Version, "changeReason": req.ChangeReason}, "ContractChanged", newVersion.ID, 1, now, traceID))
+		for _, rv := range addedReservations {
+			emitReservationLocked(tx, rv, now, traceID)
+			emitCapacityLockedForReservation(tx, st, rv, now, traceID)
+		}
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(newVersion)}, nil
 	})
 	s.writeResult(w, res, err)
@@ -867,7 +919,8 @@ func (s *Service) handleTerminateContract(w http.ResponseWriter, r *http.Request
 		}
 		now := s.now()
 		// Release all capacity locks under the contract (CapacityLocker.Release).
-		if _, err := s.release(r.Context(), st, c.ID, subject, req.Reason, traceID, now); err != nil {
+		released, err := s.release(r.Context(), st, c.ID, subject, req.Reason, traceID, now)
+		if err != nil {
 			return platform.Result{}, err
 		}
 		nowStr := now.Format(time.RFC3339)
@@ -890,6 +943,13 @@ func (s *Service) handleTerminateContract(w http.ResponseWriter, r *http.Request
 				st.ServiceItems[i].UpdatedAt = nowStr
 				st.ServiceItems[i].ActorID = subject
 			}
+		}
+		// Release bumps ledger/reservation versions: emit the matching capacity
+		// events in the same commit so the ledger/reservation streams stay
+		// continuous (no revision gap on a later Reserve).
+		for i := range released {
+			emitReservationReleased(tx, released[i], nowStr, traceID)
+			emitCapacityLockedForReservation(tx, st, released[i], nowStr, traceID)
 		}
 		appendAudit(ident, nowStr, subject, "contract.write", c.ID, req.Reason, traceID, nil, c)
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(c)}, nil
