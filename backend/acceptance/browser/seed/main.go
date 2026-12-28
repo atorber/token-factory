@@ -77,7 +77,7 @@ var subjects = []subj{
 	{"usr-qa", "qa", []string{"baseline.publish", "recipe.read", "baseline.read"}},
 	{"usr-ops", "ops", []string{"line.deploy", "line.isolate", "line.switch", "alert.manage", "request.read", "line.read", "capacity.read", "stream", "plan.read", "reservation.read", "reservation.write", "contract.activate", "cost.import", "cost.allocate", "cost.read", "profit.read", "analytics.read"}},
 	// M2 commerce roles
-	{"usr-commerce", "commerce", []string{"product.write", "price.publish", "cost.read", "customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "contract.write", "contract.sign", "contract.activate"}},
+	{"usr-commerce", "commerce", []string{"product.write", "price.publish", "cost.read", "customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "contract.write", "contract.sign", "contract.activate", "project.manage", "entitlement.read"}},
 	{"usr-sales", "sales", []string{"customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "reservation.read", "contract.write", "contract.sign", "discount.submit", "cost.read", "request.read", "export", "stream"}},
 	// M0 finance / owner / M3 roles. M4 actions per M4-CONTRACTS §4.2.
 	{"usr-finance", "finance", []string{"allocation.write", "bill.close", "bill.read", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read", "account.manage", "account.recharge", "account.write", "account.reverse", "account.read", "usage.read", "billing.read", "package.manage", "bill.adjust", "bill.pay", "bill.invoice", "reconciliation.read", "reconciliation.write", "cost.import", "cost.allocate", "cost.read", "profit.export", "analytics.read", "period.close"}},
@@ -183,10 +183,6 @@ func seedState(st *store.Store) error {
 			domain.AccountLedgerEntry{Metadata: meta("lgr-1", 1, "system"), BusinessKey: "bk-recharge-1", AccountID: "acct-open", Channel: "open", Kind: "recharge", Amount: "1000", RequestID: "req-recharge", TraceID: "trace-recharge-1", Status: "posted"},
 			domain.AccountLedgerEntry{Metadata: meta("lgr-2", 1, "system"), BusinessKey: "bk-debit-1", AccountID: "acct-open", Channel: "open", Kind: "debit", Amount: "-120", RequestID: "req-recharge", TraceID: "trace-debit-1", Status: "posted"},
 		)
-		m3.Charges = append(m3.Charges, domain.Charge{
-			Metadata: meta("charge-1", 1, "system"), BusinessKey: "bk-charge-1", RequestID: "req-recharge", AttemptNo: 1,
-			Amount: "120", Currency: "CNY", Status: "posted",
-		})
 
 		// M4 monthly-close fixtures (T14 shape): billing contract + floor group +
 		// service items + open bill period + consumption lines + independent fee.
@@ -215,6 +211,97 @@ func seedState(st *store.Store) error {
 		m4.GuaranteeFees = append(m4.GuaranteeFees, domain.GuaranteeFee{
 			Metadata: meta("gf-bill", 1, "system"), ContractID: "c-bill", ServiceItemID: "si-bill-1",
 			Amount: "8000", CountsTowardFloor: false, PeriodStart: "2026-01-01", PeriodEnd: "2026-02-01", Status: "active",
+		})
+
+		// ---- M5 三渠道全链路夹具（open / internal / enterprise）----
+		type chSpec struct{ tenant, key, sku, contract, si, priceBase, product, binding, accountID string }
+		chSpecs := []chSpec{
+			{"t-open", "sk-tf-m5-open-channel-000000000000000000", "sku-open", "c-open", "si-open", "pb-open", "prod-open", "bind-open", "acct-open-ch"},
+			{"t-internal", "sk-tf-m5-internal-channel-00000000000000", "sku-internal", "c-internal", "si-internal", "pb-internal", "prod-internal", "bind-internal", "acct-internal-ch"},
+			{"t-enterprise", "sk-tf-m5-enterprise-monthly-000000000000", "sku-enterprise", "c-enterprise", "si-enterprise", "pb-enterprise", "prod-enterprise", "bind-enterprise", "acct-ent-ch"},
+		}
+		for i, c := range chSpecs {
+			s.Tenants = append(s.Tenants, domain.Tenant{ID: c.tenant, Name: c.tenant, Status: "active", CashAvailable: 100})
+			s.APIKeys = append(s.APIKeys, domain.APIKey{
+				ID: "k-" + c.tenant, TenantID: c.tenant, Name: "m5-" + c.tenant, KeyPrefix: "sk-tf",
+				MaskedKey: "sk-tf-***", KeyHash: auth.HashAPIKey(c.key), Project: "proj-" + c.tenant, Status: "on",
+			})
+			m2.Contracts = append(m2.Contracts, domain.Contract{Metadata: meta(c.contract, 1, "system"), CustomerID: "cust-" + c.tenant, TenantID: c.tenant, Status: "active"})
+			m2.ServiceItems = append(m2.ServiceItems, domain.ServiceItem{Metadata: meta(c.si, 1, "system"), ContractID: c.contract, SKUCode: c.sku, Status: "active"})
+			m2.PriceBases = append(m2.PriceBases, domain.PriceBase{
+				Metadata: meta(c.priceBase, 1, "system"), SKUCode: c.sku, Version: "v1", Status: "active",
+				Rules: []domain.PriceRule{{Kind: "standard", InputRate: "1000000", HitRate: "0", OutputRate: "0"}},
+			})
+			m3.RoutingProducts = append(m3.RoutingProducts, domain.RoutingProduct{
+				Metadata: meta(c.product, 1, "system"), SKUCode: c.sku, Name: c.sku, Kind: "smart", Status: "active",
+			})
+			m3.SupplyBindings = append(m3.SupplyBindings, domain.SupplyBinding{
+				Metadata: meta(c.binding, 1, "system"), ProductID: c.product, LineIDs: []string{"line-e2e"}, BindingKind: "line", Status: "active",
+			})
+			switch i {
+			case 0:
+				m3.Accounts = append(m3.Accounts, domain.Account{Metadata: meta(c.accountID, 1, "system"), Channel: "open", TenantID: c.tenant, Balance: "1000", Available: "1000", Currency: "CNY", Status: "active"})
+			case 1:
+				m3.Accounts = append(m3.Accounts, domain.Account{Metadata: meta(c.accountID, 1, "system"), Channel: "internal", TenantID: c.tenant, CostCenterID: "cc-1", Budget: "1000", Available: "1000", Currency: "CNY", Status: "active"})
+			case 2:
+				m3.Accounts = append(m3.Accounts, domain.Account{Metadata: meta(c.accountID, 1, "system"), Channel: "enterprise", TenantID: c.tenant, EnterpriseID: "ent-1", Credit: "1000000", Available: "1000000", Currency: "CNY", Status: "active"})
+			}
+		}
+		// 企业月结周期覆盖真实时钟 2026-12（/v1 Charge 的 acceptedAt 在当期窗口内）。
+		m2.FloorGroups = append(m2.FloorGroups, domain.FloorGroup{
+			Metadata: meta("fg-ent", 1, "system"), ContractID: "c-enterprise", Name: "企业保底", Period: "2026-12",
+			FloorAmount: "100000", ServiceItemIDs: []string{"si-enterprise"},
+		})
+		m4.BillPeriods = append(m4.BillPeriods, domain.BillPeriod{
+			Metadata: meta("bp-ent", 1, "system"), Period: "2026-12", Channel: "enterprise", ContractID: "c-enterprise",
+			StartAt: "2026-12-01", EndAt: "2027-01-01", Status: "open",
+		})
+		m4.Prepayments = append(m4.Prepayments, domain.Prepayment{
+			Metadata: meta("pre-ent", 1, "system"), ContractID: "c-enterprise", EnterpriseID: "t-enterprise",
+			Amount: "10000", Consumed: "0", Balance: "10000", Currency: "CNY", Status: "active",
+		})
+		// 底座对账夹具：交付底座费用 3000 = 导入成本 3000 → balanced。
+		m1.TrialRentCosts = append(m1.TrialRentCosts, domain.TrialRentCost{
+			Metadata: meta("trc-1", 1, "system"), DeliveryID: "d1", Kind: "rent", Amount: "3000", Currency: "CNY",
+			From: "2026-01-01", To: "2026-02-01",
+		})
+		m4.CostSources = append(m4.CostSources, domain.CostSource{
+			Metadata: meta("cs-1", 1, "system"), SourceKind: "lease", SourceID: "doc-1", DeliveryID: "d1",
+			Amount: "3000", Currency: "CNY", PeriodStart: "2026-01-01", PeriodEnd: "2026-02-01", Status: "imported",
+		})
+
+		// ---- M5 合同终止与并发变更场景：独立 SKU + 路由 + API key ----
+		m3.RoutingProducts = append(m3.RoutingProducts, domain.RoutingProduct{
+			Metadata: meta("prod-m5term", 1, "system"), SKUCode: "sku-m5term", Name: "联验终止 SKU", Kind: "smart", Status: "active",
+		})
+		m3.SupplyBindings = append(m3.SupplyBindings, domain.SupplyBinding{
+			Metadata: meta("bind-m5term", 1, "system"), ProductID: "prod-m5term", LineIDs: []string{"line-e2e"}, BindingKind: "line", Status: "active",
+		})
+		m2.PriceBases = append(m2.PriceBases, domain.PriceBase{
+			Metadata: meta("pb-m5term", 1, "system"), SKUCode: "sku-m5term", Version: "v1", Status: "active",
+			Rules: []domain.PriceRule{{Kind: "standard", InputRate: "2", HitRate: "0.5", OutputRate: "8"}},
+		})
+		s.Tenants = append(s.Tenants, domain.Tenant{ID: "t-term", Name: "联验终止租户", Status: "active", CashAvailable: 100})
+		s.APIKeys = append(s.APIKeys, domain.APIKey{
+			ID: "k-term", TenantID: "t-term", Name: "term-browser", KeyPrefix: "sk-tf",
+			MaskedKey: "sk-tf-***", KeyHash: auth.HashAPIKey("sk-tf-m5-term-browser-key-000000000000"), Project: "proj-e2e", Status: "on",
+		})
+		m3.Accounts = append(m3.Accounts, domain.Account{
+			Metadata: meta("acct-term", 1, "system"), Channel: "open", TenantID: "t-term",
+			Balance: "1000", Available: "1000", Currency: "CNY", Status: "active",
+		})
+
+		// ---- M4 成本分摊/期间夹具（T15/T16）----
+		m4.CostPeriods = append(m4.CostPeriods, domain.CostPeriod{
+			Metadata: meta("cp1", 1, "system"), Period: "2026-01", StartAt: "2026-01-01", EndAt: "2026-02-01", Status: "estimated",
+		})
+		m4.AllocationRules = append(m4.AllocationRules, domain.AllocationRuleVersion{
+			Metadata: meta("ar1", 1, "system"), Version: "v1", CostBasis: "actual",
+			FactorA: "1", FactorB: "1", FactorC: "1", Status: "active",
+		})
+		m4.CacheDeviations = append(m4.CacheDeviations, domain.CacheDeviation{
+			Metadata: meta("cd1", 1, "system"), Period: "2026-01", MachineModel: "A100",
+			TrafficVolume: "1000", PlannedCost: "100", ActualCost: "120", Deviation: "0.2", Status: "analysis",
 		})
 		return nil
 	})
