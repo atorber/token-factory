@@ -28,12 +28,22 @@ type M3Chain struct {
 	Accountant platform.Accountant
 	Meter      *metering.Service
 	Upstream   platform.UpstreamAdapter
+	// Now is an optional injectable clock (UTC) for deterministic acceptedAt /
+	// endAt (cross-midnight window) in tests. Nil => time.Now.
+	Now func() time.Time
 }
 
 // SetM3Chain enables the M3 unified data-plane chain for /v1 requests whose
 // model resolves to an active M3 RoutingProduct. Requests for models without an
 // M3 product keep the legacy M0–M2 behaviour.
 func (g *Gateway) SetM3Chain(c *M3Chain) { g.m3 = c }
+
+func (g *Gateway) m3Now() time.Time {
+	if g.m3 != nil && g.m3.Now != nil {
+		return g.m3.Now().UTC()
+	}
+	return time.Now().UTC()
+}
 
 // serveM3Chat handles one chat/completion request through the M3 chain. It
 // returns false when the requested model is not an active M3 RoutingProduct so
@@ -56,7 +66,22 @@ func (g *Gateway) serveM3Chat(w http.ResponseWriter, r *http.Request, key *domai
 	if !found {
 		return false // legacy path
 	}
+	// Prefer the combined two-commit phased path (D1: acceptance = Route+Hold,
+	// settlement = Attempt+Usage+Charge+Debit+Release) when the wired services
+	// expose the phase helpers; otherwise fall back to the stepwise path.
+	if rp, ok := g.m3.Router.(m3RoutePhase); ok {
+		if ap, ok2 := g.m3.Accountant.(m3AccountPhase); ok2 {
+			return g.serveM3ChatPhased(w, r, key, tenant, bodyBytes, req, estIn, product, rp, ap)
+		}
+	}
+	return g.serveM3ChatStepwise(w, r, key, tenant, bodyBytes, req, estIn, product)
+}
 
+// serveM3ChatStepwise handles one chat/completion request through the M3 chain
+// one commit per phase step (Route / Hold / PostCharge / RecordAttempt / Debit /
+// Release). Used when the wired services do not expose the combined-phase
+// helpers; the default m3integ wiring uses serveM3ChatPhased instead.
+func (g *Gateway) serveM3ChatStepwise(w http.ResponseWriter, r *http.Request, key *domain.APIKey, tenant *domain.Tenant, bodyBytes []byte, req ChatCompletionRequest, estIn int64, product domain.RoutingProduct) bool {
 	ctx := r.Context()
 	tenantID := "t-unknown"
 	if tenant != nil {
@@ -73,7 +98,7 @@ func (g *Gateway) serveM3Chat(w http.ResponseWriter, r *http.Request, key *domai
 	if reqID == "" {
 		reqID = auth.RandomID("req")
 	}
-	acceptedAt := time.Now().UTC().Format(time.RFC3339)
+	acceptedAt := g.m3Now().Format(time.RFC3339)
 
 	// Resolve the M3 account for the tenant (open → enterprise → internal).
 	var accountID string
@@ -94,7 +119,8 @@ func (g *Gateway) serveM3Chat(w http.ResponseWriter, r *http.Request, key *domai
 	if accountID != "" && g.m3.Accountant != nil && g.m3.Pricer != nil {
 		if snap, err := g.m3.Pricer.Price(ctx, platform.PricingInput{
 			RequestID: reqID, ServiceItemID: siID, ContractID: contractID, CustomerID: customerID,
-			AcceptedAt: acceptedAt, InputTokens: estIn, OutputTokens: estIn / 2, Streaming: req.Stream,
+			AcceptedAt: acceptedAt, EndAt: acceptedAt, AccountID: accountID,
+			InputTokens: estIn, OutputTokens: estIn / 2, Streaming: req.Stream,
 		}); err == nil {
 			if amt := m3SnapshotAmount(snap); amt != "" && amt != "0" {
 				holdAmount = amt
@@ -203,7 +229,8 @@ func (g *Gateway) serveM3Chat(w http.ResponseWriter, r *http.Request, key *domai
 		if src != metering.SourcePending && g.m3.Pricer != nil {
 			if s, err := g.m3.Pricer.Price(ctx, platform.PricingInput{
 				RequestID: reqID, ServiceItemID: siID, ContractID: contractID, CustomerID: customerID,
-				AcceptedAt: acceptedAt, InputTokens: usage.InputTokens, HitTokens: usage.HitTokens,
+				AcceptedAt: acceptedAt, EndAt: g.m3Now().Format(time.RFC3339), AccountID: accountID,
+				InputTokens: usage.InputTokens, HitTokens: usage.HitTokens,
 				OutputTokens: usage.OutputTokens, Streaming: req.Stream,
 			}); err == nil {
 				snap = s

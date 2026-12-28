@@ -105,10 +105,13 @@ func (s *Service) resolve(in platform.PricingInput) (Config, error) {
 	cfg.Currency = DefaultCurrency
 	cfg.Precision = DefaultPrecision
 
-	// 1. Base rates from M2 price base (priority ladder).
-	s.ratesFor(in, accepted, &cfg)
+	// 1. Resolve SKU from the M2 service item, then pick the winning base rate
+	// (priority 合同固定成交价 > 协议基价 > 标准价).
+	sku := s.skuFor(in)
+	s.ratesFor(sku, accepted, &cfg)
 
-	// 2. Time band factor from the active M3 calendar.
+	// 2. Time band factor from the active M3 calendar at acceptance time
+	// (跨段保持受理价: the accepted-time factor governs all split segments).
 	cfg.TimeBandFactor = s.timeBandFactor(in, accepted)
 
 	// 3. Winning authorized discount (服务项→合同→客户).
@@ -117,26 +120,40 @@ func (s *Service) resolve(in platform.PricingInput) (Config, error) {
 	// 4. Tier ladder for the resolved price base.
 	cfg.TierSteps = s.tierSteps(in, accepted)
 
+	// 5. Cross-midnight window ([AcceptedAt, EndAt)) and 套餐先抵扣 (the active
+	// UsagePackage's remaining input tokens are consumed before the ladder).
+	cfg.EndAt = in.EndAt
+	if idx, rem := PackageCover(s.m3Snapshot(), sku, in.AccountID, accepted); idx >= 0 && rem > 0 {
+		cfg.PackageRemaining = rem
+	}
 	return cfg, nil
 }
 
-// ratesFor resolves the unit rates (元/百万) from the active M2 price base.
-func (s *Service) ratesFor(in platform.PricingInput, accepted string, cfg *Config) {
-	if s.m2 == nil {
-		return
+// skuFor resolves the SKU anchored to the pricing input's service item.
+func (s *Service) skuFor(in platform.PricingInput) string {
+	if s.m2 == nil || in.ServiceItemID == "" {
+		return ""
 	}
 	var sku string
-	var m2 domain.M2State
-	s.m2.ReadM2(func(st domain.M2State) { m2 = st })
-	for _, si := range m2.ServiceItems {
-		if si.ID == in.ServiceItemID {
-			sku = si.SKUCode
-			break
+	s.m2.ReadM2(func(m2 domain.M2State) {
+		for _, si := range m2.ServiceItems {
+			if si.ID == in.ServiceItemID {
+				sku = si.SKUCode
+				break
+			}
 		}
-	}
-	if sku == "" {
+	})
+	return sku
+}
+
+// ratesFor resolves the unit rates (元/百万) from the active M2 price base for
+// the SKU at acceptedAt.
+func (s *Service) ratesFor(sku, accepted string, cfg *Config) {
+	if s.m2 == nil || sku == "" {
 		return
 	}
+	var m2 domain.M2State
+	s.m2.ReadM2(func(st domain.M2State) { m2 = st })
 	var best *domain.PriceBase
 	for i := range m2.PriceBases {
 		pb := &m2.PriceBases[i]
@@ -166,6 +183,67 @@ func (s *Service) ratesFor(in platform.PricingInput, accepted string, cfg *Confi
 	cfg.Rates.HitRate = rule.HitRate
 	cfg.Rates.OutputRate = rule.OutputRate
 	cfg.Rates.Fixed = rule.Kind == "contractFixed"
+}
+
+// PackageCover selects the winning active UsagePackage for sku (optionally
+// scoped to accountID) effective at acceptedAt, returning its index in
+// st.UsagePackages and its remaining (unconsumed) token balance. idx=-1 when
+// none applies. 套餐抵扣默认先套餐后阶梯: remaining input tokens are deducted
+// before the tier ladder in pricing.Evaluate.
+func PackageCover(st domain.M3State, sku, accountID, acceptedAt string) (idx int, remaining int64) {
+	idx = -1
+	if sku == "" {
+		return idx, 0
+	}
+	for i := range st.UsagePackages {
+		p := &st.UsagePackages[i]
+		if p.Status != "active" || p.SKUCode != sku {
+			continue
+		}
+		// Account-scoped packages require the matching account; a package with
+		// an empty accountId is global to the SKU.
+		if p.AccountID != "" && p.AccountID != accountID {
+			continue
+		}
+		if p.ValidFrom != "" && p.ValidFrom > acceptedAt {
+			continue
+		}
+		if p.ValidTo != "" && p.ValidTo <= acceptedAt {
+			continue
+		}
+		rem := p.TotalTokens - p.UsedTokens
+		if rem <= 0 {
+			continue
+		}
+		if idx < 0 || rem > remaining {
+			idx, remaining = i, rem
+		}
+	}
+	return idx, remaining
+}
+
+// ConsumePackage deducts up to tokens from the package at idx inside a write
+// transaction, marking it exhausted when its balance reaches zero. It returns
+// the number of tokens consumed.
+func ConsumePackage(st *domain.M3State, idx int, tokens int64, now string) int64 {
+	if st == nil || idx < 0 || idx >= len(st.UsagePackages) || tokens <= 0 {
+		return 0
+	}
+	p := &st.UsagePackages[idx]
+	rem := p.TotalTokens - p.UsedTokens
+	if rem <= 0 {
+		p.Status = "exhausted"
+		return 0
+	}
+	if tokens > rem {
+		tokens = rem
+	}
+	p.UsedTokens += tokens
+	p.UpdatedAt = now
+	if p.UsedTokens >= p.TotalTokens {
+		p.Status = "exhausted"
+	}
+	return tokens
 }
 
 // timeBandFactor returns the calendar factor at acceptedAt (special date >

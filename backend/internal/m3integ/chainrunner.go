@@ -84,6 +84,7 @@ func (r *ChainRowRunner) RunRow(ctx context.Context, in batch.RowInput) (batch.R
 		ContractID:    contractID,
 		CustomerID:    customerID,
 		AcceptedAt:    time.Now().UTC().Format(time.RFC3339),
+		AccountID:     findActiveAccount(st, in.TenantID),
 		InputTokens:   usage.InputTokens,
 		HitTokens:     usage.HitTokens,
 		OutputTokens:  usage.OutputTokens,

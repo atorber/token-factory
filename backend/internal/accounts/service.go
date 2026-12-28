@@ -133,6 +133,22 @@ func (s *Service) Release(ctx context.Context, in platform.ReleaseInput) error {
 	return err
 }
 
+// ApplyHold / ApplyDebit / ApplyRelease expose the same state mutations inside
+// an existing commit transaction so integration can fold a gateway request's
+// Hold/Debit/Release into a combined commit (D1 fewer fsyncs). Idempotency is
+// preserved by the underlying ledger businessKey checks.
+func (s *Service) ApplyHold(st *domain.M3State, in platform.HoldInput) error {
+	return s.applyHold(st, in)
+}
+
+func (s *Service) ApplyDebit(st *domain.M3State, in platform.DebitInput) error {
+	return s.applyDebit(st, in)
+}
+
+func (s *Service) ApplyRelease(st *domain.M3State, in platform.ReleaseInput) error {
+	return s.applyRelease(st, in)
+}
+
 // applyHold increments hold and decrements available; rejects suspended/insufficient.
 func (s *Service) applyHold(st *domain.M3State, in platform.HoldInput) error {
 	amt, ok := ratFromDecimal(in.Amount)

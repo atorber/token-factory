@@ -53,16 +53,24 @@ type Router interface {
 
 // PricingInput is the frozen input to the shared pure pricing function (R5;
 // 报价与成交共用同一纯函数).
+//
+// EndAt and AccountID are additive M3 integration fields (M3-CONTRACTS §3.2
+// ruling): EndAt enables the cross-midnight split over [AcceptedAt, EndAt)
+// (跨午夜拆两段 / 跨段保持受理价) on the real pricing path, and AccountID lets
+// resolve() select the active UsagePackage bucket for 套餐先抵扣. Both default to
+// the zero value, so existing callers keep single-window, no-package pricing.
 type PricingInput struct {
-	RequestID       string `json:"requestId"`
-	ServiceItemID   string `json:"serviceItemId"`
-	ContractID      string `json:"contractId,omitempty"`
-	CustomerID      string `json:"customerId,omitempty"`
-	AcceptedAt      string `json:"acceptedAt"` // 受理时间（锁价基准）
-	InputTokens     int64  `json:"inputTokens"`
-	HitTokens       int64  `json:"hitTokens"`
-	OutputTokens    int64  `json:"outputTokens"`
-	Streaming       bool   `json:"streaming"`
+	RequestID     string `json:"requestId"`
+	ServiceItemID string `json:"serviceItemId"`
+	ContractID    string `json:"contractId,omitempty"`
+	CustomerID    string `json:"customerId,omitempty"`
+	AcceptedAt    string `json:"acceptedAt"` // 受理时间（锁价基准）
+	InputTokens   int64  `json:"inputTokens"`
+	HitTokens     int64  `json:"hitTokens"`
+	OutputTokens  int64  `json:"outputTokens"`
+	Streaming     bool   `json:"streaming"`
+	EndAt         string `json:"endAt,omitempty"`     // 请求结束时间（跨午夜拆段窗口右端）
+	AccountID     string `json:"accountId,omitempty"` // 套餐抵扣账户（UsagePackage）
 }
 
 // Pricer prices a request at acceptance time into a frozen snapshot (R5 §1/2/4,

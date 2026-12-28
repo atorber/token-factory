@@ -45,10 +45,30 @@ func (c candidate) label() string {
 // Request + RouteDecision (R4 step 5 反馈) in one commit (idempotent on
 // requestId), emitting RouteDecided + RequestRouted.
 func (s *Service) Route(ctx context.Context, in platform.RouterInput) (domain.RouteDecision, error) {
+	decision, rerr := s.PlanRoute(ctx, in)
+	digest := inputDigest(in)
+	op := platform.Operation{Scope: "routing:route", Key: "route:" + decision.RequestID, PayloadDigest: digest}
+	_, err := s.commiter.Commit(ctx, []platform.M3Command{{
+		Operation: op,
+		Apply: func(m *domain.M3State, tx platform.Tx) (platform.Result, error) {
+			return s.ApplyRoute(m, tx, in, decision), nil
+		},
+	}})
+	if err != nil {
+		return decision, err
+	}
+	return decision, rerr
+}
+
+// PlanRoute resolves one invocation against committed state and prepares the
+// RouteDecision envelope without persisting anything. Integration uses it to
+// fold Request+RouteDecision (and e.g. a budget Hold) into a single combined
+// commit (D1: fewer sequential fsyncs per request).
+func (s *Service) PlanRoute(ctx context.Context, in platform.RouterInput) (domain.RouteDecision, error) {
+	_ = ctx
 	st := s.m3Snapshot()
 	now := s.nowStr()
 	decision, rerr := s.resolve(st, in, s.now())
-
 	requestID := in.RequestID
 	if requestID == "" {
 		requestID = auth.RandomID("req")
@@ -56,9 +76,17 @@ func (s *Service) Route(ctx context.Context, in platform.RouterInput) (domain.Ro
 	decision.RequestID = requestID
 	decision.Metadata = metadataOf(auth.RandomID("rdec"), 1, "", now)
 	decision.DecidedAt = now
+	return decision, rerr
+}
 
+// ApplyRoute appends the planned Request + RouteDecision and their events into
+// st inside an existing commit transaction. Receipt/idempotency are owned by the
+// caller (Route's own keyed operation, or the integration combined commit).
+func (s *Service) ApplyRoute(st *domain.M3State, tx platform.Tx, in platform.RouterInput, decision domain.RouteDecision) platform.Result {
+	now := s.nowStr()
+	requestID := decision.RequestID
 	reqStatus := reqRouted
-	if rerr != nil {
+	if decision.ChosenGroup == "" {
 		reqStatus = reqFailed
 	}
 	req := domain.Request{
@@ -71,24 +99,16 @@ func (s *Service) Route(ctx context.Context, in platform.RouterInput) (domain.Ro
 		AcceptedAt:    now,
 		Status:        reqStatus,
 	}
-
-	digest := inputDigest(in)
-	op := platform.Operation{Scope: "routing:route", Key: "route:" + requestID, PayloadDigest: digest}
-	_, err := s.commiter.Commit(ctx, []platform.M3Command{{
-		Operation: op,
-		Apply: func(m *domain.M3State, tx platform.Tx) (platform.Result, error) {
-			m.Requests = append(m.Requests, req)
-			m.RouteDecisions = append(m.RouteDecisions, decision)
-			tx.Emit(event(map[string]string{"requestId": requestID, "policyVersion": decision.PolicyVersion, "chosenGroup": decision.ChosenGroup}, "RouteDecided", decision.ID, now, traceDigest(requestID)))
-			tx.Emit(event(map[string]string{"requestId": requestID, "productId": decision.ChosenGroup, "budgetHold": ""}, "RequestRouted", req.ID, now, traceDigest(requestID)))
-			return platform.Result{Status: http.StatusOK, Body: marshalBody(decision)}, nil
-		},
-	}})
-	if err != nil {
-		return decision, err
-	}
-	return decision, rerr
+	st.Requests = append(st.Requests, req)
+	st.RouteDecisions = append(st.RouteDecisions, decision)
+	tx.Emit(event(map[string]string{"requestId": requestID, "policyVersion": decision.PolicyVersion, "chosenGroup": decision.ChosenGroup}, "RouteDecided", decision.ID, now, traceDigest(requestID)))
+	tx.Emit(event(map[string]string{"requestId": requestID, "productId": decision.ChosenGroup, "budgetHold": ""}, "RequestRouted", req.ID, now, traceDigest(requestID)))
+	return platform.Result{Status: http.StatusOK, Body: marshalBody(decision)}
 }
+
+// Commiter exposes the configured platform.M3Commiter so integration can fold
+// multiple M3 phases into one combined commit without bypassing the commiter.
+func (s *Service) Commiter() platform.M3Commiter { return s.commiter }
 
 func traceDigest(requestID string) string {
 	sum := sha256.Sum256([]byte(requestID))
