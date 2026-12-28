@@ -29,7 +29,9 @@ const DRILL_DIMENSIONS = [
 
 /* ==================== 费用导入与成本期间/分摊 ==================== */
 
-export function CostPage({ notify }: PageProps) {
+export function CostPage({ notify, can }: PageProps) {
+  const canImport = !can || can('cost.import');
+  const canClose = !can || can('period.close');
   const [entries, setEntries] = useState<CostEntry[] | null>(null);
   const [periods, setPeriods] = useState<CostPeriod[] | null>(null);
   const [err, setErr] = useState('');
@@ -88,10 +90,10 @@ export function CostPage({ notify }: PageProps) {
 
   return (
     <>
-      <M4Head title="成本导入 / 成本期间 / 分摊" desc="费用导入（单据去重）、成本期间（预估→已导入→已分摊→已核对→已关账、零产量单位成本空/闲置保留/未归属异常池）、费用桶与 L1/L2/L3" />
+      <M4Head title="成本核算" desc="费用导入（单据去重）、成本期间（预估→已导入→已分摊→已核对→已关账、零产量单位成本空/闲置保留/未归属异常池）、费用桶与 L1/L2/L3" />
       <Card title="费用导入（单据去重）" className="mb16" actions={<>
         <label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示成本（已获财务分授）</label>
-        <button className="btn pri" onClick={() => setImpOpen(true)}>导入费用</button>
+        {canImport && <button className="btn pri" onClick={() => setImpOpen(true)}>导入费用</button>}
       </>}>
         <div className="sub mb8">同一单据号重复导入不会新增记录；缺费用按「暂估」展示，缺成本显示「未知」且不填零。</div>
         <ErrorBox err={err} />
@@ -144,7 +146,7 @@ export function CostPage({ notify }: PageProps) {
                     })}
                   </div>
                 </td>
-                <td>{['estimated', 'imported', 'allocated'].includes(p.status) && <button className="btn sm" onClick={() => { setOpF({ ...opF, costPeriodId: p.id }); setOp('close'); }}>关账</button>}</td>
+                <td>{canClose && ['estimated', 'imported', 'allocated'].includes(p.status) && <button className="btn sm" onClick={() => { setOpF({ ...opF, costPeriodId: p.id }); setOp('close'); }}>关账</button>}</td>
               </tr>
             ))}</tbody>
           </table></div>
@@ -219,7 +221,7 @@ export function ProfitPage({ notify }: PageProps) {
 
   return (
     <>
-      <M4Head title="利润 L2/L3 / 多维下钻 / 缓存偏差" desc="收入/L1/L2/L3/生产毛利/完全成本利润（收入为零利润率空）· 多维分析（未归属/未分配明示，含非请求项回到总额）· 缓存偏差仅分析" />
+      <M4Head title="利润分析" desc="收入/L1/L2/L3/生产毛利/完全成本利润（收入为零利润率空）· 多维分析（未归属/未分配明示，含非请求项回到总额）· 缓存偏差仅分析" />
       <Card title="经营视图" className="mb16" actions={<label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示成本/利润（已获财务分授）</label>}>
         <div className="flex gap8 wrap mb8">
           <input className="inp" style={{ width: 140 }} placeholder="期间 period" value={period} onChange={e => setPeriod(e.target.value)} />
@@ -289,7 +291,7 @@ export function ProfitPage({ notify }: PageProps) {
           )}
         </Card>
         <Card title="末期调整 / 亏损保留（引用原行、不改历史关账）">
-          <div className="sub">末期调整、迟到用量与退款请在「账单与对账 · 账单与保底月结」详情内处理（引用原行，不改历史关账）。</div>
+          <div className="sub">末期调整、迟到用量与退款请在「账单结算 · 账单与保底月结」详情内处理（引用原行，不改历史关账）。</div>
           <div className="sub mt8">下钻口径：请求/非请求分录、分摊来源、成本层级（L1/L2/L3）、缓存偏差、闲置、末期调整（不改历史关账）。</div>
         </Card>
       </div>

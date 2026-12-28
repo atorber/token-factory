@@ -150,7 +150,7 @@ export function NoApprovalNote({ text = '授权变更全程留痕；超出授权
 /* ---------------- 跨模块入口提示 ---------------- */
 
 export function M4BoundaryNote() {
-  return <div className="alert info"><span className="ai">ℹ️</span><div>企业月结账单与保底补差请前往「账单与对账」查看，成本分摊与利润请前往「成本与利润」查看；此处展示当前可核对的账户、用量、费用与流水。</div></div>;
+  return <div className="alert info"><span className="ai">ℹ️</span><div>企业月结账单与保底补差请前往「财务管理 · 账单结算」查看，成本与利润请前往「财务管理」对应入口查看；此处展示当前可核对的账户、用量、费用与流水。</div></div>;
 }
 
 /* ---------------- 金额列守卫（财务分授） ---------------- */

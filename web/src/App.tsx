@@ -4,6 +4,7 @@ import {
   ENTERPRISE_NAV, FLOW_ROUTE, FLOW, NAV_GROUPS, NavGroup, NavItem, NavTab,
   entryOfRoute, pathOfRoute, resolvePath, routeMeta,
 } from './nav';
+import { Icon } from './components/Icon';
 import {
   ResClusterPage, ResNodePage, ModelListPage, ModelDeployPage, ModelEndpointPage, ModelEvalPage,
 } from './pages/ComputeModelPages';
@@ -60,15 +61,16 @@ const identityActions: Record<string, string> = {
   'identity-audit': 'audit.read',
 };
 
-// 算力/生产读动作映射：整对象读、无字段白名单。
+// 算力/生产读动作映射：与前端口径 + 后端实际所需动作对齐。
 const m1Actions: Record<string, string[]> = {
-  'm1-supply': ['offer.read', 'demand.read', 'charge.read'],
+  // 供应页默认加载 /api/v2/supply/offers（offer.read），仅具备 offer.read 才展示。
+  'm1-supply': ['offer.read'],
   'm1-quality': ['recipe.read', 'baseline.read'],
   'm1-line': ['line.read'],
   'm1-capacity': ['capacity.read'],
 };
 
-// 客户与销售读动作映射：菜单/路由可见性严格按当前 grants 实际可访问动作渲染。
+// 客户与销售读动作映射。
 const m2Actions: Record<string, string[]> = {
   'm2-customer': ['customer.read'],
   'm2-opportunity': ['opportunity.read'],
@@ -83,36 +85,45 @@ const m2Actions: Record<string, string[]> = {
   'm2-reservation': ['reservation.read'],
 };
 
-// 生产调度/计量读动作映射：菜单/路由可见性严格按当前 grants 实际可访问动作渲染。
-// 无隐式财务权（usage.read/billing.read/account.read/export 需按角色授权）。
+// 生产调度/计量读动作映射：严格按页面实际请求所需动作。
 const m3Actions: Record<string, string[]> = {
   'm3-trace': ['routing.trace', 'request.read'],
   'm3-batch': ['batch.read', 'batch.write'],
   'm3-policy': ['routing.policy'],
   'm3-replay': ['routing.replay'],
-  'm3-price-publish': ['price.read', 'price.publish'],
+  // 价格发布页 GET /api/v2/prices/versions 需 price.read（发布按钮另需 price.publish）。
+  'm3-price-publish': ['price.read'],
   'm3-discount': ['discount.submit'],
-  'm3-package': ['package.manage', 'entitlement.read'],
+  // 套餐与额度页 GET /api/v2/packages 需 package.manage（额度查询可选，403 本地降级）。
+  'm3-package': ['package.manage'],
   'm3-usage': ['usage.read'],
   'm3-charge': ['billing.read'],
-  'm3-account': ['account.read', 'account.manage'],
-  'm3-reconcile': ['billing.read', 'usage.read'],
+  'm3-account': ['account.read'],
+  'm3-reconcile': ['billing.read'],
   'm3-export': ['export'],
   'm3-ent-account': ['usage.read', 'billing.read', 'account.read'],
 };
 
-// 成本利润/账单读动作映射：菜单/路由可见性严格按当前 grants 实际可访问动作渲染。
-// 无隐式财务权（bill.*/cost.*/profit.*/reconciliation.* 需按角色授权）。
+// 财务管理动作映射：严格按页面 GET 主数据所需动作。
 const m4Actions: Record<string, string[]> = {
-  'm4-bill': ['bill.read', 'bill.close', 'bill.adjust', 'bill.pay', 'bill.invoice'],
-  'm4-reconcile': ['reconciliation.read', 'reconciliation.write'],
-  'm4-cost': ['cost.read', 'cost.import', 'cost.allocate', 'profit.read'],
-  'm4-profit': ['profit.read', 'analytics.read'],
-  'm4-ent-bill': ['bill.read', 'profit.read'],
+  'm4-bill': ['bill.read'],
+  'm4-reconcile': ['reconciliation.read'],
+  'm4-cost': ['cost.read'],
+  'm4-profit': ['profit.read'],
+  'm4-ent-bill': ['bill.read'],
+};
+
+// 企业控制台入口按后端 handlers/legacy rules 实际所需动作精确过滤。
+// ent-market 仅需登录（企业角色）；其余 GET 列表规则见 backend/internal/identity/legacy_policy.go。
+const enterpriseActions: Record<string, string[]> = {
+  'ent-market': [],
+  'ent-order': ['project.manage', 'request.read'],
+  'ent-key': ['key.manage', 'project.manage'],
+  'ent-usage': ['request.read'],
+  'ent-bill': ['bill.read'],
 };
 
 // 读动作按完整 grant 判定：任一对象内动作命中 allow 即可进入（deny 由后端在响应层收紧）。
-// 无 isOps 兜底：admin 不隐式获得财务/业务读权，后端起 403 的动作不渲染为可访问菜单。
 function actionReadable(me: AccessContext | null, subject: string, actions: string[]) {
   if (!me) return false;
   return me.grants.some(g => !g.revoked && g.subject === subject && actions.includes(g.action) &&
@@ -121,8 +132,7 @@ function actionReadable(me: AccessContext | null, subject: string, actions: stri
     g.effect === 'allow');
 }
 
-// Identity administration targets the factory itself. A narrower grant
-// cannot be widened into a factory-wide permission by the menu.
+// Identity administration targets the factory itself.
 function factoryAccess(me: AccessContext, action: string) {
   const matches = me.grants.filter(g => !g.revoked && g.subject === me.subject &&
     g.action === action && g.scope.factoryId === me.factoryId &&
@@ -135,7 +145,13 @@ function factoryAccess(me: AccessContext, action: string) {
 
 const ENTERPRISE_ROLES = new Set(['enterprise_admin', 'developer', 'tenant_admin', 'tenant_finance']);
 
-// 旧入口按业务语言改写后的术语与标签（兼容旧路由到新 Tab）。
+const ROLE_LABEL: Record<string, string> = {
+  platform_admin: '平台管理员', ops_operator: '运营管理员', enterprise_admin: '企业管理员',
+  developer: '开发者', finance: '财务', owner: '负责人', sales: '销售', commerce: '商务',
+  planner: '计划员', engineer: '工程师', qa: '质量工程师', ops: '运维', dispatcher: '调度员',
+  admin: '管理员', tenant_admin: '企业管理员', tenant_finance: '企业财务',
+};
+
 const legacyRouteLabel: Record<string, string> = {
   'm2-lowhit': '缓存压力测试',
   'm3-charge': '费用明细',
@@ -151,16 +167,23 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [route, setRouteState] = useState('');
   const [sideCollapsed, setSideCollapsed] = useState(false);
+  const [isNarrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifs, setNotifs] = useState<{ id: string; title: string; detail?: string; time?: string; level?: string }[]>([]);
+  const [notifErr, setNotifErr] = useState('');
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [flowDone, setFlowDone] = useState<Set<string>>(new Set());
   const [liveOn, setLiveOn] = useState(true);
   const [sseConnected, setSseConnected] = useState(false);
   const [liveTick, setLiveTick] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const explicitRouteRef = useRef(false);
-  const urlSyncingRef = useRef(false);
 
   // Login form
   const [username, setUsername] = useState('admin');
@@ -184,17 +207,12 @@ export default function App() {
     }
     if (res.found) {
       explicitRouteRef.current = true;
-      urlSyncingRef.current = true;
       setRouteState(res.route);
-      setTimeout(() => { urlSyncingRef.current = false; }, 0);
       return true;
     }
     if (window.location.pathname !== '/' && window.location.pathname !== '/index.html') {
-      // 未知路径按无权限/不存在处理，不静默扩权。
       explicitRouteRef.current = true;
-      urlSyncingRef.current = true;
       setRouteState(window.location.pathname.replace(/^\/+/, ''));
-      setTimeout(() => { urlSyncingRef.current = false; }, 0);
       return true;
     }
     return false;
@@ -202,11 +220,10 @@ export default function App() {
 
   const bootstrapAuth = useCallback(async () => {
     try {
-      const config = await apiFetch<{demo: boolean}>('/healthz');
+      const config = await apiFetch<{demo: boolean}>('/healthz', { allowForbidden: true });
       setDemo(config.demo === true);
       if (!getToken()) {
         if (!config.demo) return;
-        // Auto-sign into demo platform ops account for zero-friction single-machine launch
         const res = await apiFetch<{ token: string; user: UserClaims }>('/api/v1/auth/switch-demo', {
           method: 'POST',
           body: JSON.stringify({ username: 'admin' }),
@@ -226,9 +243,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const mq = window.matchMedia('(max-width: 900px)');
+    const onChange = () => setIsNarrow(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    window.addEventListener('resize', onChange);
+    return () => { mq.removeEventListener?.('change', onChange); window.removeEventListener('resize', onChange); };
+  }, []);
+
+  useEffect(() => {
     const hasExplicit = applyLocation(false);
     if (!hasExplicit) {
-      // 根路径/首页：等待登录与权限加载后按角色落地。
       explicitRouteRef.current = false;
       setRouteState('');
     }
@@ -262,7 +286,6 @@ export default function App() {
     };
     void refresh();
     setForbiddenHandler(() => {
-      setAccess(null);
       setRouteState('access-denied');
       void refresh();
     });
@@ -275,7 +298,6 @@ export default function App() {
       setSseConnected(false);
       return;
     }
-    // EventSource cannot attach a bearer header. Keep the JWT out of URLs.
     const controller = new AbortController();
     const { signal } = controller;
     let retry: number | undefined;
@@ -319,32 +341,36 @@ export default function App() {
     if (id === FLOW_ROUTE) return demo;
     if (!user) return false;
     const isEnterpriseRoute = routeMeta(id)?.enterprise || id.startsWith('ent-');
-    // 企业/租户角色仅展示企业控制台入口，不展示工厂内部组；内部角色不展示企业控制台。
+    // 企业/租户角色仅展示企业控制台入口；内部角色不展示企业控制台。
     if (isEnterpriseRole && !isEnterpriseRoute && id !== FLOW_ROUTE) return false;
     if (!isEnterpriseRole && !isOps && isEnterpriseRoute) return false;
+    if (isEnterpriseRoute) {
+      // 平台运营沿用旧直链兼容；企业角色按后端实际所需动作精确过滤。
+      if (isOps && !isEnterpriseRole) return true;
+      if (enterpriseActions[id]) {
+        const reqs = enterpriseActions[id];
+        if (reqs.length === 0) return true;
+        return actionReadable(access, user.sub, reqs);
+      }
+      if (id === 'm3-ent-account') return actionReadable(access, user.sub, m3Actions[id]);
+      if (id === 'm4-ent-bill') return actionReadable(access, user.sub, m4Actions[id]);
+      return false;
+    }
     if (identityActions[id]) {
       return access?.subject === user.sub && !!access && factoryAccess(access, identityActions[id]);
     }
-    if (m1Actions[id]) {
-      return actionReadable(access, user.sub, m1Actions[id]);
-    }
-    if (m2Actions[id]) {
-      return actionReadable(access, user.sub, m2Actions[id]);
-    }
-    if (m3Actions[id]) {
-      return actionReadable(access, user.sub, m3Actions[id]);
-    }
-    if (m4Actions[id]) {
-      return actionReadable(access, user.sub, m4Actions[id]);
-    }
-    if (id === 'ops-overview' || id === 'ops-alert' || id === 'ops-audit' || id === 'ops-tenant' ||
-      id === 'prod-capacity' || id === 'goods-list' || id === 'goods-price' || id === 'goods-package' ||
-      id.startsWith('ent-') || id === 'ops-flow') {
-      return isOps || isEnterpriseRole;
-    }
-    // 其余旧版页面（算力、模型、生产）沿用既有可见性：平台运营可见。
+    if (m1Actions[id]) return actionReadable(access, user.sub, m1Actions[id]);
+    if (m2Actions[id]) return actionReadable(access, user.sub, m2Actions[id]);
+    if (m3Actions[id]) return actionReadable(access, user.sub, m3Actions[id]);
+    if (m4Actions[id]) return actionReadable(access, user.sub, m4Actions[id]);
+    // 旧版平台运营页面：仅平台运营角色可见。
     return isOps;
   }, [access, demo, isEnterpriseRole, isOps, user]);
+
+  const canAction = useCallback((action: string) => {
+    if (!user || !access) return false;
+    return actionReadable(access, user.sub, [action]);
+  }, [access, user]);
 
   const navGroups = useMemo<NavGroup[]>(() => (isEnterpriseRole ? ENTERPRISE_NAV : NAV_GROUPS), [isEnterpriseRole]);
 
@@ -367,7 +393,6 @@ export default function App() {
     return '';
   }, [demo, isEnterpriseRole, navWithVisible, visible]);
 
-  // 登录后/切换角色/无显式路径时，落到当前角色有权访问的首页。
   useEffect(() => {
     if (!user || !access) return;
     if (route === '' && !explicitRouteRef.current) {
@@ -377,41 +402,34 @@ export default function App() {
         if (window.location.pathname !== canonical) {
           window.history.replaceState({ route: target }, '', canonical + window.location.search);
         }
-        urlSyncingRef.current = true;
         setRouteState(target);
-        setTimeout(() => { urlSyncingRef.current = false; }, 0);
       } else {
-        urlSyncingRef.current = true;
         setRouteState('access-denied');
-        setTimeout(() => { urlSyncingRef.current = false; }, 0);
       }
     }
   }, [access, firstVisibleRoute, route, user]);
 
-  // 当前所在分组自动展开。
-  const activeMeta = routeMeta(route) || (route === FLOW_ROUTE ? {
+  const activeMeta = routeMeta(route) || (route === FLOW_ROUTE && demo ? {
     route: FLOW_ROUTE, groupId: 'help', group: '帮助', entryId: 'help-flow', entry: '流程演示',
     tab: '流程演示', path: '/help/flow', legacyPath: '/ops-flow', enterprise: false,
   } : null);
   const activeGroupId = activeMeta?.groupId || '';
 
+  const activeGroupInfo = useMemo(() => navWithVisible.find(g => g.id === activeGroupId), [navWithVisible, activeGroupId]);
+  const activeGroupPromoted = !!activeGroupInfo && (!!activeGroupInfo.direct || activeGroupInfo.id === 'overview' || activeGroupInfo.items.length === 1);
+
+  // 最终导航：默认只展开当前所在组；当前组自动展开。
   useEffect(() => {
-    if (!activeGroupId) return;
-    setCollapsedGroups(prev => {
-      if (!prev.has(activeGroupId)) return prev;
-      const next = new Set(prev);
-      next.delete(activeGroupId);
-      return next;
-    });
-  }, [activeGroupId]);
+    if (!activeGroupInfo) return;
+    if (activeGroupInfo.direct || activeGroupInfo.id === 'overview' || activeGroupInfo.items.length === 1) {
+      setOpenGroup(null);
+      return;
+    }
+    setOpenGroup(activeGroupId);
+  }, [activeGroupId, activeGroupInfo]);
 
   const toggleGroup = (groupId: string) => {
-    setCollapsedGroups(prev => {
-      const next = new Set(prev);
-      if (next.has(groupId)) next.delete(groupId);
-      else next.add(groupId);
-      return next;
-    });
+    setOpenGroup(prev => (prev === groupId ? null : groupId));
   };
 
   const go = useCallback((id: string, opts?: { flowStep?: boolean; replace?: boolean }) => {
@@ -426,17 +444,19 @@ export default function App() {
         });
       }
     }
-    if (id === 'access-denied' || !routeMeta(id) && id !== FLOW_ROUTE) {
+    if (id === 'access-denied' || (!routeMeta(id) && id !== FLOW_ROUTE)) {
       // 内部状态路由不写 URL
     } else {
       const path = pathOfRoute(id);
       if (window.location.pathname !== path || window.location.search) {
-        const url = path;
-        if (opts?.replace) window.history.replaceState({ route: id }, '', url);
-        else window.history.pushState({ route: id }, '', url);
+        if (opts?.replace) window.history.replaceState({ route: id }, '', path);
+        else window.history.pushState({ route: id }, '', path);
       }
     }
     setMobileNavOpen(false);
+    setSearchOpen(false);
+    setProfileOpen(false);
+    setHelpOpen(false);
   }, []);
 
   const switchRole = async (targetUsername: 'admin' | 'guosen') => {
@@ -450,6 +470,7 @@ export default function App() {
       setAccess(null);
       setUser(res.user);
       setRouteState('');
+      setProfileOpen(false);
       notify(`已切换演示身份：${res.user.name}（${res.user.tname}）`, 'ok');
     } catch (e: any) {
       notify(e.message, 'err');
@@ -482,6 +503,7 @@ export default function App() {
     setAccess(null);
     explicitRouteRef.current = false;
     setRouteState('');
+    setProfileOpen(false);
     window.history.replaceState(null, '', '/');
     notify('已退出登录');
   };
@@ -491,8 +513,72 @@ export default function App() {
       await apiFetch('/api/v1/system/reset', { method: 'POST' });
       notify('演示数据已重置为初始状态', 'ok');
       setLiveTick(t => t + 1);
+      setProfileOpen(false);
+      setNotifOpen(false);
     } catch (e: any) {
       notify(e.message, 'err');
+    }
+  };
+
+  const loadNotifications = useCallback(async () => {
+    setNotifErr('');
+    if (!isOps) {
+      setNotifs([]);
+      return;
+    }
+    setNotifLoading(true);
+    try {
+      const r = await apiFetch<{ alerts?: any[] }>('/api/v1/ops/alerts?status=open', { allowForbidden: true });
+      const list = Array.isArray(r?.alerts) ? r.alerts : [];
+      setNotifs(list.map((a: any) => ({
+        id: String(a.id || Math.random()), title: a.title || '告警', detail: a.detail || '',
+        time: a.time || '', level: a.level || 'info',
+      })));
+    } catch (e: any) {
+      setNotifs([]);
+      setNotifErr(e?.message || '通知加载失败');
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [isOps]);
+
+  useEffect(() => {
+    if (notifOpen) void loadNotifications();
+  }, [notifOpen, liveTick, loadNotifications]);
+
+  const searchIndex = useMemo(() => {
+    const rows: { route: string; label: string; entry: string; group: string; path: string }[] = [];
+    for (const g of navGroups) {
+      for (const item of g.items) {
+        for (const tab of item.tabs) {
+          if (!visible(tab.id)) continue;
+          rows.push({ route: tab.id, label: tabLabel(tab), entry: item.tx, group: g.group, path: tab.path });
+        }
+      }
+    }
+    return rows;
+  }, [navGroups, visible]);
+
+  const searchResults = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return searchIndex.slice(0, 12);
+    return searchIndex.filter(r =>
+      [r.label, r.entry, r.group, r.path, r.route].some(x => x.toLowerCase().includes(q))
+    ).slice(0, 20);
+  }, [searchIndex, searchTerm]);
+
+  const onNavKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const nodes = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
+    const idx = nodes.indexOf(document.activeElement as HTMLButtonElement);
+    if (idx < 0 && nodes.length === 0) return;
+    e.preventDefault();
+    const next = e.key === 'ArrowDown'
+      ? nodes[Math.min(nodes.length - 1, idx + 1)]
+      : nodes[Math.max(0, idx - 1)];
+    if (next) {
+      next.focus();
+      next.scrollIntoView({ block: 'nearest' });
     }
   };
 
@@ -528,7 +614,7 @@ export default function App() {
     );
   }
 
-  const commonProps = { go, notify, liveTick };
+  const commonProps = { go, notify, liveTick, can: canAction, canAccess: visible };
 
   const renderPage = () => {
     if (route === 'access-denied' || !visible(route)) {
@@ -536,7 +622,7 @@ export default function App() {
     }
     switch (route) {
       case 'ops-overview': return <OpsOverviewPage {...commonProps} />;
-      case 'ops-flow': return <OpsFlowPage {...commonProps} flowDone={flowDone} onResetFlow={() => { setFlowDone(new Set()); notify('已重置演示进度'); }} />;
+      case 'ops-flow': return demo ? <OpsFlowPage {...commonProps} flowDone={flowDone} onResetFlow={() => { setFlowDone(new Set()); notify('已重置演示进度'); }} /> : <div className="alert warn">当前权限无法访问此页面，请从左侧选择其他页面。</div>;
       case 'res-cluster': return <ResClusterPage {...commonProps} />;
       case 'res-node': return <ResNodePage {...commonProps} />;
       case 'model-list': return <ModelListPage {...commonProps} />;
@@ -604,106 +690,287 @@ export default function App() {
   const entryTabs: NavTab[] = activeEntry ? activeEntry.item.tabs.filter(visibleTab) : [];
   const showEntryTabs = !!activeEntry && activeEntry.item.tabs.length > 1 && entryTabs.length > 0 && route !== FLOW_ROUTE;
 
-  const crumbGroup = activeMeta?.group || '';
-  const crumbEntry = activeEntry?.item.tx || activeMeta?.entry || '';
-  const crumbTab = activeMeta && activeEntry && activeEntry.item.tabs.length > 1 ? tabLabel({
-    id: activeMeta.route, label: activeMeta.tab, path: activeMeta.path,
-  }) : '';
+  // 面包屑：直达/单项提升组不显示组名；避免与入口/标签页重名。
+  const crumbs: string[] = [];
+  const pushCrumb = (s?: string) => {
+    if (!s) return;
+    if (crumbs.length === 0 || crumbs[crumbs.length - 1] !== s) crumbs.push(s);
+  };
+  if (route === 'access-denied') {
+    pushCrumb('无权限访问');
+  } else if (route === FLOW_ROUTE && demo) {
+    pushCrumb('帮助');
+    pushCrumb('流程演示');
+  } else if (activeMeta) {
+    if (!activeGroupPromoted && activeGroupInfo) pushCrumb(activeGroupInfo.group);
+    const entryLabel = activeEntry?.item.tx || activeMeta.entry;
+    pushCrumb(entryLabel);
+    if (activeEntry && activeEntry.item.tabs.length > 1) {
+      pushCrumb(tabLabel({ id: activeMeta.route, label: activeMeta.tab, path: activeMeta.path }));
+    }
+  }
 
-  const renderNavGroups = () => navWithVisible.map(g => {
-    const collapsed = collapsedGroups.has(g.id);
-    const hasActive = g.id === activeGroupId;
+  const openPathFor = (item: NavItem, tabs: NavTab[]) => tabs[0]?.id || item.tabs[0].id;
+  const itemTitle = (item: NavItem, tabs?: NavTab[]) =>
+    `${item.tx}${tabs && tabs.length > 1 ? `（${tabs.map(t => tabLabel(t)).join(' / ')}）` : ''}`;
+
+  const renderDirectItem = (item: NavItem, tabs: NavTab[]) => {
+    const active = activeEntry?.item.id === item.id;
     return (
-      <div className={`nav-group ${collapsed ? 'is-collapsed' : ''}`} key={g.id}>
-        <button
-          type="button"
-          className={`gt gt-btn ${hasActive ? 'active-group' : ''}`}
-          onClick={() => toggleGroup(g.id)}
-          aria-expanded={!collapsed}
-          aria-controls={`nav-group-${g.id}`}
-          title={`${collapsed ? '展开' : '折叠'}${g.group}`}
-        >
-          <span className="gt-text">{g.group}</span>
-          <span className="gt-arrow" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
-        </button>
-        {!collapsed && (
-          <div id={`nav-group-${g.id}`} className="nav-items">
-            {g.items.map(({ item, tabs }) => {
-              const active = activeEntry?.item.id === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`nav-item ${active ? 'active' : ''}`}
-                  onClick={() => go(tabs[0].id)}
-                  title={`${item.tx}${item.tabs.length > 1 ? `（${tabs.map(t => tabLabel(t)).join(' / ')}）` : ''}`}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  <span className="ic" aria-hidden="true">{item.ic}</span>
-                  <span className="tx">{item.tx}</span>
-                  {item.tabs.length > 1 && <span className="bd" aria-hidden="true">{tabs.length}</span>}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <button
+        key={item.id}
+        type="button"
+        className={`nav-item nav-top ${active ? 'active' : ''}`}
+        onClick={() => go(openPathFor(item, tabs))}
+        title={itemTitle(item, tabs)}
+        aria-current={active ? 'page' : undefined}
+      >
+        <span className="ic" aria-hidden="true"><Icon name={item.ic} size={18} /></span>
+        <span className="tx">{item.tx}</span>
+      </button>
     );
-  });
+  };
+
+  const renderNavGroups = () => {
+    if (sideCollapsed && !isNarrow) {
+      const flat = navWithVisible.flatMap(g => g.items.map(x => ({ ...x, group: g })));
+      return flat.map(({ item, tabs }) => {
+        const active = activeEntry?.item.id === item.id;
+        return (
+          <button
+            key={`${item.id}-${item.tabs[0]?.id}`}
+            type="button"
+            className={`nav-item nav-icon-only ${active ? 'active' : ''}`}
+            onClick={() => go(openPathFor(item, tabs))}
+            title={itemTitle(item, tabs)}
+            aria-label={itemTitle(item, tabs)}
+            aria-current={active ? 'page' : undefined}
+          >
+            <span className="ic" aria-hidden="true"><Icon name={item.ic} size={18} /></span>
+          </button>
+        );
+      });
+    }
+    return navWithVisible.map(g => {
+      const promoted = !!g.direct || g.id === 'overview' || g.items.length === 1;
+      if (promoted) {
+        const first = g.items[0];
+        return <div className="nav-group nav-direct" key={g.id}>{renderDirectItem(first.item, first.tabs)}</div>;
+      }
+      const expanded = openGroup === g.id;
+      const hasActive = g.id === activeGroupId;
+      return (
+        <div className={`nav-group ${expanded ? 'is-open' : 'is-collapsed'}`} key={g.id}>
+          <button
+            type="button"
+            className={`nav-item nav-top nav-parent ${hasActive ? 'has-active' : ''}`}
+            onClick={() => toggleGroup(g.id)}
+            aria-expanded={expanded}
+            aria-controls={`nav-group-${g.id}`}
+            title={`${expanded ? '折叠' : '展开'}${g.group}`}
+          >
+            <span className="ic" aria-hidden="true"><Icon name={g.ic || 'package'} size={18} /></span>
+            <span className="tx">{g.group}</span>
+            <span className="gt-arrow" aria-hidden="true"><Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={14} /></span>
+          </button>
+          {expanded && (
+            <div id={`nav-group-${g.id}`} className="nav-children">
+              {g.items.map(({ item, tabs }) => {
+                const active = activeEntry?.item.id === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`nav-item nav-child ${active ? 'active' : ''}`}
+                    onClick={() => go(openPathFor(item, tabs))}
+                    title={itemTitle(item, tabs)}
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    <span className="tx">{item.tx}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    });
+  };
+
+  const roleLabel = ROLE_LABEL[user.role] || user.role;
 
   return (
     <div className="app">
       {mobileNavOpen && <div className="side-mask" onClick={() => setMobileNavOpen(false)} />}
       <aside className={`side ${sideCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
         <div className="side-logo">
-          <div className="mark">TF</div>
-          <span className="t">Token 工厂平台</span>
+          <span className="mark"><Icon name="logo" size={24} strokeWidth={1.9} /></span>
+          <span className="t">Token 工厂</span>
         </div>
-        <nav className="side-nav" aria-label="主导航">
+        <nav className="side-nav" aria-label="主导航" onKeyDown={onNavKeyDown}>
           {navWithVisible.length > 0 ? renderNavGroups() : (
             <div className="nav-empty">当前身份暂无可访问的菜单</div>
           )}
         </nav>
         <div className="side-foot">
           <i className={`live-dot ${sseConnected ? '' : 'off'}`} />
-          <span>{sseConnected ? '实时数据已连接' : '实时连接已暂停，重连中'}</span>
+          <span>{sseConnected ? '系统正常' : '连接重连中'}</span>
         </div>
       </aside>
 
       <div className="main">
         <header className="top">
-          <button className="tb-btn mobile-only" onClick={() => setMobileNavOpen(!mobileNavOpen)} title="打开导航" aria-label="打开导航">☰</button>
-          <button className="tb-btn desktop-only" onClick={() => setSideCollapsed(!sideCollapsed)} title="折叠侧边栏" aria-label="折叠侧边栏">☰</button>
+          <button className="tb-btn top-icon-btn mobile-only" onClick={() => setMobileNavOpen(!mobileNavOpen)} title="打开导航" aria-label="打开导航">
+            <Icon name="menu" size={18} />
+          </button>
+          <button className="tb-btn top-icon-btn desktop-only" onClick={() => setSideCollapsed(!sideCollapsed)} title={sideCollapsed ? '展开侧边栏' : '折叠侧边栏'} aria-label={sideCollapsed ? '展开侧边栏' : '折叠侧边栏'}>
+            <Icon name="menu" size={18} />
+          </button>
           <div className="crumb" aria-label="当前位置">
-            <span>{crumbGroup}</span><span>/</span><b>{crumbEntry || (route === FLOW_ROUTE ? '流程演示' : '')}</b>
-            {crumbTab && <><span>/</span><span>{crumbTab}</span></>}
+            {crumbs.length === 0 ? <span>工作台</span> : crumbs.map((c, i) => (
+              <React.Fragment key={`${c}-${i}`}>
+                {i > 0 && <span className="crumb-sep">/</span>}
+                {i === crumbs.length - 1 ? <b>{c}</b> : <span>{c}</span>}
+              </React.Fragment>
+            ))}
           </div>
           <div className="sp" />
-          {demo && <div className="role-sw" title="切换演示身份">
-            <button className={!isEnterpriseRole ? 'on' : ''} onClick={() => switchRole('admin')}>运营视角 (admin)</button>
-            <button className={isEnterpriseRole ? 'on' : ''} onClick={() => switchRole('guosen')}>企业视角 (国信证券)</button>
-          </div>}
-          <div className="help-menu">
-            <button className="tb-btn" onClick={() => setHelpOpen(!helpOpen)} aria-expanded={helpOpen} aria-haspopup="menu" title="帮助">❓ 帮助</button>
-            {helpOpen && (
-              <div className="help-pop" role="menu">
-                <div className="help-pop-t">使用帮助</div>
-                <div className="help-pop-d">如需查看端到端业务流程，可在演示环境打开流程演示。</div>
-                {demo ? (
-                  <button
-                    role="menuitem"
-                    className="help-pop-item"
-                    onClick={() => { setHelpOpen(false); go(FLOW_ROUTE); }}
-                  >🧭 流程演示</button>
-                ) : (
-                  <div className="help-pop-d">请在演示环境中查看流程演示。</div>
+
+          {/* 导航搜索 */}
+          <div className="top-menu">
+            <button className={`tb-btn top-icon-btn ${searchOpen ? 'on' : ''}`} onClick={() => { setSearchOpen(v => !v); setProfileOpen(false); setNotifOpen(false); setHelpOpen(false); }} aria-expanded={searchOpen} title="搜索入口" aria-label="搜索入口">
+              <Icon name="search" size={18} />
+            </button>
+            {searchOpen && (
+              <div className="top-pop search-pop">
+                <div className="top-pop-head"><Icon name="search" size={15} /><span>搜索菜单与入口</span></div>
+                <input
+                  className="inp w-full"
+                  autoFocus
+                  placeholder="输入入口、标签页或路径，如 产能 / 费用 / 账单"
+                  value={searchTerm}
+                  onChange={e => setSearchTerm(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape') setSearchOpen(false);
+                    if (e.key === 'Enter' && searchResults[0]) { go(searchResults[0].route); setSearchTerm(''); }
+                  }}
+                />
+                <div className="search-results" role="listbox">
+                  {searchResults.length === 0 ? (
+                    <div className="top-pop-empty">未找到匹配的入口</div>
+                  ) : searchResults.map(r => (
+                    <button
+                      key={`${r.route}-${r.path}`}
+                      type="button"
+                      className="search-result"
+                      onClick={() => { go(r.route); setSearchTerm(''); setSearchOpen(false); }}
+                    >
+                      <span className="sr-title">{r.label}</span>
+                      <span className="sr-meta">{r.group} / {r.entry}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 通知 */}
+          <div className="top-menu">
+            <button className={`tb-btn top-icon-btn ${notifOpen ? 'on' : ''}`} onClick={() => { setNotifOpen(v => !v); setSearchOpen(false); setProfileOpen(false); setHelpOpen(false); }} aria-expanded={notifOpen} title="通知" aria-label="通知">
+              <Icon name="bell" size={18} />
+              {notifs.length > 0 && <span className="notif-dot" aria-hidden="true" />}
+            </button>
+            {notifOpen && (
+              <div className="top-pop notif-pop" role="menu">
+                <div className="top-pop-head">
+                  <span>通知</span>
+                  {isOps && <button className="link" onClick={() => { setNotifOpen(false); go('ops-alert'); }}>查看告警中心</button>}
+                </div>
+                {notifLoading && <div className="top-pop-empty">正在读取通知…</div>}
+                {!notifLoading && notifErr && <div className="top-pop-empty">{notifErr}</div>}
+                {!notifLoading && !notifErr && notifs.length === 0 && <div className="top-pop-empty">当前暂无待处理通知</div>}
+                {!notifLoading && notifs.length > 0 && (
+                  <div className="notif-list">
+                    {notifs.slice(0, 8).map(n => (
+                      <button key={n.id} className="notif-item" onClick={() => { setNotifOpen(false); if (isOps) go('ops-alert'); }}>
+                        <span className="ni-title">{n.title}</span>
+                        {n.detail && <span className="ni-detail">{n.detail}</span>}
+                        {n.time && <span className="ni-time">{n.time}</span>}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             )}
           </div>
-          <button className="tb-btn" onClick={() => setLiveOn(!liveOn)}>{liveOn ? '⏸ 暂停实时更新' : '▶ 开启实时更新'}</button>
-          {demo && isOps && <button className="tb-btn" onClick={resetData} title="重置演示数据">↺ 重置数据</button>}
-          <button className="avatar" title={`${user.name} · ${user.tname}（点击退出登录）`} onClick={logout}>{user.avatar}</button>
+
+          {/* 演示帮助入口：仅演示环境渲染 */}
+          {demo && (
+            <div className="top-menu help-menu">
+              <button className={`tb-btn top-icon-btn ${helpOpen ? 'on' : ''}`} onClick={() => { setHelpOpen(v => !v); setSearchOpen(false); setNotifOpen(false); setProfileOpen(false); }} aria-expanded={helpOpen} aria-haspopup="menu" title="帮助" aria-label="帮助">
+                <Icon name="help" size={18} />
+              </button>
+              {helpOpen && (
+                <div className="top-pop help-pop" role="menu">
+                  <div className="top-pop-head">使用帮助</div>
+                  <div className="help-pop-d">可查看端到端业务流程演示，或访问当前身份可用的工作台入口。</div>
+                  <button role="menuitem" className="help-pop-item" onClick={() => { setHelpOpen(false); go(FLOW_ROUTE); }}>
+                    <Icon name="route" size={16} /><span>流程演示</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 个人中心 */}
+          <div className="top-menu">
+            <button
+              type="button"
+              className={`profile-btn ${profileOpen ? 'on' : ''}`}
+              onClick={() => { setProfileOpen(v => !v); setSearchOpen(false); setNotifOpen(false); setHelpOpen(false); }}
+              aria-expanded={profileOpen}
+              aria-haspopup="menu"
+              title={`${user.name} · ${user.tname || roleLabel}`}
+            >
+              <span className="profile-avatar"><Icon name="user" size={17} /></span>
+              <span className="profile-name">{user.name}</span>
+            </button>
+            {profileOpen && (
+              <div className="top-pop profile-pop" role="menu">
+                <div className="profile-head">
+                  <span className="profile-avatar lg"><Icon name="user" size={20} /></span>
+                  <div>
+                    <div className="profile-title">{user.name}</div>
+                    <div className="sub">{roleLabel}{user.tname ? ` · ${user.tname}` : ''}</div>
+                  </div>
+                </div>
+                {demo && (
+                  <>
+                    <div className="profile-section-label">演示身份切换</div>
+                    <div className="role-sw vertical">
+                      <button className={!isEnterpriseRole ? 'on' : ''} onClick={() => switchRole('admin')}>运营视角 (admin)</button>
+                      <button className={isEnterpriseRole ? 'on' : ''} onClick={() => switchRole('guosen')}>企业视角 (国信证券)</button>
+                    </div>
+                    <button className="profile-item" onClick={() => { setProfileOpen(false); go(FLOW_ROUTE); }}>
+                      <Icon name="route" size={16} /><span>流程演示（帮助）</span>
+                    </button>
+                  </>
+                )}
+                <button className="profile-item" onClick={() => { setLiveOn(v => !v); setProfileOpen(false); }}>
+                  <Icon name="activity" size={16} /><span>{liveOn ? '暂停实时更新' : '开启实时更新'}</span>
+                </button>
+                {demo && isOps && (
+                  <button className="profile-item" onClick={resetData}>
+                    <Icon name="swap" size={16} /><span>重置演示数据</span>
+                  </button>
+                )}
+                <div className="profile-divider" />
+                <button className="profile-item danger" onClick={logout}>
+                  <Icon name="logout" size={16} /><span>退出登录</span>
+                </button>
+              </div>
+            )}
+          </div>
         </header>
 
         <main className="content">
@@ -724,7 +991,7 @@ export default function App() {
               })}
             </div>
           )}
-          {route === FLOW_ROUTE && (
+          {demo && route === FLOW_ROUTE && (
             <div className="tabs entry-tabs" role="tablist" aria-label="帮助标签页">
               <button type="button" role="tab" aria-selected="true" className="on">流程演示</button>
               <button type="button" role="tab" aria-selected="false" onClick={() => go('ops-overview')}>返回经营总览</button>

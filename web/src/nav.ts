@@ -19,28 +19,28 @@ export interface NavItem {
 
 export interface NavGroup {
   id: string;
+  ic?: string;
   group: string;
+  direct?: boolean;
   items: NavItem[];
 }
 
-/** 工厂内部角色使用：固定 11 个业务分组，顺序不可变。 */
+/** 工厂内部角色使用：最终 7 个业务分组（经营总览为直达项），顺序固定。 */
 export const NAV_GROUPS: NavGroup[] = [
   {
-    id: 'overview',
-    group: '经营概览',
+    id: 'overview', ic: 'home', group: '经营总览', direct: true,
     items: [
       {
-        id: 'overview', ic: '📊', tx: '经营总览', path: '/overview',
+        id: 'overview', ic: 'home', tx: '经营总览', path: '/overview',
         tabs: [{ id: 'ops-overview', label: '经营总览', path: '/overview' }],
       },
     ],
   },
   {
-    id: 'customers',
-    group: '客户与销售',
+    id: 'business', ic: 'briefcase', group: '商务管理',
     items: [
       {
-        id: 'crm', ic: '👥', tx: '客户与商机', path: '/customers/clients',
+        id: 'crm', ic: 'users', tx: '客户与商机', path: '/customers/clients',
         tabs: [
           { id: 'm2-customer', label: '客户', path: '/customers/clients' },
           { id: 'm2-opportunity', label: '商机', path: '/customers/opportunities' },
@@ -49,21 +49,15 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       {
-        id: 'sales-contract', ic: '📜', tx: '报价与合同', path: '/sales/quotes',
+        id: 'sales-contract', ic: 'file-text', tx: '报价与合同', path: '/sales/quotes',
         tabs: [
           { id: 'm2-quote', label: '报价', path: '/sales/quotes' },
           { id: 'm2-contract', label: '合同与开通', path: '/sales/contracts' },
           { id: 'm2-project', label: '项目与权益', path: '/sales/projects' },
         ],
       },
-    ],
-  },
-  {
-    id: 'catalog',
-    group: '商品与定价',
-    items: [
       {
-        id: 'catalog', ic: '🏷️', tx: '商品管理', path: '/catalog/products',
+        id: 'catalog', ic: 'package', tx: '商品管理', path: '/catalog/products',
         tabs: [
           { id: 'goods-list', label: '商品管理', path: '/catalog/products' },
           { id: 'm3-package', label: '套餐与额度', path: '/catalog/packages' },
@@ -71,7 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       {
-        id: 'pricing', ic: '💰', tx: '价格与折扣', path: '/pricing/bases',
+        id: 'pricing', ic: 'tag', tx: '价格与折扣', path: '/pricing/bases',
         tabs: [
           { id: 'm2-price', label: '价格基础', path: '/pricing/bases' },
           { id: 'goods-price', label: '定价管理', path: '/pricing/management' },
@@ -82,66 +76,52 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: 'compute',
-    group: '算力资源',
+    id: 'compute-models', ic: 'cpu', group: '算力与模型',
     items: [
       {
-        id: 'compute-resource', ic: '🖥️', tx: '资源接入', path: '/compute/cluster',
+        id: 'compute-resource', ic: 'server', tx: '算力资源', path: '/compute/cluster',
         tabs: [
           { id: 'res-cluster', label: '集群与资源池', path: '/compute/cluster' },
           { id: 'res-node', label: '节点监控', path: '/compute/nodes' },
         ],
       },
       {
-        id: 'compute-supply', ic: '🏗️', tx: '供应与试租', path: '/supply/supply',
+        id: 'compute-supply', ic: 'layers', tx: '算力供应', path: '/supply/supply',
         tabs: [{ id: 'm1-supply', label: '供应与试租', path: '/supply/supply' }],
       },
-    ],
-  },
-  {
-    id: 'models',
-    group: '模型与质量',
-    items: [
       {
-        id: 'model-hub', ic: '🧠', tx: '模型仓库', path: '/models/repository',
+        id: 'model-hub', ic: 'box', tx: '模型仓库', path: '/models/repository',
         tabs: [
           { id: 'model-list', label: '模型仓库', path: '/models/repository' },
           { id: 'model-eval', label: '模型评测', path: '/models/evaluation' },
         ],
       },
       {
-        id: 'quality', ic: '🧪', tx: '配方与 QA', path: '/quality/quality',
-        tabs: [{ id: 'm1-quality', label: '配方与 QA', path: '/quality/quality' }],
+        id: 'quality', ic: 'flask', tx: '配方与评测', path: '/quality/quality',
+        tabs: [{ id: 'm1-quality', label: '配方与评测', path: '/quality/quality' }],
       },
     ],
   },
   {
-    id: 'production-line',
-    group: '产线管理',
+    id: 'production', ic: 'factory', group: '生产与产能',
     items: [
       {
-        id: 'production-line', ic: '🏭', tx: '产线管理', path: '/production-line/lines',
+        id: 'production-line', ic: 'factory', tx: '产线管理', path: '/production-line/lines',
         tabs: [
           { id: 'm1-line', label: '产线管理', path: '/production-line/lines' },
           { id: 'model-deploy', label: '模型部署', path: '/production-line/deploy' },
           { id: 'model-endpoint', label: '推理服务 Endpoint', path: '/production-line/endpoints' },
         ],
       },
-    ],
-  },
-  {
-    id: 'planning',
-    group: '计划与产能',
-    items: [
       {
-        id: 'plan', ic: '📅', tx: '生产计划', path: '/planning/plans',
+        id: 'plan', ic: 'calendar', tx: '生产计划', path: '/planning/plans',
         tabs: [
           { id: 'm2-plan', label: '生产计划', path: '/planning/plans' },
           { id: 'm2-lowhit', label: '缓存压力测试', path: '/planning/cache-stress' },
         ],
       },
       {
-        id: 'capacity', ic: '📈', tx: '产能管理', path: '/capacity/ledger',
+        id: 'capacity', ic: 'bar-chart', tx: '产能台账', path: '/capacity/ledger',
         tabs: [
           { id: 'm2-capacity', label: '产能台账', path: '/capacity/ledger' },
           { id: 'm2-reservation', label: '产能锁定', path: '/capacity/locks' },
@@ -152,25 +132,24 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: 'dispatch',
-    group: '生产调度',
+    id: 'dispatch', ic: 'activity', group: '生产调度',
     items: [
       {
-        id: 'dispatch-online', ic: '⚡', tx: '在线生产', path: '/dispatch/realtime',
+        id: 'dispatch-online', ic: 'zap', tx: '在线生产', path: '/dispatch/realtime',
         tabs: [
           { id: 'prod-realtime', label: '在线 Token 生产', path: '/dispatch/realtime' },
           { id: 'm3-trace', label: '请求追踪', path: '/dispatch/trace' },
         ],
       },
       {
-        id: 'dispatch-batch', ic: '📦', tx: '批量任务', path: '/dispatch/batch-tasks',
+        id: 'dispatch-batch', ic: 'list', tx: '批量任务', path: '/dispatch/batch-tasks',
         tabs: [
           { id: 'm3-batch', label: '批量任务', path: '/dispatch/batch-tasks' },
           { id: 'prod-batch', label: '批量 Token 生产', path: '/dispatch/batch-legacy' },
         ],
       },
       {
-        id: 'dispatch-routing', ic: '🔀', tx: '智能调度', path: '/dispatch/routing',
+        id: 'dispatch-routing', ic: 'route', tx: '智能调度', path: '/dispatch/routing',
         tabs: [
           { id: 'prod-route', label: '智能调度', path: '/dispatch/routing' },
           { id: 'm3-policy', label: '策略版本', path: '/dispatch/policies' },
@@ -180,11 +159,10 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: 'settlement',
-    group: '计量与结算',
+    id: 'finance', ic: 'wallet', group: '财务管理',
     items: [
       {
-        id: 'usage-fees', ic: '📉', tx: '用量与费用', path: '/settlement/usage',
+        id: 'usage-fees', ic: 'bar-chart', tx: '用量与费用', path: '/settlement/usage',
         tabs: [
           { id: 'm3-usage', label: '用量查询', path: '/settlement/usage' },
           { id: 'm3-charge', label: '费用明细', path: '/settlement/fees' },
@@ -192,39 +170,32 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       {
-        id: 'accounts', ic: '🏦', tx: '账户管理', path: '/settlement/accounts',
+        id: 'accounts', ic: 'wallet', tx: '账户管理', path: '/settlement/accounts',
         tabs: [{ id: 'm3-account', label: '账户', path: '/settlement/accounts' }],
       },
       {
-        id: 'bills', ic: '🧾', tx: '账单与对账', path: '/settlement/bills',
+        id: 'bills', ic: 'receipt', tx: '账单结算', path: '/settlement/bills',
         tabs: [
           { id: 'm4-bill', label: '账单与保底月结', path: '/settlement/bills' },
           { id: 'm3-reconcile', label: '对账差异', path: '/settlement/reconciliation' },
           { id: 'm4-reconcile', label: '底座/渠道对账', path: '/settlement/cost-reconciliation' },
         ],
       },
-    ],
-  },
-  {
-    id: 'cost-profit',
-    group: '成本与利润',
-    items: [
       {
-        id: 'cost', ic: '🧮', tx: '成本导入与分摊', path: '/cost/cost',
+        id: 'cost', ic: 'calculator', tx: '成本核算', path: '/cost/cost',
         tabs: [{ id: 'm4-cost', label: '成本导入与分摊', path: '/cost/cost' }],
       },
       {
-        id: 'profit', ic: '📊', tx: '利润与多维下钻', path: '/profit/profit',
+        id: 'profit', ic: 'trending-up', tx: '利润分析', path: '/profit/profit',
         tabs: [{ id: 'm4-profit', label: '利润与多维下钻', path: '/profit/profit' }],
       },
     ],
   },
   {
-    id: 'system',
-    group: '系统管理',
+    id: 'system', ic: 'settings', group: '系统管理',
     items: [
       {
-        id: 'organization', ic: '🛡️', tx: '组织与权限', path: '/system/factory',
+        id: 'organization', ic: 'shield', tx: '组织与权限', path: '/system/factory',
         tabs: [
           { id: 'identity-factory', label: '工厂', path: '/system/factory' },
           { id: 'identity-departments', label: '部门', path: '/system/departments' },
@@ -233,11 +204,11 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       {
-        id: 'alerts', ic: '🔔', tx: '告警中心', path: '/system/alerts',
+        id: 'alerts', ic: 'bell', tx: '告警中心', path: '/system/alerts',
         tabs: [{ id: 'ops-alert', label: '告警中心', path: '/system/alerts' }],
       },
       {
-        id: 'audit', ic: '📋', tx: '审计日志', path: '/system/audit',
+        id: 'audit', ic: 'clipboard', tx: '审计日志', path: '/system/audit',
         tabs: [
           { id: 'identity-audit', label: '授权审计', path: '/system/audit' },
           { id: 'ops-audit', label: '运营审计', path: '/system/audit/ops' },
@@ -250,30 +221,29 @@ export const NAV_GROUPS: NavGroup[] = [
 /** 企业控制台独立导航：仅企业/租户角色展示，不展示工厂内部组。 */
 export const ENTERPRISE_NAV: NavGroup[] = [
   {
-    id: 'enterprise',
-    group: '企业控制台',
+    id: 'enterprise', ic: 'building', group: '企业控制台',
     items: [
       {
-        id: 'ent-market-entry', ic: '🛒', tx: '商品市场', path: '/console/market',
+        id: 'ent-market-entry', ic: 'shopping-cart', tx: '商品市场', path: '/console/market',
         tabs: [{ id: 'ent-market', label: '商品市场', path: '/console/market' }],
       },
       {
-        id: 'ent-order-entry', ic: '📄', tx: '我的订单', path: '/console/orders',
+        id: 'ent-order-entry', ic: 'file-text', tx: '我的订单', path: '/console/orders',
         tabs: [{ id: 'ent-order', label: '我的订单', path: '/console/orders' }],
       },
       {
-        id: 'ent-key-entry', ic: '🔑', tx: 'API Key 管理', path: '/console/keys',
+        id: 'ent-key-entry', ic: 'key', tx: 'API Key 管理', path: '/console/keys',
         tabs: [{ id: 'ent-key', label: 'API Key 管理', path: '/console/keys' }],
       },
       {
-        id: 'ent-usage-entry', ic: '📉', tx: '用量与账户', path: '/console/usage',
+        id: 'ent-usage-entry', ic: 'bar-chart', tx: '用量与账户', path: '/console/usage',
         tabs: [
           { id: 'ent-usage', label: '用量分析', path: '/console/usage' },
           { id: 'm3-ent-account', label: '企业账户/用量', path: '/console/account-usage' },
         ],
       },
       {
-        id: 'ent-bill-entry', ic: '🧾', tx: '账单与结算', path: '/console/bills',
+        id: 'ent-bill-entry', ic: 'receipt', tx: '账单与结算', path: '/console/bills',
         tabs: [
           { id: 'ent-bill', label: '账单与充值', path: '/console/bills' },
           { id: 'm4-ent-bill', label: '企业月结账单', path: '/console/monthly-bills' },
@@ -334,6 +304,12 @@ const GROUP_ALIAS: Record<string, string> = {};
 for (const g of [...NAV_GROUPS, ...ENTERPRISE_NAV]) {
   if (g.items.length && g.items[0].tabs.length) GROUP_ALIAS[g.id] = g.items[0].tabs[0].path;
 }
+// 上一版分组 ID 的别名路径继续兼容重定向。
+Object.assign(GROUP_ALIAS, {
+  customers: '/customers/clients', catalog: '/catalog/products', compute: '/compute/cluster',
+  models: '/models/repository', 'production-line': '/production-line/lines', planning: '/planning/plans',
+  settlement: '/settlement/usage', 'cost-profit': '/cost/cost',
+});
 for (const g of NAV_GROUPS) {
   for (const item of g.items) {
     ENTRY_BY_ID[item.id] = { item, group: g, enterprise: false };

@@ -67,16 +67,22 @@ export function genIdempotencyKey(): string {
   return 'idem-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 }
 
-export async function apiFetch<T = any>(path: string, init?: RequestInit): Promise<T> {
+export interface ApiFetchOptions extends RequestInit {
+  /** 可选/背景子请求 403 时仅本地降级，不触发全局整页无权限。 */
+  allowForbidden?: boolean;
+}
+
+export async function apiFetch<T = any>(path: string, init?: ApiFetchOptions): Promise<T> {
   const token = getToken();
+  const { allowForbidden, ...rest } = init || {};
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(init?.headers as Record<string, string> | undefined),
+    ...(rest.headers as Record<string, string> | undefined),
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...rest, headers });
   const text = await res.text();
   let data: any = null;
   try {
@@ -86,7 +92,9 @@ export async function apiFetch<T = any>(path: string, init?: RequestInit): Promi
   }
   if (!res.ok) {
     const msg = data?.message || data?.error?.message || data?.error || `HTTP ${res.status}`;
-    if (res.status === 403 && path !== '/api/v2/me' && token === getToken()) {
+    const readMethod = !rest.method || rest.method === 'GET' || rest.method === 'HEAD';
+    // 全局 403 仅对主数据读取（GET）生效；写操作与显式标记的可选/背景请求仅本地报错。
+    if (res.status === 403 && !allowForbidden && readMethod && path !== '/api/v2/me' && token === getToken()) {
       onForbidden?.();
     }
     throw new ApiError(res.status, typeof msg === 'string' ? msg : `HTTP ${res.status}`, {
@@ -103,7 +111,7 @@ export async function apiFetch<T = any>(path: string, init?: RequestInit): Promi
 // requires and surfaces the structured error body as ApiError.
 export async function apiV2<T = any>(
   path: string,
-  init?: RequestInit & { idempotencyKey?: string; ifMatch?: string | number }
+  init?: ApiFetchOptions & { idempotencyKey?: string; ifMatch?: string | number }
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

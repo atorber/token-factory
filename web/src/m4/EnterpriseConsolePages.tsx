@@ -4,7 +4,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card } from '../components/ui';
-import { m4List, m4Get, buildQuery, errText } from './client';
+import { m4List, m4Get, buildQuery, errText, isForbidden } from './client';
 import { M4Head, EmptyBox, ErrorBox, MoneyCell, M4Status, FloorProgress, FloorPeriodNote, ChannelTag } from './common';
 import type { SettlementBill, BillPayment, BillInvoice, BillDetail } from './types';
 
@@ -19,8 +19,15 @@ export function EntConsolePage({ notify }: PageProps) {
 
   const load = useCallback(() => {
     setErr('');
-    m4List<SettlementBill>('/api/v2/bills' + buildQuery({ enterpriseId: enterpriseId || undefined, limit: 50 }))
-      .then(r => setBills(r.items)).catch(e => setErr(errText(e)));
+    setBills(null);
+    m4List<SettlementBill>('/api/v2/bills' + buildQuery({ enterpriseId: enterpriseId || undefined, limit: 50 }), undefined, { allowForbidden: true })
+      .then(r => setBills(Array.isArray(r?.items) ? r.items : []))
+      .catch(e => {
+        setBills([]);
+        setErr(isForbidden(e)
+          ? '当前账号暂无权查看企业月结账单，或企业租户账单数据范围尚未完成授权对齐；请稍后重试，其余账单与充值功能不受影响。'
+          : errText(e));
+      });
   }, [enterpriseId]);
   useEffect(() => { load(); }, [load]);
 
@@ -28,15 +35,18 @@ export function EntConsolePage({ notify }: PageProps) {
     setDetailId(id); setPayments(null); setInvoices(null);
     try {
       // GET /api/v2/bills/{id} 返回包装对象，支付/发票取内嵌字段（不调用不存在的 GET /bills/{id}/payments|invoices）。
-      const d = await m4Get<BillDetail>(`/api/v2/bills/${id}`);
-      setPayments(d.payments || []);
-      setInvoices(d.invoices || []);
-    } catch (e) { notify(errText(e), 'warn'); setPayments([]); setInvoices([]); }
+      const d = await m4Get<BillDetail>(`/api/v2/bills/${id}`, { allowForbidden: true });
+      setPayments(Array.isArray(d?.payments) ? d.payments : []);
+      setInvoices(Array.isArray(d?.invoices) ? d.invoices : []);
+    } catch (e) {
+      notify(isForbidden(e) ? '当前账号暂无权查看该月结账单明细，请稍后重试。' : errText(e), 'warn');
+      setPayments([]); setInvoices([]);
+    }
   };
 
   return (
     <>
-      <M4Head title="企业月结账单视图（企业财务角色）" desc="月结账单/保底进度/应付/支付与开票/对账下载/调整明细；按企业财务角色授权展示，不展示内部机型成本" />
+      <M4Head title="企业月结账单" desc="月结账单/保底进度/应付/支付与开票/对账下载/调整明细；按企业角色授权展示，不展示内部机型成本" />
       <FloorPeriodNote />
       <Card title="月结账单 / 保底进度 / 应付" className="mb16" actions={<label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示金额（已获财务分授）</label>}>
         <div className="flex gap8 wrap mb8">
@@ -92,7 +102,7 @@ export function EntConsolePage({ notify }: PageProps) {
 
       <Card title="对账下载 / 调整明细" className="mb16">
         <div className="sub">
-          企业财务角色可在「底座/渠道对账」查看对账与内部收入抵消、下载对账清单；
+          企业财务角色可在「账单与充值 · 对账与财务记录」查看对账与内部收入抵消、下载对账清单；
           调整明细在「账单与保底月结」详情内查看（调整单/末期调整/迟到用量/退款，引用原行、不改历史关账）。
           本视图不展示内部机型成本（企业控制台边界：不展示内部成本细节）。
         </div>

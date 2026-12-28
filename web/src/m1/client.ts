@@ -14,13 +14,13 @@ export function buildQuery(params: Record<string, string | number | undefined>):
 }
 
 /** 分页列表读取，返回空列表时保持 []，绝不改写为 null。 */
-export function m1List<T>(path: string, params?: Record<string, string | number | undefined>): Promise<Paged<T>> {
-  return apiV2<Paged<T>>(path + buildQuery(params || {}));
+export function m1List<T>(path: string, params?: Record<string, string | number | undefined>, opts?: { allowForbidden?: boolean }): Promise<Paged<T>> {
+  return apiV2<Paged<T>>(path + buildQuery(params || {}), opts);
 }
 
 /** 单对象读取。 */
-export function m1Get<T>(path: string): Promise<T> {
-  return apiV2<T>(path);
+export function m1Get<T>(path: string, opts?: { allowForbidden?: boolean }): Promise<T> {
+  return apiV2<T>(path, opts);
 }
 
 export interface M1WriteOpts {
@@ -36,6 +36,7 @@ export function m1Write<T>(path: string, body: unknown, opts: M1WriteOpts): Prom
     body: body === undefined ? undefined : JSON.stringify(body),
     idempotencyKey: opts.idempotencyKey,
     ifMatch: opts.ifMatch,
+    allowForbidden: true,
   });
 }
 
