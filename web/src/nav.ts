@@ -93,8 +93,11 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       {
-        id: 'compute-cluster', ic: 'layers', tx: '集群管理', path: '/compute/cluster',
-        tabs: [{ id: 'res-cluster', label: '集群管理', path: '/compute/cluster' }],
+        id: 'compute-cluster', ic: 'layers', tx: '集群管理', path: '/compute/clusters',
+        tabs: [
+          { id: 'compute-clusters', label: '集群管理', path: '/compute/clusters' },
+          { id: 'res-cluster', label: '历史集群接入', path: '/compute/cluster' },
+        ],
       },
       {
         id: 'compute-groups', ic: 'layers', tx: '资源组管理', path: '/compute/groups',
@@ -377,6 +380,10 @@ export const LEGACY_CLUSTER_DETAIL_PATH = '/compute/legacy/cluster';
 export const LEGACY_POOL_DETAIL_ROUTE = 'legacy-pool-detail';
 export const LEGACY_POOL_DETAIL_PATH = '/compute/legacy/pool';
 
+/** 节点接管详情（V2.1 C 阶段）：独立详情页，节点 ID 经 ?nodeId= 传入。 */
+export const NODE_TAKEOVER_ROUTE = 'node-takeover';
+export const NODE_TAKEOVER_PATH = '/compute/nodes/takeover';
+
 export function routeMeta(route: string): RouteMeta | null {
   return ROUTE_BY_ID[route] || null;
 }
@@ -390,6 +397,7 @@ export function pathOfRoute(route: string): string {
   if (route === FLOW_ROUTE) return FLOW_PATH;
   if (route === LEGACY_CLUSTER_DETAIL_ROUTE) return LEGACY_CLUSTER_DETAIL_PATH;
   if (route === LEGACY_POOL_DETAIL_ROUTE) return LEGACY_POOL_DETAIL_PATH;
+  if (route === NODE_TAKEOVER_ROUTE) return NODE_TAKEOVER_PATH;
   return ROUTE_BY_ID[route]?.path || '/overview';
 }
 
@@ -428,6 +436,8 @@ export function resolvePath(pathname: string): PathResolution {
   // 旧集群/旧资源池的历史只读详情兼容页（D-04/D-05）。
   if (clean === LEGACY_CLUSTER_DETAIL_PATH) return { route: LEGACY_CLUSTER_DETAIL_ROUTE, found: true };
   if (clean === LEGACY_POOL_DETAIL_PATH) return { route: LEGACY_POOL_DETAIL_ROUTE, found: true };
+  // 节点接管详情（C 阶段）：?nodeId= 由页面从 search params 解析。
+  if (clean === NODE_TAKEOVER_PATH) return { route: NODE_TAKEOVER_ROUTE, found: true };
   return { route: '', found: false };
 }
 

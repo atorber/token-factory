@@ -37,9 +37,12 @@ import {
   BillingPage, ReconciliationPage as M4ReconciliationPage, CostPage, ProfitPage, EntConsolePage as M4EntConsolePage,
 } from './m4';
 import {
-  ComputeCentersPage, ComputePoolPage, ComputeDemandsPage, ComputeGroupsPage,
-  ComputeOperationsPage, BuildWizardPage, LegacyCompatPage,
+  ComputeCentersPage, ComputePoolPage, ComputeDemandsPage,
+  BuildWizardPage, LegacyCompatPage,
 } from './v21/ComputePages';
+import {
+  ComputeClustersPage, ComputeGroupsPage, ComputeOperationsPage, NodeTakeoverView,
+} from './v21';
 import {
   ServiceBindingPage, LinePlacementPage, EndpointTechPage,
 } from './m1/ServiceBindingPages';
@@ -125,9 +128,15 @@ const v21Actions: Record<string, string[]> = {
   'compute-centers': ['factory.read', 'center.read'],
   'compute-build': ['factory.read', 'build.write', 'center.manage'],
   'compute-pool': ['capacity.read', 'inventory.read'],
-  'compute-groups': ['capacity.read', 'inventory.read'],
+  // C 阶段：资源组页 GET /api/v2/cluster-groups、/compute-clusters、/placements（clusterGroup.read）。
+  'compute-groups': ['clusterGroup.read'],
   'compute-demands': ['offer.read', 'demand.read'],
-  'compute-operations': ['line.read', 'inventory.read'],
+  // C 阶段：运维任务页 GET /api/v2/operations（operation.read）。
+  'compute-operations': ['operation.read'],
+  // C 阶段：集群管理/详情 GET /api/v2/compute-clusters（cluster.read）。
+  'compute-clusters': ['cluster.read'],
+  // C 阶段：节点接管详情 GET /api/v2/nodes/{nodeId}/takeover（takeover.read）。
+  'node-takeover': ['takeover.read'],
   'service-bindings': ['binding.manage'],
   'line-placement': ['placement.manage'],
   'endpoint-tech': ['placement.manage'],
@@ -844,6 +853,8 @@ export default function App() {
       case 'compute-demands': return <ComputeDemandsPage {...commonProps} />;
       case 'compute-groups': return <ComputeGroupsPage {...commonProps} />;
       case 'compute-operations': return <ComputeOperationsPage {...commonProps} />;
+      case 'compute-clusters': return <ComputeClustersPage {...commonProps} />;
+      case 'node-takeover': return <NodeTakeoverView nodeId={new URLSearchParams(window.location.search).get('nodeId') || ''} notify={notify} onBack={() => go('compute-pool')} />;
       case 'service-bindings': return <ServiceBindingPage {...commonProps} />;
       case 'line-placement': return <LinePlacementPage {...commonProps} />;
       case 'endpoint-tech': return <EndpointTechPage {...commonProps} />;

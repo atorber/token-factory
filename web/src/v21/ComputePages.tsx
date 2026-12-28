@@ -491,34 +491,6 @@ export function BuildWizardPage({ go, notify }: PageProps) {
   );
 }
 
-/* ==================== 资源组管理 /compute/groups ==================== */
-export function ComputeGroupsPage(_: PageProps) {
-  return (
-    <div>
-      <div className="page-head">
-        <div><div className="page-title">资源组管理</div><div className="page-desc">在集群内选择卡、隔离策略、用途与租期，形成可供部署的资源组。</div></div>
-      </div>
-      <Card title="资源组">
-        <div className="empty"><div>暂无资源组</div><div className="sub">集群就绪后，可在此按卡分组并展示冲突卡与释放条件。</div></div>
-      </Card>
-    </div>
-  );
-}
-
-/* ==================== 运维任务 /compute/operations ==================== */
-export function ComputeOperationsPage(_: PageProps) {
-  return (
-    <div>
-      <div className="page-head">
-        <div><div className="page-title">运维任务</div><div className="page-desc">查看节点接管、注册、入群等运维任务的步骤与回执；执行超时显示“结果待核对”。</div></div>
-      </div>
-      <Card title="任务列表">
-        <div className="empty"><div>暂无运维任务</div><div className="sub">发起接管或建群后，将在此显示任务进度与脱敏回执。</div></div>
-      </Card>
-    </div>
-  );
-}
-
 /* ==================== 服务接入 /services/bindings ==================== */
 export function ServiceBindingsPage({ go }: PageProps) {
   return (
