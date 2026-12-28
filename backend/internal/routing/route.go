@@ -89,6 +89,7 @@ func (s *Service) ApplyRoute(st *domain.M3State, tx platform.Tx, in platform.Rou
 	if decision.ChosenGroup == "" {
 		reqStatus = reqFailed
 	}
+	snap := s.snapshotFor(*st, in, decision)
 	req := domain.Request{
 		Metadata:      metadataOf(auth.RandomID("req"), 1, "", now),
 		RequestID:     requestID,
@@ -96,8 +97,22 @@ func (s *Service) ApplyRoute(st *domain.M3State, tx platform.Tx, in platform.Rou
 		ProjectID:     in.ProjectID,
 		ServiceItemID: in.ServiceItemID,
 		ProductID:     decision.ChosenGroup,
+		ContractID:    snap.ContractID,
 		AcceptedAt:    now,
 		Status:        reqStatus,
+		// M5-T16 acceptance-time attribution snapshot (fixed; never backfilled).
+		SalesID:           snap.SalesID,
+		CustomerID:        snap.CustomerID,
+		Channel:           snap.Channel,
+		LineID:            snap.LineID,
+		LineName:          snap.LineName,
+		GroupID:           snap.GroupID,
+		ResourceGroupID:   snap.ResourceGroupID,
+		ResourceGroupRole: snap.ResourceGroupRole,
+		ResourceBatchID:   snap.ResourceBatchID,
+		MachineModel:      snap.MachineModel,
+		Topology:          snap.Topology,
+		PolicyVersion:     snap.PolicyVersion,
 	}
 	st.Requests = append(st.Requests, req)
 	st.RouteDecisions = append(st.RouteDecisions, decision)

@@ -37,6 +37,9 @@ type Service struct {
 	metrics func(domain.M3State, []string) map[string]LineMetrics
 	// supply observes line supply facts for T10 borrow/reclaim and line filtering.
 	supply func(domain.M3State) SupplyView
+	// reader observes committed M1/M2 state to capture acceptance-time attribution
+	// snapshots (M5-T16); nil falls back to type-asserting db.
+	reader AttributionReader
 
 	// circuits is the in-memory per-candidate circuit breaker registry (R4).
 	circuits map[string]*circuitState
@@ -89,6 +92,13 @@ func WithSupply(fn func(domain.M3State) SupplyView) Option {
 	return func(s *Service) { s.supply = fn }
 }
 
+// WithAttributionReader injects the read-only M1/M2 state reader used to capture
+// the acceptance-time attribution snapshot on Requests/Attempts (M5-T16). When
+// unset, New falls back to type-asserting the configured M3Store (*store.Store).
+func WithAttributionReader(r AttributionReader) Option {
+	return func(s *Service) { s.reader = r }
+}
+
 // New constructs the routing service. db must satisfy platform.M3Store
 // (*store.Store), authz platform.Authorizer (identity.Service), upstream
 // platform.UpstreamAdapter (routing.MockUpstream or an integration adapter).
@@ -107,6 +117,11 @@ func New(db platform.M3Store, authz platform.Authorizer, upstream platform.Upstr
 	}
 	if s.commiter == nil {
 		s.commiter = FullImageCommiter{DB: db}
+	}
+	if s.reader == nil {
+		if r, ok := db.(AttributionReader); ok {
+			s.reader = r
+		}
 	}
 	return s
 }

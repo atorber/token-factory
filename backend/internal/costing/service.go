@@ -73,6 +73,16 @@ const (
 	periodClosed    = "closed"
 )
 
+// Stage roles (M5-T16 D1): split lines book P / D / transport phases independently;
+// mixed (full) lines book into the mixed pool. Each cost entry belongs to exactly one pool.
+const (
+	StageRoleP         = "p"
+	StageRoleD         = "d"
+	StageRoleTransport = "transport"
+	StageRoleMixed     = "mixed"
+	StageRoleFull      = "full" // alias of mixed (M1 ResourceGroup.Role=full)
+)
+
 // CostBasis: standard | marginal | actual.
 const (
 	BasisStandard = "standard"
