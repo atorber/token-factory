@@ -1,0 +1,3 @@
+ok  	token-factory/acceptance/qa	1.887s
+?   	token-factory/acceptance/qa/browserseed	[no test files]
+?   	token-factory/acceptance/qa/seed	[no test files]

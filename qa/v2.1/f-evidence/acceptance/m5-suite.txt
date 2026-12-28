@@ -1,0 +1,1 @@
+ok  	token-factory/acceptance/m5	5.183s

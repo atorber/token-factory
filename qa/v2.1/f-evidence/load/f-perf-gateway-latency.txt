@@ -1,0 +1,42 @@
+=== RUN   TestM5Latency
+    m5_latency_test.go:212: m5 env: darwin/arm64 · Go go1.24.3 · upstream=mock(DelayMs) · store delta+group-commit · httptest in-process
+=== RUN   TestM5Latency/upstream-0ms
+    m5_latency_test.go:216: m5[upstream-0ms] n=300: p50=458ns p95=500ns p99=708ns max=39.375µs mean=576ns wall=0s
+=== RUN   TestM5Latency/upstream-50ms
+    m5_latency_test.go:220: m5[upstream-50ms] n=300: p50=51.802708ms p95=52.09575ms p99=52.116042ms max=52.152417ms mean=51.480653ms wall=0s
+=== RUN   TestM5Latency/upstream-200ms
+    m5_latency_test.go:224: m5[upstream-200ms] n=150: p50=202.022667ms p95=202.109917ms p99=202.170708ms max=202.263125ms mean=201.539676ms wall=0s
+=== RUN   TestM5Latency/chain-nonstream-delay0-single
+    m5_latency_test.go:231: m5[chain] n=500: p50=90.95425ms p95=259.1665ms p99=313.709ms max=325.2715ms mean=100.3626ms wall=50.188s
+    m5_latency_test.go:232: m5[gateway-added] gateway-added: p50=90.953917ms p95=259.166083ms p99=313.708458ms (chain−upstream; mean-added=100.362248ms)
+    m5_latency_test.go:233: m5 throughput=10.0 req/s
+=== RUN   TestM5Latency/chain-nonstream-delay200-single
+    m5_latency_test.go:240: m5[chain] n=150: p50=257.100083ms p95=283.894792ms p99=357.323542ms max=370.242042ms mean=259.638332ms wall=38.948s
+    m5_latency_test.go:241: m5[gateway-added] gateway-added: p50=55.07425ms p95=81.795625ms p99=155.173ms (chain−upstream; mean-added=58.100306ms)
+=== RUN   TestM5Latency/chain-stream-delay0-single
+    m5_latency_test.go:248: m5[chain] n=200: p50=46.061542ms p95=74.012875ms p99=142.834584ms max=159.933333ms mean=49.483715ms wall=9.899s
+    m5_latency_test.go:249: m5[gateway-added] gateway-added: p50=46.061334ms p95=74.012583ms p99=142.833459ms (chain−upstream; mean-added=49.483427ms)
+    m5_latency_test.go:250: m5 throughput=20.2 req/s
+=== RUN   TestM5Latency/chain-nonstream-conc8
+    m5_latency_test.go:258: m5[chain] n=800: p50=674.425625ms p95=3.027000041s p99=3.149118458s max=3.165154875s mean=1.035826883s wall=1m44.742s
+    m5_latency_test.go:259: m5[gateway-added] gateway-added: p50=674.425416ms p95=3.026999707s p99=3.149117958s (chain−upstream; mean-added=1.035826618s)
+    m5_latency_test.go:260: m5 throughput=7.6 req/s
+=== RUN   TestM5Latency/chain-nonstream-conc32
+    m5_latency_test.go:258: m5[chain] n=800: p50=2.957959709s p95=12.452098416s p99=13.438948542s max=13.805950291s mean=4.50239249s wall=1m57.551s
+    m5_latency_test.go:259: m5[gateway-added] gateway-added: p50=2.957959459s p95=12.452098s p99=13.438943501s (chain−upstream; mean-added=4.50239205s)
+    m5_latency_test.go:260: m5 throughput=6.8 req/s
+=== RUN   TestM5Latency/batch-row-commit
+    m5_latency_test.go:287: m5[batch-row-commit] n=1000: p50=7.908083ms p95=9.615375ms p99=10.027958ms max=13.56075ms mean=7.580772ms wall=7.581s
+    m5_latency_test.go:288: m5 throughput=131.9 row/s
+--- PASS: TestM5Latency (405.35s)
+    --- PASS: TestM5Latency/upstream-0ms (0.08s)
+    --- PASS: TestM5Latency/upstream-50ms (15.52s)
+    --- PASS: TestM5Latency/upstream-200ms (30.29s)
+    --- PASS: TestM5Latency/chain-nonstream-delay0-single (50.25s)
+    --- PASS: TestM5Latency/chain-nonstream-delay200-single (69.24s)
+    --- PASS: TestM5Latency/chain-stream-delay0-single (9.95s)
+    --- PASS: TestM5Latency/chain-nonstream-conc8 (104.79s)
+    --- PASS: TestM5Latency/chain-nonstream-conc32 (117.61s)
+    --- PASS: TestM5Latency/batch-row-commit (7.63s)
+PASS
+ok  	token-factory/acceptance/perf	405.805s

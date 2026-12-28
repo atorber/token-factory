@@ -52,7 +52,7 @@ func TestDeploymentContractMatchesCode(t *testing.T) {
 		envs = append(envs, k)
 	}
 	sort.Strings(envs)
-	wantEnvs := []string{"APP_ENV", "BOOTSTRAP_ADMIN_PASSWORD", "DATA_FILE", "ENABLE_DEMO", "JWT_SECRET", "OBJECT_DIR", "PORT", "WEB_DIST_DIR"}
+	wantEnvs := []string{"APP_ENV", "BOOTSTRAP_ADMIN_PASSWORD", "BOTTLENECK_BUDGETS", "DATA_FILE", "ENABLE_DEMO", "JWT_SECRET", "OBJECT_DIR", "PORT", "WEB_DIST_DIR"}
 	if strings.Join(envs, ",") != strings.Join(wantEnvs, ",") {
 		t.Fatalf("main.go env reads = %v, contract documents %v", envs, wantEnvs)
 	}

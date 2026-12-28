@@ -1,0 +1,37 @@
+=== RUN   TestF_V21_27_ControlPlaneWriteLoad
+    f_load_test.go:181: f[heartbeat conc=1] n=240 err=0: p50=4.969ms p95=7.942ms p99=8.995ms max=9.137ms mean=5.099ms wall=1.224s throughput=196.1 op/s
+    f_load_test.go:181: f[task conc=1] n=240 err=0: p50=4.974ms p95=7.954ms p99=8.951ms max=9.102ms mean=4.987ms wall=1.197s throughput=200.5 op/s
+    f_load_test.go:181: f[online conc=1] n=240 err=0: p50=4.99ms p95=7.958ms p99=9.944ms max=12.04ms mean=5.237ms wall=1.257s throughput=190.9 op/s
+    f_load_test.go:181: f[heartbeat conc=8] n=240 err=0: p50=39.964ms p95=44.855ms p99=54.044ms max=54.977ms mean=39.383ms wall=1.202s throughput=199.7 op/s
+    f_load_test.go:181: f[task conc=8] n=240 err=0: p50=38.961ms p95=43.986ms p99=51.936ms max=54.015ms mean=38.572ms wall=1.182s throughput=203.0 op/s
+    f_load_test.go:181: f[online conc=8] n=240 err=0: p50=40.281ms p95=47.769ms p99=51.968ms max=52.973ms mean=40.425ms wall=1.235s throughput=194.3 op/s
+    f_load_test.go:181: f[heartbeat conc=32] n=240 err=0: p50=192.007ms p95=251.052ms p99=252.08ms max=252.129ms mean=188.77ms wall=1.562s throughput=153.6 op/s
+    f_load_test.go:181: f[task conc=32] n=240 err=0: p50=243.919ms p95=290.958ms p99=295.103ms max=296.998ms mean=226.386ms wall=1.874s throughput=128.1 op/s
+    f_load_test.go:181: f[online conc=32] n=240 err=0: p50=244.984ms p95=248.993ms p99=249.954ms max=250.014ms mean=222.103ms wall=1.831s throughput=131.1 op/s
+    f_load_test.go:191: f load summary written to /tmp/f-load-final.json
+--- PASS: TestF_V21_27_ControlPlaneWriteLoad (13.09s)
+=== RUN   TestF_V21_23_CrossCenterPoolPlaybook
+--- PASS: TestF_V21_23_CrossCenterPoolPlaybook (0.03s)
+=== RUN   TestF_V21_23_RerunStableAndSourceUnchanged
+--- PASS: TestF_V21_23_RerunStableAndSourceUnchanged (0.04s)
+=== RUN   TestF_V21_23_MissingManifestNoFabrication
+--- PASS: TestF_V21_23_MissingManifestNoFabrication (0.02s)
+=== RUN   TestF_V21_23_BlockConditions
+--- PASS: TestF_V21_23_BlockConditions (0.05s)
+=== RUN   TestF_V21_23_CheckModeReadOnly
+--- PASS: TestF_V21_23_CheckModeReadOnly (0.00s)
+=== RUN   TestF_V21_24_BeforeCommitCrashNoGhost
+--- PASS: TestF_V21_24_BeforeCommitCrashNoGhost (0.09s)
+=== RUN   TestF_V21_24_AfterCommitCrashRecovers
+--- PASS: TestF_V21_24_AfterCommitCrashRecovers (0.08s)
+=== RUN   TestF_V21_24_IdempotentReplayNoDuplicateExternal
+--- PASS: TestF_V21_24_IdempotentReplayNoDuplicateExternal (0.06s)
+=== RUN   TestF_V21_24_CorruptCheckpointIsolatedAndRecovered
+2026/12/29 01:33:45 store recovery: quarantined snapshot.json at /var/folders/fs/mzlcz9gd4s91jj1t5gk6slg40000gn/T/TestF_V21_24_CorruptCheckpointIsolatedAndRecovered1270594130/001/m0/quarantine/snapshot.json-1793642646
+--- PASS: TestF_V21_24_CorruptCheckpointIsolatedAndRecovered (0.13s)
+=== RUN   TestF_V21_24_CorruptJournalRefusesOpen
+2026/12/29 01:33:45 store recovery halted: journal checksum mismatch
+2026/12/29 01:33:45 store recovery: quarantined commits.jsonl at /var/folders/fs/mzlcz9gd4s91jj1t5gk6slg40000gn/T/TestF_V21_24_CorruptJournalRefusesOpen326465821/001/m0/quarantine/commits.jsonl-2535002612
+--- PASS: TestF_V21_24_CorruptJournalRefusesOpen (0.10s)
+PASS
+ok  	token-factory/acceptance/f	14.103s

@@ -59,6 +59,7 @@
 | `DATA_FILE` | `../data/state.json` | 状态文件路径；实际数据写入其父目录下 `m0/` 子目录，并对父目录加独占锁 | 生产建议指向独立卷/目录（见 §5 备份） |
 | `OBJECT_DIR` | `<DATA_FILE 目录>/objects` | 批量子结果/对象输出目录，`MkdirAll 0700` | 生产建议独立目录 |
 | `WEB_DIST_DIR` | `../web/dist` | 前端静态产物目录；存在且为目录时挂 SPA fallback | 可选；纯 API 部署可指向不存在路径 |
+| `BOTTLENECK_BUDGETS` | — | 可选 JSON 声明：`{"<瓶颈ID>":{"inputTps":N,"outputTps":N,"feasible":[{"inputTps":N,"outputTps":N}]}}`，为 V2.1 C3 共享瓶颈联合核算（`planning.WithBottleneckGroups`，A-CONTRACTS §3.3）提供可审计上限来源。缺省/空声明安全（共享瓶颈不联合核算，锁路径按 supply 独立核算）；畸形声明记录日志并忽略（回退独立核算，绝不虚构预算）。成员归属由已持久化的 M1 容量快照 `Bottleneck` 归因推导 | 可选（V2.1 共享瓶颈联合扣减用）；不影响启动自检 |
 
 生产模式禁用项与启动自检（`main.go` 53–68 行）与拒启行为：
 
@@ -178,7 +179,7 @@
 
 | 角色 | 当前入口 | 最小配置 | 健康/入口 | 缺口 |
 |---|---|---|---|---|
-| 控制面 + 数据面 + Worker（单进程） | `backend/cmd/server`（`make run`/`make dev-api`） | `PORT`、`DATA_FILE`、`OBJECT_DIR`、`WEB_DIST_DIR`、`APP_ENV`、`ENABLE_DEMO`、`JWT_SECRET`、`BOOTSTRAP_ADMIN_PASSWORD` | `GET /healthz`；`/api/v1/*`、`/v1/*` | 无 ready/live 探针 |
+| 控制面 + 数据面 + Worker（单进程） | `backend/cmd/server`（`make run`/`make dev-api`） | `PORT`、`DATA_FILE`、`OBJECT_DIR`、`WEB_DIST_DIR`、`APP_ENV`、`ENABLE_DEMO`、`JWT_SECRET`、`BOOTSTRAP_ADMIN_PASSWORD`、`BOTTLENECK_BUDGETS`（可选） | `GET /healthz`；`/api/v1/*`、`/v1/*` | 无 ready/live 探针 |
 | 独立网关 | **无** | 尚无独立 cmd | — | 需新建 `cmd/gateway`（当前无） |
 | 独立 Worker | **无**（逻辑在进程内 goroutine） | 尚无独立 cmd | — | 需新建 `cmd/worker`（当前无） |
 | 独立分析/核算服务 | **无**（M4 同步写入，无独立任务服务） | 尚无独立 cmd | `GET /api/v2/operations/{id}` 恒返回 completed | 需新建 `cmd/analytics`（当前无） |

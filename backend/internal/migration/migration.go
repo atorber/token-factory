@@ -88,7 +88,7 @@ func (m *Migrator) Run(ctx context.Context, mode, sourceDir, outputDir string) (
 		if err := refuseForeignBatch(outputDir, batchID); err != nil {
 			return domain.MigrationReport{}, err
 		}
-		if err := writeCandidate(outputDir, res.state, res.mappings, res.pending); err != nil {
+		if err := writeCandidate(outputDir, res.state, res.mappings, res.pending, computedManifest); err != nil {
 			return domain.MigrationReport{}, err
 		}
 		disk, err = readCandidate(outputDir)

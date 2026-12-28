@@ -1,0 +1,31 @@
+ok  	token-factory/internal/accounts	1.835s
+ok  	token-factory/internal/analytics	2.453s
+ok  	token-factory/internal/api	4.321s
+?   	token-factory/internal/auth	[no test files]
+ok  	token-factory/internal/batch	0.781s
+ok  	token-factory/internal/billing	3.774s
+ok  	token-factory/internal/capacity	3.058s
+ok  	token-factory/internal/clusters	0.965s
+ok  	token-factory/internal/commerce	6.002s
+?   	token-factory/internal/compute	[no test files]
+ok  	token-factory/internal/costing	5.233s
+?   	token-factory/internal/domain	[no test files]
+ok  	token-factory/internal/fleet	4.399s
+ok  	token-factory/internal/gateway	4.538s
+ok  	token-factory/internal/identity	4.981s
+ok  	token-factory/internal/inventory	4.679s
+ok  	token-factory/internal/m3integ	6.705s
+ok  	token-factory/internal/metering	4.855s
+ok  	token-factory/internal/migration	4.918s
+ok  	token-factory/internal/planning	5.098s
+?   	token-factory/internal/platform	[no test files]
+ok  	token-factory/internal/pricing	4.138s
+ok  	token-factory/internal/production	4.120s
+ok  	token-factory/internal/quality	4.705s
+ok  	token-factory/internal/routing	4.779s
+ok  	token-factory/internal/routing/dstore	4.243s
+?   	token-factory/internal/sse	[no test files]
+ok  	token-factory/internal/store	18.548s
+ok  	token-factory/internal/supply	4.959s
+ok  	token-factory/internal/v21	4.456s
+?   	token-factory/internal/worker	[no test files]
