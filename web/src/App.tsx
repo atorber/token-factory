@@ -23,6 +23,12 @@ import {
   CustomerPage, OpportunityPage, RequirementPage, QuotePage, PricePage,
   ContractPage, ProjectPage, PlanPage, LowHitPage, CapacityLedgerPage, ReservationPage,
 } from './m2';
+import {
+  TracePage, BatchPage, PolicyPage, ReplayPage,
+  PricePublishPage, DiscountPage, PackagePage,
+  UsagePage, ChargePage, AccountPage, ReconciliationPage, ExportPage,
+  EntConsolePage,
+} from './m3';
 
 interface ToastItem {
   id: number;
@@ -69,6 +75,24 @@ const m2Actions: Record<string, string[]> = {
   'm2-lowhit': ['capacity.read'],
   'm2-capacity': ['capacity.read'],
   'm2-reservation': ['reservation.read'],
+};
+
+// M3 读动作映射（M3-CONTRACTS §4.3）：菜单/路由可见性严格按当前 grants 实际可访问动作渲染。
+// admin 无隐式财务权（usage.read/billing.read/account.read/export 需 finance/tenant_finance/ops 分授）。
+const m3Actions: Record<string, string[]> = {
+  'm3-trace': ['routing.trace', 'request.read'],
+  'm3-batch': ['batch.read', 'batch.write'],
+  'm3-policy': ['routing.policy'],
+  'm3-replay': ['routing.replay'],
+  'm3-price-publish': ['price.read', 'price.publish'],
+  'm3-discount': ['discount.submit'],
+  'm3-package': ['package.manage', 'entitlement.read'],
+  'm3-usage': ['usage.read'],
+  'm3-charge': ['billing.read'],
+  'm3-account': ['account.read', 'account.manage'],
+  'm3-reconcile': ['billing.read', 'usage.read'],
+  'm3-export': ['export'],
+  'm3-ent-account': ['usage.read', 'billing.read', 'account.read'],
 };
 
 // 读动作按完整 grant 判定：任一对象内动作命中 allow 即可进入（deny 由后端在响应层收紧）。
@@ -333,6 +357,9 @@ export default function App() {
     if (m2Actions[id]) {
       return actionReadable(access, user.sub, m2Actions[id]);
     }
+    if (m3Actions[id]) {
+      return actionReadable(access, user.sub, m3Actions[id]);
+    }
     return isOps || id.startsWith('ent-') || id === 'ops-flow';
   };
 
@@ -384,6 +411,19 @@ export default function App() {
       case 'm2-lowhit': return <LowHitPage {...commonProps} />;
       case 'm2-capacity': return <CapacityLedgerPage {...commonProps} />;
       case 'm2-reservation': return <ReservationPage {...commonProps} />;
+      case 'm3-trace': return <TracePage {...commonProps} />;
+      case 'm3-batch': return <BatchPage {...commonProps} />;
+      case 'm3-policy': return <PolicyPage {...commonProps} />;
+      case 'm3-replay': return <ReplayPage {...commonProps} />;
+      case 'm3-price-publish': return <PricePublishPage {...commonProps} />;
+      case 'm3-discount': return <DiscountPage {...commonProps} />;
+      case 'm3-package': return <PackagePage {...commonProps} />;
+      case 'm3-usage': return <UsagePage {...commonProps} />;
+      case 'm3-charge': return <ChargePage {...commonProps} />;
+      case 'm3-account': return <AccountPage {...commonProps} />;
+      case 'm3-reconcile': return <ReconciliationPage {...commonProps} />;
+      case 'm3-export': return <ExportPage {...commonProps} />;
+      case 'm3-ent-account': return <EntConsolePage {...commonProps} />;
       default: return <OpsOverviewPage {...commonProps} />;
     }
   };
