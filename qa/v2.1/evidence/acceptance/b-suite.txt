@@ -1,0 +1,14 @@
+=== RUN   TestV21_01_CenterFactoryIdempotentNoOrphan
+--- PASS: TestV21_01_CenterFactoryIdempotentNoOrphan (0.01s)
+=== RUN   TestV21_02_B_CrossCenterCrossFactoryRevocation
+--- PASS: TestV21_02_B_CrossCenterCrossFactoryRevocation (0.02s)
+=== RUN   TestV21_03_DeliveryDuplicatesAndPartialAccept
+--- PASS: TestV21_03_DeliveryDuplicatesAndPartialAccept (0.02s)
+=== RUN   TestV21_04_B_SubstituteMachine
+--- PASS: TestV21_04_B_SubstituteMachine (0.01s)
+=== RUN   TestV21_20_B_ReturnReceipt
+--- PASS: TestV21_20_B_ReturnReceipt (0.01s)
+=== RUN   TestR21_InventoryFiveBuckets
+--- PASS: TestR21_InventoryFiveBuckets (0.01s)
+PASS
+ok  	token-factory/acceptance/b	1.552s

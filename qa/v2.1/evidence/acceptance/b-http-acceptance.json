@@ -1,0 +1,463 @@
+{
+  "generatedAt": "2026-12-28T15:35:23.007Z",
+  "env": {
+    "base": "http://localhost:18792",
+    "node": "v26.14.0",
+    "platform": "darwin",
+    "isolated": true
+  },
+  "fixture": "隔离 server 空库 + 经 admin 真实身份 API 建主体/授权（factory-default 作用域）+ 真实中心/工厂/交付/节点 HTTP 夹具",
+  "label": "HTTP 调用 + 模拟器断言（D3）",
+  "summary": {
+    "total": 46,
+    "pass": 42,
+    "fail": 4,
+    "skip": 0
+  },
+  "results": [
+    {
+      "id": "B-00.1",
+      "name": "管理员 /api/v1/auth/login 真实登录",
+      "pass": true,
+      "detail": "status=200 requestId="
+    },
+    {
+      "id": "B-01.1",
+      "name": "注册中心 → 201 草稿/未验证",
+      "pass": true,
+      "detail": "status=201 centerStatus=draft verified=false id=center-6246003a"
+    },
+    {
+      "id": "B-01.2",
+      "name": "重复中心编码 → 409 冲突",
+      "pass": true,
+      "detail": "status=409 code=DUPLICATE"
+    },
+    {
+      "id": "B-01.3",
+      "name": "校验中心 → active",
+      "pass": true,
+      "detail": "status=200 centerStatus=active"
+    },
+    {
+      "id": "B-01.4",
+      "name": "创建工厂 → 201 同事务产出唯一池",
+      "pass": true,
+      "detail": "status=201 factoryId=factory-336934db poolId=pool-factory-336934db"
+    },
+    {
+      "id": "B-01.5",
+      "name": "工厂创建幂等重放 → 同 ID 且不新增",
+      "pass": true,
+      "detail": "status=201 replayId=factory-336934db"
+    },
+    {
+      "id": "B-01.6",
+      "name": "同幂等键不同参数 → 409 IDEMPOTENCY_CONFLICT",
+      "pass": true,
+      "detail": "status=409 code=IDEMPOTENCY_CONFLICT"
+    },
+    {
+      "id": "B-01.7",
+      "name": "第二工厂创建 → 201",
+      "pass": true,
+      "detail": "status=201 factoryId=factory-80b36882"
+    },
+    {
+      "id": "B-01.8",
+      "name": "无孤儿：同键冲突/重放后中心1仅 F1/F2",
+      "pass": true,
+      "detail": "status=200 factories=factory-336934db,factory-80b36882"
+    },
+    {
+      "id": "B-01.9",
+      "name": "有活跃工厂时归档中心 → 409 阻断",
+      "pass": true,
+      "detail": "status=409 code=INVALID_ARGUMENT"
+    },
+    {
+      "id": "B-02.1",
+      "name": "跨中心绑定已归属工厂 → 409",
+      "pass": true,
+      "detail": "status=409 code=DUPLICATE"
+    },
+    {
+      "id": "B-02.2",
+      "name": "同中心重复绑定幂等且不复制（2 家）",
+      "pass": true,
+      "detail": "rebind=200 factories=2:factory-336934db,factory-80b36882"
+    },
+    {
+      "id": "B-02.2b",
+      "name": "绑定不存在工厂 → 404（无臆造实体）",
+      "pass": true,
+      "detail": "status=404 code=NOT_FOUND"
+    },
+    {
+      "id": "B-02.3",
+      "name": "跨厂节点查询无授权 → 403",
+      "pass": true,
+      "detail": "status=403"
+    },
+    {
+      "id": "B-02.4",
+      "name": "跨厂库存查询无授权 → 403",
+      "pass": true,
+      "detail": "status=403"
+    },
+    {
+      "id": "B-02.5",
+      "name": "跨厂租约查询无授权 → 403",
+      "pass": true,
+      "detail": "status=403"
+    },
+    {
+      "id": "B-02.6",
+      "name": "授权工厂节点查询 → 200",
+      "pass": true,
+      "detail": "status=200 items=0"
+    },
+    {
+      "id": "B-02.7",
+      "name": "授权工厂库存查询 → 200",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "id": "B-FINDING.1",
+      "name": "GET /api/v2/nodes 无 factoryId 可查询（页面实际调用形态）",
+      "pass": false,
+      "detail": "status=403 code=FORBIDDEN — 页面传空 factoryId 与作用域授权不匹配（缺陷 D-B-01）"
+    },
+    {
+      "id": "B-FINDING.2",
+      "name": "GET /api/v2/node-leases 无 factoryId 可查询（页面实际调用形态）",
+      "pass": false,
+      "detail": "status=403 code=FORBIDDEN — 缺陷 D-B-01"
+    },
+    {
+      "id": "B-FINDING.3",
+      "name": "GET /api/v2/inventory 无 factoryId 可查询（页面实际调用形态）",
+      "pass": false,
+      "detail": "status=403 code=FORBIDDEN — 缺陷 D-B-01"
+    },
+    {
+      "id": "B-02.8",
+      "name": "默认拒绝：无授权主体 403 / 匿名 401",
+      "pass": true,
+      "detail": "stranger=403 anon=401"
+    },
+    {
+      "id": "B-02.9",
+      "name": "默认拒绝：无授权读节点 403",
+      "pass": true,
+      "detail": "status=403"
+    },
+    {
+      "id": "B-03.1",
+      "name": "登记交付批次（数量先到）→ 201 pending",
+      "pass": true,
+      "detail": "status=201 id=dlv-ea0bb5fc pending=true"
+    },
+    {
+      "id": "B-03.2",
+      "name": "重复外部批次号 → 409",
+      "pass": true,
+      "detail": "status=409 code=DUPLICATE"
+    },
+    {
+      "id": "B-03.3",
+      "name": "整机部分验收：接受 2 台/16 卡",
+      "pass": true,
+      "detail": "status=200 acceptedNodes=2 acceptedCards=16"
+    },
+    {
+      "id": "B-03.4",
+      "name": "异常清单：重复序列号/重复卡/差异机",
+      "pass": true,
+      "detail": "kinds={\"duplicate_serial\":1,\"duplicate_device\":1,\"divergent_machine\":1,\"count_mismatch\":1}"
+    },
+    {
+      "id": "B-03.5",
+      "name": "重复卡隔离：入库设备 UUID 无重复且仅 2 节点",
+      "pass": true,
+      "detail": "nodes=2 devices=16 dupUuids=0"
+    },
+    {
+      "id": "B-03.6",
+      "name": "清单/批次数量不符 → 单列 count_mismatch 且阻断",
+      "pass": true,
+      "detail": "status=200 countMismatch=true blocked=true mismatchListed=true"
+    },
+    {
+      "id": "B-03.7",
+      "name": "跨批次重复序列号再次隔离",
+      "pass": true,
+      "detail": "status=200 kinds={\"duplicate_serial\":1,\"count_mismatch\":1}"
+    },
+    {
+      "id": "B-02.10",
+      "name": "字段裁剪：授权 rack 可见、managementAddr 隐藏",
+      "pass": true,
+      "detail": "status=200 rack=A-01 managementAddr=hidden"
+    },
+    {
+      "id": "B-02.11",
+      "name": "撤销授权后重放查询 → 403（立即失效）",
+      "pass": true,
+      "detail": "revoke=200 nodes=403 inventory=403"
+    },
+    {
+      "id": "B-FINDING.4",
+      "name": "新建工厂可经身份 API 授予工厂作用域读权限（scope.factoryId=F1）",
+      "pass": false,
+      "detail": "status=422 msg=scope.factoryId 必须为默认工厂（拒绝非默认工厂作用域 → 缺陷 D-B-01b）"
+    },
+    {
+      "id": "B-04.1",
+      "name": "未确认替代机 → 不替换（not_confirmed）",
+      "pass": true,
+      "detail": "status=200 disposition=not_confirmed replaced=false"
+    },
+    {
+      "id": "B-04.2",
+      "name": "已确认未认证 → 仅试租组（trial_only）",
+      "pass": true,
+      "detail": "status=200 disposition=trial_only trialOnly=true"
+    },
+    {
+      "id": "B-04.3",
+      "name": "认证后 → 重算交期/成本并替换（certified_recomputed）",
+      "pass": true,
+      "detail": "status=200 disposition=certified_recomputed date=2027-02-01T00:00:00Z cost=1200.00"
+    },
+    {
+      "id": "B-20.1",
+      "name": "退租回执超时 → 待核对（reconcile=1, effective=0）",
+      "pass": true,
+      "detail": "status=200 reconcile=1 effective=0"
+    },
+    {
+      "id": "B-20.2",
+      "name": "回执超时后节点租约状态 = disputed（不复用）",
+      "pass": true,
+      "detail": "leaseStatus=disputed"
+    },
+    {
+      "id": "B-20.3",
+      "name": "回执到达 → 只生效一次（effective=1）",
+      "pass": true,
+      "detail": "status=200 effective=1"
+    },
+    {
+      "id": "B-20.4",
+      "name": "重复回执 → 拒绝（duplicates=1, effective=0）",
+      "pass": true,
+      "detail": "status=200 duplicates=1 effective=0"
+    },
+    {
+      "id": "B-20.5",
+      "name": "已退租租约保留回执可查询（账期可核对）",
+      "pass": true,
+      "detail": "status=200 lease=lease-fee250f8"
+    },
+    {
+      "id": "B-01.10",
+      "name": "创建投建草稿（第一步）→ 201",
+      "pass": true,
+      "detail": "status=201 id=draft-d5bbb763 step=center_factory"
+    },
+    {
+      "id": "B-01.11",
+      "name": "恢复草稿 → permissionOk=true，无过期引用",
+      "pass": true,
+      "detail": "status=200 permissionOk=true stale=[]"
+    },
+    {
+      "id": "B-01.12",
+      "name": "推进草稿到第二步（node_delivery）→ 200 revision=2",
+      "pass": true,
+      "detail": "status=200 step=node_delivery revision=2"
+    },
+    {
+      "id": "B-01.13",
+      "name": "草稿含凭据字段 → 422 拒绝",
+      "pass": true,
+      "detail": "status=422 code=INVALID_ARGUMENT"
+    },
+    {
+      "id": "B-01.14",
+      "name": "无 build.read 权限主体读取草稿 → 403（默认拒绝）",
+      "pass": true,
+      "detail": "status=403"
+    }
+  ],
+  "failures": [
+    {
+      "id": "B-FINDING.1",
+      "name": "GET /api/v2/nodes 无 factoryId 可查询（页面实际调用形态）",
+      "detail": "status=403 code=FORBIDDEN — 页面传空 factoryId 与作用域授权不匹配（缺陷 D-B-01）"
+    },
+    {
+      "id": "B-FINDING.2",
+      "name": "GET /api/v2/node-leases 无 factoryId 可查询（页面实际调用形态）",
+      "detail": "status=403 code=FORBIDDEN — 缺陷 D-B-01"
+    },
+    {
+      "id": "B-FINDING.3",
+      "name": "GET /api/v2/inventory 无 factoryId 可查询（页面实际调用形态）",
+      "detail": "status=403 code=FORBIDDEN — 缺陷 D-B-01"
+    },
+    {
+      "id": "B-FINDING.4",
+      "name": "新建工厂可经身份 API 授予工厂作用域读权限（scope.factoryId=F1）",
+      "detail": "status=422 msg=scope.factoryId 必须为默认工厂（拒绝非默认工厂作用域 → 缺陷 D-B-01b）"
+    }
+  ],
+  "skips": [],
+  "evidence": {
+    "centers": {
+      "c1": {
+        "id": "center-6246003a",
+        "status": "draft",
+        "connectionVerified": false
+      }
+    },
+    "factories": {
+      "f1": {
+        "id": "factory-336934db",
+        "poolId": "pool-factory-336934db"
+      },
+      "f2": {
+        "id": "factory-80b36882"
+      },
+      "c1Factories": [
+        "factory-336934db",
+        "factory-80b36882"
+      ]
+    },
+    "deliveries": {
+      "d1": {
+        "id": "dlv-ea0bb5fc"
+      },
+      "accept1": {
+        "acceptedNodes": [
+          "node-726a5e78",
+          "node-b4040167"
+        ],
+        "acceptedCards": 16,
+        "exceptions": {
+          "duplicate_serial": 1,
+          "duplicate_device": 1,
+          "divergent_machine": 1,
+          "count_mismatch": 1
+        }
+      },
+      "accept2": {
+        "countMismatch": true,
+        "blocked": true,
+        "exceptions": [
+          "count_mismatch"
+        ]
+      }
+    },
+    "nodes": {
+      "accepted": [
+        {
+          "id": "node-726a5e78",
+          "serialRef": "SN-QA-1",
+          "leaseStatus": "pending_accept",
+          "rack": "A-01",
+          "managementAddr": "10.0.0.11"
+        },
+        {
+          "id": "node-b4040167",
+          "serialRef": "SN-QA-2",
+          "leaseStatus": "pending_accept",
+          "rack": "A-02",
+          "managementAddr": "10.0.0.12"
+        }
+      ]
+    },
+    "substitutes": {
+      "r1": {
+        "deliveryId": "dlv-6506703d",
+        "machine": "B200-8",
+        "disposition": "not_confirmed",
+        "replaced": false,
+        "trialOnly": false
+      },
+      "r2": {
+        "deliveryId": "dlv-6506703d",
+        "machine": "B200-8",
+        "disposition": "trial_only",
+        "replaced": false,
+        "trialOnly": true
+      },
+      "r3": {
+        "deliveryId": "dlv-6506703d",
+        "machine": "B200-8",
+        "disposition": "certified_recomputed",
+        "replaced": true,
+        "trialOnly": false,
+        "recomputedDate": "2027-02-01T00:00:00Z",
+        "recomputedCost": "1200.00"
+      }
+    },
+    "leases": {
+      "ret1": {
+        "effective": [],
+        "reconcile": [
+          "node-726a5e78"
+        ],
+        "duplicates": []
+      },
+      "ret2": {
+        "effective": [
+          "node-726a5e78"
+        ],
+        "reconcile": [],
+        "duplicates": []
+      },
+      "ret3": {
+        "effective": [],
+        "reconcile": [],
+        "duplicates": [
+          "node-726a5e78"
+        ]
+      },
+      "returnedLease": {
+        "id": "lease-fee250f8",
+        "nodeId": "node-726a5e78",
+        "deliveryId": "dlv-ea0bb5fc",
+        "factoryId": "factory-default",
+        "start": "2027-01-01T00:00:00Z",
+        "end": "2027-12-31T00:00:00Z",
+        "releaseReceipt": "RCPT-QA-1",
+        "status": "returned",
+        "revision": 3,
+        "createdAt": "2026-12-28T15:35:22Z",
+        "updatedAt": "2026-12-28T15:35:22Z"
+      }
+    },
+    "drafts": {
+      "draftId": "draft-d5bbb763",
+      "step2": {
+        "status": 200,
+        "revision": 2
+      },
+      "credentialRejected": 422
+    },
+    "grants": {
+      "newFactoryScope": {
+        "status": 422,
+        "message": "scope.factoryId 必须为默认工厂"
+      }
+    },
+    "login": {
+      "status": 200,
+      "role": "platform_admin",
+      "requestId": ""
+    }
+  }
+}

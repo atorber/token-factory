@@ -1,0 +1,14 @@
+=== RUN   TestIntegrationR24NormalParallelAndFaultMigration
+--- PASS: TestIntegrationR24NormalParallelAndFaultMigration (0.16s)
+=== RUN   TestIntegrationSharedBottleneckFromDSupplyClosure
+--- PASS: TestIntegrationSharedBottleneckFromDSupplyClosure (0.19s)
+=== RUN   TestIntegrationSharedBottleneckUntargeted
+--- PASS: TestIntegrationSharedBottleneckUntargeted (0.10s)
+=== RUN   TestIntegrationDFaultStaleNotEligibleAndRelease
+--- PASS: TestIntegrationDFaultStaleNotEligibleAndRelease (0.24s)
+=== RUN   TestIntegrationDisplayFallbackNotAuthoritative
+--- PASS: TestIntegrationDisplayFallbackNotAuthoritative (0.17s)
+=== RUN   TestIntegrationRouteCoexistence
+--- PASS: TestIntegrationRouteCoexistence (0.11s)
+PASS
+ok  	token-factory/acceptance/integration	3.394s

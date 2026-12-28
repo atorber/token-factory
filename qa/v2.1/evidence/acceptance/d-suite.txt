@@ -1,0 +1,30 @@
+=== RUN   TestDSurfaceHTTP
+--- PASS: TestDSurfaceHTTP (0.24s)
+=== RUN   TestDirectedDispatchGuards
+--- PASS: TestDirectedDispatchGuards (0.00s)
+=== RUN   TestR24Normal
+--- PASS: TestR24Normal (0.00s)
+=== RUN   TestR24DFailureMigration
+--- PASS: TestR24DFailureMigration (0.00s)
+=== RUN   TestR24PhysicalInventoryBuckets
+--- PASS: TestR24PhysicalInventoryBuckets (0.00s)
+=== RUN   TestV211WholeMachineAndExclusive
+--- PASS: TestV211WholeMachineAndExclusive (0.00s)
+=== RUN   TestV2113SupplyDedup
+--- PASS: TestV2113SupplyDedup (0.00s)
+=== RUN   TestV2113SharedBottleneckOwnership
+--- PASS: TestV2113SharedBottleneckOwnership (0.00s)
+=== RUN   TestV2115HitRateDrop
+--- PASS: TestV2115HitRateDrop (0.00s)
+=== RUN   TestV2116DesignatedNoSwitch
+--- PASS: TestV2116DesignatedNoSwitch (0.00s)
+=== RUN   TestV2117StreamBatchRetryCrossCluster
+--- PASS: TestV2117StreamBatchRetryCrossCluster (0.00s)
+=== RUN   TestV2112UnprovenScaleNotSellable
+--- PASS: TestV2112UnprovenScaleNotSellable (0.00s)
+=== RUN   TestV2112SupplyVersionGateOnFault
+--- PASS: TestV2112SupplyVersionGateOnFault (0.00s)
+=== RUN   TestDTrackWiringCoexists
+--- PASS: TestDTrackWiringCoexists (0.15s)
+PASS
+ok  	token-factory/acceptance/d	1.568s

@@ -1,0 +1,50 @@
+=== RUN   TestE_V21_22_WholeMachineSplitDedupAndConservation
+--- PASS: TestE_V21_22_WholeMachineSplitDedupAndConservation (0.40s)
+=== RUN   TestE_R24InventoryFixture
+--- PASS: TestE_R24InventoryFixture (0.19s)
+=== RUN   TestE_V21_02_AccessRulesOnCapacityRead
+--- PASS: TestE_V21_02_AccessRulesOnCapacityRead (0.36s)
+=== RUN   TestE_ActivationSameCommitWithSupplyProvenance
+--- PASS: TestE_ActivationSameCommitWithSupplyProvenance (0.38s)
+=== RUN   TestE_ActivationCrossSKUContention
+--- PASS: TestE_ActivationCrossSKUContention (0.55s)
+=== RUN   TestE_V21_18_ContractTerminationStopsRightsOnlyForThatContract
+--- PASS: TestE_V21_18_ContractTerminationStopsRightsOnlyForThatContract (0.68s)
+=== RUN   TestE_V21_15_LowHitStressBorneByFactory
+--- PASS: TestE_V21_15_LowHitStressBorneByFactory (0.28s)
+=== RUN   TestE_DisplayFallbackIsNotAuthoritative
+--- PASS: TestE_DisplayFallbackIsNotAuthoritative (0.30s)
+=== RUN   TestE_R24NormalParallelAndDedup
+--- PASS: TestE_R24NormalParallelAndDedup (0.39s)
+=== RUN   TestE_G1NoCrossSnapshotPeakStitching
+--- PASS: TestE_G1NoCrossSnapshotPeakStitching (0.76s)
+=== RUN   TestE_G5CumulativeJointFeasibleSet
+=== RUN   TestE_G5CumulativeJointFeasibleSet/bound
+=== RUN   TestE_G5CumulativeJointFeasibleSet/across
+--- PASS: TestE_G5CumulativeJointFeasibleSet (0.51s)
+    --- PASS: TestE_G5CumulativeJointFeasibleSet/bound (0.26s)
+    --- PASS: TestE_G5CumulativeJointFeasibleSet/across (0.25s)
+=== RUN   TestE_G2ExplicitZeroSellableNoFallback
+--- PASS: TestE_G2ExplicitZeroSellableNoFallback (0.42s)
+=== RUN   TestE_G3aStaleSupplyVersionKeepsOldLocks
+--- PASS: TestE_G3aStaleSupplyVersionKeepsOldLocks (0.56s)
+=== RUN   TestE_G3bFaultIneligibleThenExplicitRelease
+--- PASS: TestE_G3bFaultIneligibleThenExplicitRelease (0.50s)
+=== RUN   TestE_G4GapClampAndFaultMigration
+--- PASS: TestE_G4GapClampAndFaultMigration (0.47s)
+=== RUN   TestE_SameSupplyOverlappingWindowsNotParallel
+--- PASS: TestE_SameSupplyOverlappingWindowsNotParallel (0.33s)
+=== RUN   TestE_SharedBottleneckBudgetJointlyAccounted
+--- PASS: TestE_SharedBottleneckBudgetJointlyAccounted (0.50s)
+=== RUN   TestE_UntargetedLockStaysWithinBudget
+--- PASS: TestE_UntargetedLockStaysWithinBudget (0.23s)
+=== RUN   TestE_MaintenanceDeductsCommitted
+--- PASS: TestE_MaintenanceDeductsCommitted (0.28s)
+=== RUN   TestE_MoveNetAmountAndConflictKeepsOld
+--- PASS: TestE_MoveNetAmountAndConflictKeepsOld (0.56s)
+=== RUN   TestE_LedgerRoutesCoexistWithLineRoute
+--- PASS: TestE_LedgerRoutesCoexistWithLineRoute (0.28s)
+=== RUN   TestE_ConcurrentLocksOnlyFeasibleCombination
+--- PASS: TestE_ConcurrentLocksOnlyFeasibleCombination (0.32s)
+PASS
+ok  	token-factory/acceptance/e	12.348s

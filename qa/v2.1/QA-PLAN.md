@@ -1,20 +1,23 @@
-# Token 工厂 V2.1 · QA 计划与验收矩阵（第一批：验收体系与基线）
+# Token 工厂 V2.1 · QA 计划与验收矩阵（第二批：集成阶段验收）
 
-- 基线：`main` @ `108833a`（A 阶段共享契约已合入）；QA 分支 `atorber/tf-v2.1-qa`
-- 状态：**验收体系 + 隔离夹具/脚手架 + 基线验证**；V21-01..V21-28 业务验收待 B–F 集成后由总控同步执行
+- 基线：`main` @ `0961d83` 已合入 `atorber/tf-v2.1-qa`（merge `68c3918`，仅 QA/夹具/证据文件）；首份基线 `main` @ `108833a`（见 [BASELINE.md](BASELINE.md)）
+- 状态：**集成阶段验收完成（A 契约 + B/E/D 集成；C 未合入、F 未开始）**。本阶段报告：[QA-REPORT.md](QA-REPORT.md)；缺陷清单：[DEFECTS.md](DEFECTS.md)；原始证据：`evidence/{acceptance,browser}/`
 - 依据：`docs/v2.1/` 七册、`docs/v2.1/contracts/A-CONTRACTS.md`（§3 C1/C2/C3、G-1..G-6、§3.5 DIFF-7、§6 证据口径、§1 默认值/八项导航/61 旧路由）、`docs/v2/QA-PLAN.md` 与 `M5-ACCEPTANCE-REPORT.md`、`qa/` 脚本、`backend/acceptance/{m0..m5,perf}/` V2.0 套件
 - 边界：只改测试/夹具/脚本/证据目录（`qa/v2.1/**`、`backend/acceptance/qa/**`）；不改 `docs/v2.1` 七册与 A-CONTRACTS、不改生产代码、不碰 `data/`、不接真实机器/SSH/kubeconfig/凭据
 
 ## 0. 总览
 
-本批独立 QA（不改生产代码）交付四产物：
+独立 QA（不改生产代码）交付产物：
 
 | 产物 | 位置 | 内容 |
 |---|---|---|
 | QA 计划与验收矩阵 | 本文件 | V21-01..V21-28 × 阶段/夹具/测试类型/证据级别(D0–D4) + T01–T20 回归 + 61 旧路由 + D/E 集成复验 |
-| 隔离夹具与脚手架 | [`backend/acceptance/qa/fixtures/`](../../../backend/acceptance/qa/fixtures/) · [`scripts/`](scripts/) · [`browser/`](browser/) | R24 48 卡、无权限工厂/专属租户/待验收机型/跨中心池、R26 成本、适配器故障注入、隔离服务器/回归/金标脚本、61 路由清单 + 真实 Chrome 断言骨架 |
-| 基线验证记录 | [`BASELINE.md`](BASELINE.md) | A 金标 7/7、build/vet、internal 260/0/2、V2.0 验收 131/0/0，附命令与已知缺口 |
+| 本阶段 QA 报告 | [`QA-REPORT.md`](QA-REPORT.md) | 集成阶段验收摘要、套件计数、D/E 集成独立复跑结论、浏览器走查、待 C/F 项、边界 |
+| 本阶段缺陷清单 | [`DEFECTS.md`](DEFECTS.md) | D-B-01/D-B-01b/D-B-02（High）、D-B-03/D-E-01（Low）：文件行号、证据路径、复现命令 |
+| 隔离夹具与脚手架 | [`backend/acceptance/qa/fixtures/`](../../../backend/acceptance/qa/fixtures/) · [`seed/`](../../../backend/acceptance/qa/seed/main.go) · [`scripts/`](scripts/) · [`browser/`](browser/) | R24 48 卡、无权限工厂/专属租户/待验收机型/跨中心池、R26 成本、适配器故障注入；隔离服务器/回归/金标/B HTTP/浏览器脚本；M1 隔离夹具种子；61 路由清单 + 真实 Chrome 走查 |
+| 基线验证记录 | [`BASELINE.md`](BASELINE.md) | 首份基线：A 金标 7/7、build/vet、internal 260/0/2、V2.0 验收 131/0/0 |
 | 证据规范 | [`evidence-spec.md`](evidence-spec.md) | 同一提交证据口径、环境/夹具/断言/观测/失败/跳过、D/E 金标与浏览器/性能证据 |
+| 原始证据 | [`evidence/acceptance/`](evidence/acceptance/) · [`evidence/browser/`](evidence/browser/) | a-golden.txt、regression-summary.txt、integration/e/d/b-suite.txt、b-http-acceptance.json、browser-pages.json、shots/（19 张） |
 
 ## 1. 证据级别与测试类型标注（冻结口径）
 
@@ -33,38 +36,38 @@
 
 ## 2. 验收矩阵 V21-01..V21-28
 
-阶段 B 中心与节点 / C 接管与集群 / D 产线与服务 / E 经营与核算 / F 联验。夹具：R24 48 卡 + 无权限工厂 + 专属租户 + 待验收替代机型 + 跨中心历史池。当前全部标记 **待 Track 集成**（仅 A 阶段契约已合入，B–F 未实现）；证据级别为**目标**级别。
+阶段 B 中心与节点 / C 接管与集群 / D 产线与服务 / E 经营与核算 / F 联验。夹具：R24 48 卡 + 无权限工厂 + 专属租户 + 待验收替代机型 + 跨中心历史池。现状列为**集成阶段（main@0961d83 合入 QA 分支）实测结果**；C 未合入、F 未开始，相关项保持「待 C 合入/待 F」，不标通过。证据见 [QA-REPORT.md](QA-REPORT.md) 与 `evidence/`。
 
-| 编号 | 操作或故障 | 归属 | 所需夹具 | 测试类型 | 目标级别 | 现状 |
+| 编号 | 操作或故障 | 归属 | 所需夹具 | 测试类型 | 目标级别 | 现状（集成阶段实测） |
 |---|---|---|---|---|---|---|
-| V21-01 | 新建中心/工厂、幂等、中途落盘失败 | B | 空库 + 落盘失败钩子 | HTTP + 模拟器断言 | D3 | 待集成 |
-| V21-02 | 跨中心绑定/跨厂查询/撤权重放 | B+E | 双中心 + 无权限工厂 | HTTP + 模拟器断言 | D3 | 待集成 |
-| V21-03 | 分批交付、重复序列号/重复卡/差异机 | B | 交付批次夹具 + 领域事件 | HTTP + 领域事件断言 | D3 | 待集成 |
-| V21-04 | 计划外替代机型到货/试租/认证后重算 | B+E | 待验收替代机型 offer | HTTP + 模拟器断言 | D3 | 待集成 |
-| V21-05 | SSH 身份不符/安装中断/重复注册 | C | BootstrapAdapter 故障注入 | 模拟器断言 + 领域事件 | D3 | 待集成 |
-| V21-06 | Agent 失联/证书轮换/旧代次乱序 | C | AgentTransport 故障注入 | 模拟器断言 + 领域事件 | D3 | 待集成 |
-| V21-07 | 两集群抢同一节点 | C | 双集群并发 | HTTP 并发 + 模拟器断言 | D3 | 待集成 |
-| V21-08 | 控制面已建成员部分失败/重启 | C | ClusterAdapter 部分入群 + WAL 恢复 | 模拟器断言 | D3 | 待集成 |
-| V21-09 | 地址冲突/设备插件缺卡/探测失败 | C | 地址/插件故障注入 | 模拟器断言 | D3 | 待集成 |
-| V21-10 | 双组分同卡/相邻时段再分配 | C | 组并发 + 领域事件 | HTTP 并发 + 领域事件断言 | D3 | 待集成 |
-| V21-11 | 两机凑八卡/跨租户借专属卡 | D | R24 卡位 + 专属租户 | 模拟器断言 | D2/D3 | 待集成 |
-| V21-12 | 混合线扩容预热失败/分离线 D 扩容 | D | 预热失败注入 | 模拟器断言 + 领域事件 | D3 | 待集成 |
-| V21-13 | R24 正常 + 重复挂商品端点 | D+E | R24 + 多商品端点 | HTTP + 领域事件 + CapacityPoint | D3 | 待集成 |
-| V21-14 | A·D 故障后迁移两单元 | D+E | R24 失效 | HTTP + 模拟器断言 + G-4/G-6 | D3 | 待集成 |
-| V21-15 | 命中率 70→40 | E | LowHitStress 夹具 | HTTP + 领域事件 | D3 | 待集成 |
-| V21-16 | 指定模型失效/智能候选切换 | D | 路由回放夹具 | HTTP 回放 + 领域事件 | D2/D3 | 待集成 |
-| V21-17 | 流式中断/批量行重试/跨集群重复 | D | 流式/批量/重放故障注入 | HTTP + 领域事件 | D3 | 待集成 |
-| V21-18 | 合同终止后发起请求 | E+D | 活跃+终止合同 | HTTP + 权益断言 | D3 | 待集成 |
-| V21-19 | 集群升级/退群/退租影响锁定 | C+D+E | 影响预览夹具 | HTTP 预览 + 模拟器断言 | D3 | 待集成 |
-| V21-20 | 退租回执超时/重复 | B/E | 回执超时/重放故障注入 | 模拟器断言 | D3 | 待集成 |
-| V21-21 | 换卡/改名/转岗/跨集群重试后查询 | E | 追溯夹具 | HTTP 追溯查询 | D3 | 待集成 |
-| V21-22 | 80 元整机/重复导入/零产量/跨期调整 | E | R26 金标夹具 | HTTP + 金标算例 | D3 | 待集成 |
-| V21-23 | 旧池跨中心/缺清单/重复演练 | F | 旧 state.json + 映射清单 | HTTP 只读 + 模拟器断言 | D3 | 待集成 |
-| V21-24 | 崩溃/回执丢失/检查点损坏 | C+E+F | WAL 故障钩子 | 模拟器断言 | D3 | 待集成 |
-| V21-25 | 浏览器空中心→首笔调用+换角色撤权 | F | 隔离数据 + Chrome | **页面点击** + HTTP（真实 Chrome） | **D4** | 待集成 |
-| V21-26 | 桌面/360/768/旧深链/单项角色/企业账号 | F+A | 61 旧路由 + 多角色 | **页面点击** + HTTP（真实 Chrome） | **D4** | 待集成 |
-| V21-27 | 心跳高峰/任务积压/在线调用叠加 | F | 负载夹具 | HTTP 负载 + 性能观测 | D3 | 待集成 |
-| V21-28 | 重放 V2.0 T01–T20、三渠道/调用/月结 | F | M5 套件 | HTTP + 页面点击 | D3/D4 | 待集成 |
+| V21-01 | 新建中心/工厂、幂等、中途落盘失败 | B | 空库 + 落盘失败钩子 | HTTP + 模拟器断言 | D3 | **通过（B HTTP 隔离 + b 套件故障注入）**：中心草稿/重复 409/校验/工厂+唯一池原子/幂等重放/同键异体 409/归档阻断/无孤儿；落盘故障注入由 `acceptance/b` 通过 |
+| V21-02 | 跨中心绑定/跨厂查询/撤权重放 | B+E | 双中心 + 无权限工厂 | HTTP + 模拟器断言 | D3 | **部分通过**：B 跨中心 409/同中心幂等/跨厂 403/撤销即失效/字段裁剪通过；**缺陷 D-B-01、D-B-01b**；E 读面访问规则 `acceptance/e` 通过 |
+| V21-03 | 分批交付、重复序列号/重复卡/差异机 | B | 交付批次夹具 + 领域事件 | HTTP + 领域事件断言 | D3 | **通过（B HTTP 隔离）**：pending/重复 409/2 台 16 卡/三类异常/无重复 UUID/数量不符阻断/跨批重复隔离 |
+| V21-04 | 计划外替代机型到货/试租/认证后重算 | B+E | 待验收替代机型 offer | HTTP + 模拟器断言 | D3 | **B 部分通过（HTTP）**：未确认不替换/未认证仅试租/认证后重算交期成本并替换；E 侧核算口径待后续复核 |
+| V21-05 | SSH 身份不符/安装中断/重复注册 | C | BootstrapAdapter 故障注入 | 模拟器断言 + 领域事件 | D3 | **待 C 合入**（C `85af7c8`+`1eccab2` 未合入） |
+| V21-06 | Agent 失联/证书轮换/旧代次乱序 | C | AgentTransport 故障注入 | 模拟器断言 + 领域事件 | D3 | **待 C 合入** |
+| V21-07 | 两集群抢同一节点 | C | 双集群并发 | HTTP 并发 + 模拟器断言 | D3 | **待 C 合入** |
+| V21-08 | 控制面已建成员部分失败/重启 | C | ClusterAdapter 部分入群 + WAL 恢复 | 模拟器断言 | D3 | **待 C 合入** |
+| V21-09 | 地址冲突/设备插件缺卡/探测失败 | C | 地址/插件故障注入 | 模拟器断言 | D3 | **待 C 合入** |
+| V21-10 | 双组分同卡/相邻时段再分配 | C | 组并发 + 领域事件 | HTTP 并发 + 领域事件断言 | D3 | **待 C 合入** |
+| V21-11 | 两机凑八卡/跨租户借专属卡 | D | R24 卡位 + 专属租户 | 模拟器断言 | D2/D3 | **通过（D 套件）**：`TestV211WholeMachineAndExclusive` |
+| V21-12 | 混合线扩容预热失败/分离线 D 扩容 | D | 预热失败注入 | 模拟器断言 + 领域事件 | D3 | **通过（D 套件）**：`TestV2112UnprovenScaleNotSellable` / `TestV2112SupplyVersionGateOnFault` |
+| V21-13 | R24 正常 + 重复挂商品端点 | D+E | R24 + 多商品端点 | HTTP + 领域事件 + CapacityPoint | D3 | **通过（D/E 套件 + 集成 R24 6/4）**：`TestV2113SupplyDedup`、`TestE_R24NormalParallelAndDedup`、`TestIntegrationR24NormalParallelAndFaultMigration` |
+| V21-14 | A·D 故障后迁移两单元 | D+E | R24 失效 | HTTP + 模拟器断言 + G-4/G-6 | D3 | **通过（集成 + D/E 套件）**：迁移 2 单元 A→B，C/L/S/gap 正确，合计不变 |
+| V21-15 | 命中率 70→40 | E | LowHitStress 夹具 | HTTP + 领域事件 | D3 | **通过（D/E 套件）**：`TestV2115HitRateDrop`、`TestE_V21_15_LowHitStressBorneByFactory` |
+| V21-16 | 指定模型失效/智能候选切换 | D | 路由回放夹具 | HTTP 回放 + 领域事件 | D2/D3 | **通过（D 套件）**：`TestV2116DesignatedNoSwitch`、`TestDirectedDispatchGuards` |
+| V21-17 | 流式中断/批量行重试/跨集群重复 | D | 流式/批量/重放故障注入 | HTTP + 领域事件 | D3 | **通过（D 套件）**：`TestV2117StreamBatchRetryCrossCluster` |
+| V21-18 | 合同终止后发起请求 | E+D | 活跃+终止合同 | HTTP + 权益断言 | D3 | **通过（E 套件）**：`TestE_V21_18_ContractTerminationStopsRightsOnlyForThatContract` |
+| V21-19 | 集群升级/退群/退租影响锁定 | C+D+E | 影响预览夹具 | HTTP 预览 + 模拟器断言 | D3 | **待 C 合入**（D/E 写路径就绪，联动语义待 C 落地） |
+| V21-20 | 退租回执超时/重复 | B/E | 回执超时/重放故障注入 | 模拟器断言 | D3 | **B 部分通过（HTTP 隔离）**：超时待核对 disputed/回执生效一次/重复拒绝/租约保留可查；E 账期联动待后续 |
+| V21-21 | 换卡/改名/转岗/跨集群重试后查询 | E | 追溯夹具 | HTTP 追溯查询 | D3 | **待 E/F**（本阶段 e 套件未含该用例，未验收） |
+| V21-22 | 80 元整机/重复导入/零产量/跨期调整 | E | R26 金标夹具 | HTTP + 金标算例 | D3 | **通过（E 套件）**：`TestE_V21_22_WholeMachineSplitDedupAndConservation` |
+| V21-23 | 旧池跨中心/缺清单/重复演练 | F | 旧 state.json + 映射清单 | HTTP 只读 + 模拟器断言 | D3 | **待 F** |
+| V21-24 | 崩溃/回执丢失/检查点损坏 | C+E+F | WAL 故障钩子 | 模拟器断言 | D3 | **待 C/F**（C 合入后联动复验） |
+| V21-25 | 浏览器空中心→首笔调用+换角色撤权 | F | 隔离数据 + Chrome | **页面点击** + HTTP（真实 Chrome） | **D4** | **待 F**（本阶段空库浏览器局部核对发现 D-B-02 /overview 崩溃） |
+| V21-26 | 桌面/360/768/旧深链/单项角色/企业账号 | F+A | 61 旧路由 + 多角色 | **页面点击** + HTTP（真实 Chrome） | **D4** | **部分通过（真实 Chrome 隔离数据）**：61/61 旧深链重定向保留 query/hash、8/8 导航分组、1440/768/360 视口与侧栏收起/移动抽屉、权限过滤；企业控制台逐页走查待 F |
+| V21-27 | 心跳高峰/任务积压/在线调用叠加 | F | 负载夹具 | HTTP 负载 + 性能观测 | D3 | **待 F**（沿用 V2.0 性能缺口登记，见 §7.5） |
+| V21-28 | 重放 V2.0 T01–T20、三渠道/调用/月结 | F | M5 套件 | HTTP + 页面点击 | D3/D4 | **待 F**（V2.0 回归基线已复跑：m0–m5 131/0/0、internal 315/0/2；V2.1 三渠道/月结页面点击待 F） |
 
 **已达标项（本批实测，见 [BASELINE.md](BASELINE.md)）**：A 契约骨架 `backend/internal/v21/` 编译/静态检查通过（D1）；7 条 `TestGolden*` 金标与契约常量/类型/敏感字段守卫通过（D2）；`backend/acceptance/qa/fixtures` 夹具自检通过（D2，R24/R21/R26/C3 算术可复算）。
 
@@ -125,14 +128,25 @@ E Track 落地时，QA 用**真实写路径**（planning/capacity 的 Reserve/ac
 - **故障后释放旧锁**：C2 规定版本过期/资格失效必须「不落部分预占、不释放/改写既已确认旧锁定」，仅释放**本次增量**；
 - **展示兜底 ≠ 权威可售**：`buildLineCaps` 零值回退 `baselineCapacity`/`Input*` 与「分别取最大值」只允许读侧展示兜底，**写路径禁沿用**；读面若展示兜底数，必须标注「不可计算/不可售」而非权威可售（06-delivery §6）。
 
-## 7. 已识别缺陷 / 风险（反馈总控与对应 Track，本批不擅自改 Track 代码）
+## 7. 已识别缺陷 / 风险（反馈总控与对应 Track，QA 不擅自改 Track 代码）
 
-1. **G-6 金标 A/B 分配口径与 R24 不一致**（观察项，非阻塞）：`backend/internal/v21/capacity_contract_test.go` 的 `TestGoldenC3IndependentParallelSameWindowAndOverlap` 用 A=8 单元/B=2 单元（"A mixed, B mixed"）演示 C3 并行，而 R24（`docs/v2.1/04-rules.md` §R24 / A-CONTRACTS §3.4 V21-13）规定 A 分离线联测 6 单元、B 混合线 4 单元。两者总和一致（10 单元 50k/10k，L 35k/7k，S 15k/3k），但**分线 committed 不同（8/2 vs 6/4）**。E 落地 R24 48 卡夹具 V21-13 时必须按 R24 的 6/4 口径复跑，不得沿用 G-6 的 8/2。→ 归 E Track + 契约复核。
-2. **DIFF-2/3/4 阻塞对外口径**：维护扣减、供给版本/资格禁用、多商品去重未实现，物理故障不能使旧台账失售。落地前不得宣称台账口径对外达标。→ 归 D/E Track（A-CONTRACTS §未覆盖项 1）。
+**本阶段（集成验收）新发现（完整条目见 [DEFECTS.md](DEFECTS.md)，含文件行号与复现命令）：**
+
+- **D-B-01（High）**：B 读接口与 `/compute/pool` 页面无 `factoryId` 查询恒 403（身份作用域精确匹配空串不等默认工厂），页面恒空态。证据：`b-http-acceptance.json` B-FINDING.1..3、`browser-pages.json` E2E.B.pool、截图 `03-compute-pool.png`。
+- **D-B-01b（High）**：身份授权 API 仅允许默认工厂 `scope.factoryId`（`validateGrantRequest`），新建工厂无法经真实 API 授权读写。证据：B-FINDING.4（422 `scope.factoryId 必须为默认工厂`）。
+- **D-B-02（High）**：空库 `/overview` 运营总览页崩溃（`/api/v1/ops/overview` 空切片序列化为 JSON `null`，页面 `.map` 抛 TypeError 白屏）。证据：`browser-pages.json` E2E.OVERVIEW、截图 `00-overview-empty.png`。
+- **D-B-03（Low）**：空库下 `factory-default` 仅 `LegacyFactory` 投影未入 `st.Factories`，`bind-factory` 404。证据：B-02.2b。
+- **D-E-01（Low）**：E 产能台账页缺「模拟环境」标识（B/D 页均有）。证据：`browser-pages.json` E2E.E.mockMark、截图 `09-capacity-ledger.png`。
+- **Blocker：0**。
+
+**首份 QA 已登记（沿用，部分状态更新）：**
+
+1. **G-6 金标 A/B 分配口径与 R24 不一致**（观察项，非阻塞）：`TestGoldenC3IndependentParallelSameWindowAndOverlap` 用 8/2 单元，而 R24（`docs/v2.1/04-rules.md` §R24 / A-CONTRACTS §3.4 V21-13）为 6/4。本阶段集成验收按 R24 **6/4** 通过；口径差仍待契约复核。→ 归 E Track + 契约复核。
+2. **DIFF-2/3/4 状态更新**：维护扣减（`TestE_MaintenanceDeductsCommitted`）、D 供给资格/版本接线（`backend/cmd/server/main.go:141-147` `planning.WithSupplyQualifier` → `qualitySvc.CurrentEligibility`）、多商品/端点经 supplyId 去重均已在集成中落地并复跑通过；**DIFF-3 共享瓶颈预算的持久化/配置来源仍未接 main**（`backend/cmd/server/main.go:149-158` 注释明确缺口；集成测试经 `planning.WithBottleneckGroups` 注入预算验证通过）。对外宣称共享瓶颈预算达标前须补齐配置/持久化来源。→ 归 D/E 集成 + 契约复核。
 3. **`GET /api/v2/operations/{id}` 恒 completed**：无独立任务服务，V21-05/06/08/19/20 的异步语义当前为模拟/同步写路径。→ 归 C/F Track（§未覆盖项 2）。
-4. **DIFF-7 路由通配**：`/api/v2/capacity/{id}/slices` 与 M1 `GET /api/v2/capacity/lines/{id}` 通配重叠，§3.5 已冻结台账读面 `/api/v2/capacity/ledgers/...`，F 集成收口须做冲突回归（`qa/scripts/baseline-smoke.sh` 沿用）。→ 归 B/F Track。
+4. **DIFF-7 路由通配**：`/api/v2/capacity/{id}/slices` 与 M1 `GET /api/v2/capacity/lines/{id}` 通配重叠，§3.5 已冻结台账读面 `/api/v2/capacity/ledgers/...`；集成套件 `TestIntegrationRouteCoexistence` 与 `TestE_LedgerRoutesCoexistWithLineRoute` 已复跑通过（共存不遮挡）。F 集成收口仍须做冲突回归（`qa/scripts/baseline-smoke.sh` 沿用）。→ 归 B/F Track。
 5. **V2.0 已知性能缺口转入 V21-27**：非流式单飞 p95 260.8ms、流式 70.9ms 未达 50ms 网关附加延迟目标；V21-27 须按同设备/同状态规模/相同持久性策略、注入 0/50/200ms 上游、并发 1/8/32 实测，分列受理与完成时长，不得以减少持久性或批量行达标替代。
-6. **基线 2 条 SKIP 为性能门槛**：`TestM2ECapacityGovernance`（`TF_M2E_CAP=1`）与 `TestM3WritePathPerf`（`TF_M3W_PERF=1`）是显式 gated 的性能 harness，默认回归不跑（见 [BASELINE.md](BASELINE.md)），V21-27 需按需单独执行并记录。
+6. **2 条 SKIP 为性能门槛**：`TestM2ECapacityGovernance`（`TF_M2E_CAP=1`）与 `TestM3WritePathPerf`（`TF_M3W_PERF=1`）是显式 gated 的性能 harness，默认回归不跑（本阶段仍 2 SKIP），V21-27 需按需单独执行并记录。
 
 ## 8. 目录与运行入口
 
@@ -140,5 +154,9 @@ E Track 落地时，QA 用**真实写路径**（planning/capacity 的 Reserve/ac
 |---|---|---|
 | 金标 + 夹具自检 | `bash qa/v2.1/scripts/run-golden.sh` | 7 金标 + 契约守卫 + 夹具 10 自检 |
 | V2.0 回归基线 | `bash qa/v2.1/scripts/run-regression.sh` | internal + acceptance/m0..m5（`-race`） |
-| 隔离服务器 | `source qa/v2.1/scripts/isolated-server.sh && v21_server_start` | 供 HTTP/浏览器断言，自清理 |
-| 浏览器（D4 骨架） | `node qa/v2.1/browser/run-v21-browser.mjs` | 视口冒烟 + 61 深链断言占位 |
+| 回归证据汇总 | `bash qa/v2.1/scripts/run-regression-summary.sh` | internal/m0..m5 计数 → `evidence/acceptance/regression-summary.txt` |
+| D/E 集成验收 | `bash qa/v2.1/scripts/run-integration.sh` | `-tags=integration` 6 用例 + e/d/b 套件 → `evidence/acceptance/*-suite.txt` |
+| B 集成验收（隔离 HTTP） | `PORT=18773 bash qa/v2.1/scripts/run-b-acceptance.sh` | 隔离 server 真实 HTTP + admin 身份 API 建主体 → `evidence/acceptance/b-http-acceptance.json` |
+| 隔离服务器 | `source qa/v2.1/scripts/isolated-server.sh && v21_server_start` | 供 HTTP/浏览器断言，自清理（支持 `V21_WEB_DIST_DIR`、`V21_PRESEED=1`） |
+| 浏览器现行页面（D4） | `PORT=18786 bash qa/v2.1/scripts/run-browser.sh` | 真实 headless Chrome：8 导航/61 深链/三档视口/B/D/E 页面/权限/空态 → `evidence/browser/` |
+| 浏览器（旧 D4 骨架） | `node qa/v2.1/browser/run-v21-browser.mjs` | 视口冒烟 + 61 深链断言占位（首份基线保留） |
