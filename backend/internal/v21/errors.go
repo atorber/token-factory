@@ -23,6 +23,11 @@ const (
 	CodeProfileIncompatible = "PROFILE_INCOMPATIBLE" // 422: machine/profile/quality not compatible
 	CodeStoreUnavailable    = "STORE_UNAVAILABLE"    // 503: cannot reliably accept
 	CodeAdapterUnavailable  = "ADAPTER_UNAVAILABLE"  // 503: external adapter unavailable
+
+	// V2.1 supply-version / eligibility (A-stage revision: 评审约束 1/2).
+	CodeSupplyVersionStale = "SUPPLY_VERSION_STALE" // 409: previewed supply version expired after a fault/up-version
+	CodeNotEligible        = "NOT_ELIGIBLE"         // 422: qualification/maintenance/fault/disabled — not lendable
+	CodeSellableZero       = "SELLABLE_ZERO"        // 409: explicit zero sellable, no fallback to historical baseline
 )
 
 // HTTP status is intentionally NOT part of the code constant: mapping is the

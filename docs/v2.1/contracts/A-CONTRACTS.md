@@ -1,7 +1,8 @@
 # V2.1 阶段 A：共享契约冻结（评审与契约）
 
 - 基线：`main` @ `7b817fd`（docs/v2.1 七册冻结，标签 `v2.1-baseline-2026-12-28`）；本分支 `atorber/tf-v2.1-contract`
-- 状态：**A 阶段契约冻结稿**，供 B–F 并行 Track 作为共同契约基线；任何 Track 需改契约先回报总控
+- 状态：**A 阶段契约冻结稿（评审后修订 rev2）**，供 B–F 并行 Track 作为共同契约基线；任何 Track 需改契约先回报总控
+- 修订：评审意见 1–5 已并入——§3.3 冻结约束 C1/C2/C3、§3.4 金标 G-1..G-4（落 `v21/capacity_contract_test.go`）、§2.3/2.4/2.5 供给版本与资格入事件+错误码+同提交重验、§3.5 冻结 DIFF-7 路由与兼容规则
 - 范围：仅契约产物 + 最小可编译共享骨架，不改 docs/v2.1 七册原文、不改 V2.0 行为、不触碰 `data/`、不开始 B–F 业务实现
 - 依据：docs/v2.1 七册（01–06 + README）、docs/v2/（Navigation-Mapping、contracts/M0–M5、05-architecture、DEPLOYMENT-CONTRACT）、V2.0 实现（domain/capacity/planning/commerce/compute/store/api）
 
@@ -173,11 +174,13 @@
 | PlacementConfirmed | Placement | `{placementId, instanceId, deviceIds, allocationId}` |
 | PlacementDrained | Placement | `{placementId, releaseReceipt}` |
 | EndpointWithdrawn | LineEndpoint | `{endpointId, reason}` |
-| SupplyChanged | CapacityLedger | `{lineId, windowStart, windowEnd, committedInputTps, committedOutputTps, disabled}` |
+| SupplyChanged | CapacityLedger(供给版本) | `{lineId, windowStart, windowEnd, supplyVersion, committedInputTps, committedOutputTps, eligible, disabled}` |
 
 **沿用 V2.0 事件**（M0–M4，全部保留，见 `v21/events.go` 常量表）：M1 DeliveryAccepted/TrialCostRecorded/RecipeCreated/BaselinePublished/BaselineRetired/LineDeployed/LineScaled/LineCommissioned/LinePreheatFailed/LineDrained/ResourceReleased；M2 RequirementNormalized/QuoteSaved/ContractSigned/ContractActivated/ContractChanged/ReservationLocked/ReservationMoved/ReservationReleased/ProjectActivated/CapacityLocked/LowHitStressRecorded；M3 PolicyPublished/…/BatchCancelled；M4 BillClosed/…/InternalRevenueEliminated；M0 DepartmentCreated/…/MigrationApplied。
 
 **契约裁定**：V2.0 架构文书 05-architecture.md:103 写 `CapacityReserved`，M2 契约(M2-CONTRACTS.md:231)冻结 `CapacityLocked`——**本阶段裁定 `CapacityLocked` 为准**，不在任何代码/事件表引入 `CapacityReserved`。`DiscountRejected` 不是事件（403 body，M3-CONTRACTS.md:214）。`GET /api/v2/operations/{id}` 当前「恒返回 completed」（DEPLOYMENT-CONTRACT.md:184，无独立任务服务），V2.1 需 Task 落地后如实汇报（见 §6 V21 相关项）。
+
+**供给版本与资格快照入事件**（评审约束 2）：`ReservationLocked`、`CapacityLocked`、`ContractActivated`、`ContractChanged`、`SupplyChanged` 的载荷必须携带 `supplyVersion` 与 `eligible`（资格/维护/故障快照）；等价地，写提交内的 `{供给版本, 资格}` 需落事件或回执，供追踪「预览后故障」竞态与幂等重放复核。
 
 ### 2.4 错误码与冲突语义
 
@@ -190,7 +193,9 @@
 | 404 | NOT_FOUND | 未找到 |
 | 409 | REVISION_CONFLICT / IDEMPOTENCY_CONFLICT / DUPLICATE / **DEVICE_IN_USE** / **NODE_ALREADY_JOINED** | 排他占用/版本/幂等冲突，返回可见冲突时窗与最新版本 |
 | 409 | CAPACITY_CONFLICT | 预览过期或影响已售保障，`details.{start,end,required,available,shortfall}` |
-| 422 | INVALID_ARGUMENT / **INVENTORY_MISMATCH** / **PROFILE_INCOMPATIBLE** | 清单/环境/资格不符，定位字段及修复入口 |
+| 409 | **SUPPLY_VERSION_STALE** | 预览后供给版本/资格已变（评审约束 2），禁止加锁/激活/Move，返回最新供给版本 |
+| 409 | **SELLABLE_ZERO** | 显式零售量为 0（评审约束 1），禁止回退历史基线 |
+| 422 | INVALID_ARGUMENT / **INVENTORY_MISMATCH** / **PROFILE_INCOMPATIBLE** / **NOT_ELIGIBLE** | 清单/环境/资格/维护/故障不符，定位字段及修复入口 |
 | 429 / 406 / 402 | RATE_LIMITED / (entitlement expired) / (quota) | 限流/权益/额度 |
 | 503 | UNAVAILABLE / **STORE_UNAVAILABLE** / **ADAPTER_UNAVAILABLE** | 无法可靠受理；先按原键查结果，禁止换键重复执行 |
 
@@ -201,6 +206,7 @@
 - `If-Match: "rev"`（引号包裹 revision）改单对象；多对象带 expectedRevisions；旧版本/异文 → 409 REVISION_CONFLICT。
 - 异步 = `202 {taskId,status:"queued"}` + `GET /api/v2/operations/{id}`；受理成功 ≠ 执行完成。M1/M2 已裁决同步写命令为当前路径、异步 202 为演进路径（M1-CONTRACTS.md:120,246）。
 - 外部步骤键 = 任务号+目标+步骤+期望代次，重试沿用原键；崩溃后先查外部回执，确认已执行补记、未执行才重发，无证据不释放。
+- **供给版本/资格同提交重验**（评审约束 2）：Reserve、合同激活、Move 必须在**同一写提交内**重新核对当前供给版本与资格（覆盖「预览后故障」竞态）；版本过期/资格失效按 `SUPPLY_VERSION_STALE`/`NOT_ELIGIBLE` 失败，不得落部分预占、不得释放或改写既有已确认旧锁定，只释放本次增量；幂等重放重验**当前**权限与供给版本。
 
 ### 2.6 聚合有序与去重
 
@@ -251,7 +257,7 @@
 | DIFF-6 | 移动净额 / 合同激活同提交 | `capacity.go:593-741`、`commerce/contracts.go:494-570` | 已满足 R23「移动先净额验证」「合同激活与锁定同提交」 | 否（已落地，保留验收用例） | —（已满足） |
 | DIFF-7 | `/api/v2/capacity/*` 路由通配冲突 | `capacity/service.go:48-50`、`planning/http.go:255-260` | B/C 新注册 `/compute/*`、台账读面前须消歧（改 `{id}/slices`→`/ledgers/{id}/slices` 或收口唯一路由表） | **否**（当前可编译可运行，但 B/C 扩路由前必须裁定） | B/F（集成收口） |
 
-**结论**：差异 7 项；阻塞切换 3 项（DIFF-2/3/4，须 D/E Track 落地后账号口径才能对外切换）；DIFF-1/5/7 不阻塞（派生/分行/路由收口即可）。全部口径修正纳入 §3.3 统一口径，验收标准见 §3.4。
+**结论**：差异 7 项；阻塞切换 3 项（DIFF-2/3/4，须 D/E Track 落地后台账口径才能对外切换）；DIFF-1/5/7 不阻塞（派生/分行/路由收口即可）。§3.3 新增三条**冻结约束 C1/C2/C3** 收口写路径口径，§3.4 新增金标用例（已落为 `backend/internal/v21/capacity_contract_test.go` 金标测试并跑通），§3.5 提前冻结 DIFF-7 路由与兼容规则。
 
 ### 3.3 统一口径与唯一真源
 
@@ -261,6 +267,24 @@
 - **去重**：同一供给挂多商品/策略/域名/端点只计一次台账（由 D Track 的 ServiceBinding→endpoint→placement 传递闭包保证，ledger 仍按 (line,window) 记账但预览按去重后的供给范围汇总）。
 - **合同激活与锁定同提交**：保持 commerce.activate 单提交内 reserve + 改合同态 + 同提交事件（DIFF-6 已满足）。
 - **旧 /v1 产能摘要不并入台账**：`/v1/production/capacity` 的 Util 驱动 AvailTPS 与台账 C/L/S 口径不同，禁止混用；页面明示「不可计算」或切换为台账读面（06-delivery §6）。
+
+以下三条为**冻结约束**（评审意见 1/2/3），写路径必须遵守，B–F 不得偏离；已落为可复用金标测试（`backend/internal/v21/capacity_contract_test.go`）。
+
+**C1 · 单点/可行集合校验，禁止写路径沿用 buildLineCaps。**
+- 每个切窗必须以**同一联合可行点**或经校验的**可行集合**（feasible set，绑定 supply version）校验累计锁定与可承诺/可售；严禁「输入取最大、输出取最大」跨快照拼峰。
+- `buildLineCaps` 的零值回退 `baselineCapacity`/`Input*` 与「分别取最大值」**只允许读侧展示兜底**；**写路径**（locking/activation/move）禁止沿用。
+- **显式零售量 0 或资格失效**，即使历史基线非零，也必须拒绝，不得回退。
+- 统一输出 C/L/S/gap 必须由**同一 feasible set** 产生，输入/输出逐维同源。
+
+**C2 · 提交内重新核对供给版本与资格。**
+- Reserve、合同激活、Move 在同一写提交内重新核对当前供给版本与资格（含维护/故障/资格禁用），覆盖「预览后故障」竞态。
+- 版本过期 → `SUPPLY_VERSION_STALE`；资格失效 → `NOT_ELIGIBLE`；均必须失败且**不落部分预占、不释放或改写既有已确认旧锁定**，仅释放本次增量。
+- 事件/回执携带供给版本与资格快照；幂等重放重验当前权限/版本。
+
+**C3 · 稳定供给标识去重与独立分配并行条件。**
+- 同一物理分配在旧版摘流、新版灰度、多端点/多商品/多策略/多域名场景，必须以**稳定供给标识**（`supplyId` / physical allocation identity）防重复售卖，不能因端点/商品/版本不同重复计入可售。
+- **独立分配可并行**条件：不同物理设备/资源组、互不重叠时窗、满足同集群/租户/隔离/SLA 约束，且物理排他与净额校验在同一事务内。
+- **同物理分配不可并行售卖**：任何重叠时窗 + 同一 supplyId 不得同时计入两份可售。
 
 ### 3.4 逐窗双维验收用例（QA 验收标准）
 
@@ -272,6 +296,38 @@
 | 重复挂商品端点 | 同一 supply 挂 2 商品 + 2 端点 | 台账只计一份；可售量不翻倍 | R23 去重 + DIFF-4 |
 | 维护扣减 | 某 line 进入维护窗口 | C 扣维护（或该窗 blocked），S 不虚高 | DIFF-2 |
 | 供给版本/资格禁用 | 物理故障禁资格/升供给版本 | 旧台账不可再签约；SupplyChanged 事件；摘要刷新 | DIFF-3 |
+
+**金标用例（评审意见 4，已落为 `backend/internal/v21/capacity_contract_test.go` 并跑通）**：
+
+| 金标 | 输入 | 期望（错误码/结果） |
+|---|---|---|
+| G-1 禁跨快照拼峰 | 同窗两可行点 (50,000, 6,000) 与 (30,000, 10,000)，请求 (50,000, 10,000) | 拒绝，`CAPACITY_CONFLICT`（无单一联合可行点）；单点 (50,000,6,000) 或 (30,000,10,000) 各自可行 |
+| G-2 显式零售卖 0 不回退 | eligible=true、feasible 非空、committed=0/0（历史 baseline 非零不参与） | 拒绝锁定/新增合同，`SELLABLE_ZERO`；S=0/0 |
+| G-3a 预览后版本过期 | 预览绑定 v0，提交时供给版本已 v1 | 拒绝，`SUPPLY_VERSION_STALE`；故障前旧锁定 35,000/7,000 保留不变 |
+| G-3b 预览后资格失效 | 提交时 eligible=false（维护/故障/禁用） | 拒绝，`NOT_ELIGIBLE`；旧锁定保留不变 |
+| G-4 S/gap 钳制 | committed=20,000/4,000、locked=35,000/7,000 | S=0/0、gap=15,000/3,000（不再用负 Surplus 承载缺口） |
+
+上述金标由 v21 包 `TestGolden*` 函数固化，作为 B–F/E 写路径的机器可复验基线；E Track 落地时须在真实写路径（Reserve/activate/Move）复跑同等断言。
+
+### 3.5 路由与兼容冻结（DIFF-7）
+
+**冻结路径方案**：台账读面不再沿用含 `{id}` 通配的 `/api/v2/capacity/{id}/slices`（与 M1 `GET /api/v2/capacity/lines/{id}` 冲突）。台账读面统一为：
+
+| 用途 | 冻结路径 |
+|---|---|
+| 台账列表 | `GET /api/v2/capacity/ledgers`（filter: lineId/windowStart/windowEnd） |
+| 台账详情 | `GET /api/v2/capacity/ledgers/{ledgerId}` |
+| 台账分片 | `GET /api/v2/capacity/ledgers/{ledgerId}/slices` |
+| 维护窗口 | `GET /api/v2/capacity/maintenance`（原样） |
+| M1 线快照 | `GET /api/v2/capacity/lines/{id}`（M1 capacity 包保留，不改） |
+
+**规则**：禁止注册与旧 `/api/v2/capacity/lines/{id}` 重叠的未注册通配；新 `/compute/*`、`/cluster-groups/*`、`/placements/*`、`/service-bindings/*`、`/node-operations/*`、`/build-drafts/*` 与 `/capacity/*` 分属不同命名空间，不得互相抢占。
+
+**V2.0 兼容保留表**：`/api/v2`（M0 身份、M1 供给/质量/产线、M2 商务/计划/台账、M3 路由/计量/定价/账户、M4 账单/成本）与 `/api/v1`、`/v1`（含 `/v1/batches` 受理侧）、`/api/v1/stream` SSE 全部保留原契约；前端 61 条 `/{旧路由ID}` 深链重定向保留 `?query`/`#hash`（§1.1）；旧 `/v1/production/capacity`、旧 `/api/v1/compute/*` 拒绝绕行的旧写请求（06-delivery §1），但读面兼容保留。
+
+**注册优先级**：具体路径 > `{id}` 段通配；`RoutesWith(register)` 注入顺序由 server.go 统一，具体方法模式优先于宽泛模式；F 集成收口时复核装配顺序不改 V2.0 行为。
+
+**冲突回归测试（F 验收项）**：断言 `GET /api/v2/capacity/lines/{id}` 仍解析到 M1 capacity 服务、`GET /api/v2/capacity/ledgers/{id}/slices` 解析到台账读面、两者无 404/通配歧义；新增 `/compute/*` 不遮挡 `/capacity/*`；`/v1`、`/api/v1` 兼容冒烟沿用 `qa/scripts/baseline-smoke.sh`。
 
 ---
 
@@ -303,7 +359,7 @@
 | `docs/v2.1/**`(七册) | **禁改** | 禁改 | 禁改 | 禁改 | 禁改 | 原文冻结 |
 | `data/` | **禁碰** | 禁碰 | 禁碰 | 禁碰 | 禁碰 | 运行数据；演练用隔离目录 |
 
-**路由注册边界**：新增 `/compute-centers`、`/compute-pools`、`/compute-clusters`、`/cluster-groups`、`/placements`、`/service-bindings`、`/node-operations`、`/build-drafts`（§2.2）由对应 Track 提供 `RegisterRoutes`；在 server.go 装配顺序与 `/api/v2/capacity/*`、`/api/v1/*` 兼容性由 F 收口（DIFF-7）。
+**路由注册边界**：新增 `/compute-centers`、`/compute-pools`、`/compute-clusters`、`/cluster-groups`、`/placements`、`/service-bindings`、`/node-operations`、`/build-drafts`（§2.2）由对应 Track 提供 `RegisterRoutes`；台账读面按 §3.5 冻结路径（`/api/v2/capacity/ledgers/...`）；装配顺序与 `/v1`、`/api/v1` 兼容由 F 收口（§3.5 回归测试）。
 
 ---
 
@@ -314,13 +370,15 @@
 | 文件 | 内容 |
 |---|---|
 | `doc.go` | 包说明：契约基线、敏感字段守卫、所有权 |
-| `errors.go` | 15 个错误码（8 沿用 + 7 个 V2.1 新码） |
+| `errors.go` | 18 个错误码（8 沿用 + 10 个 V2.1 新码，含 SUPPLY_VERSION_STALE/NOT_ELIGIBLE/SELLABLE_ZERO） |
 | `events.go` | 事件名注册表（10 个 V2.1 新事件 + M0–M4 全部沿用事件）+ EventSchemaVersion=2 |
 | `status.go` | 五状态轴、R21 物理库存五类、隔离/用途/拓扑/角色、集群/组/分配/绑定/任务状态、适配器与环境标识、心跳默认(15s/3 次) |
 | `types.go` | 领域对象骨架（ComputeCenter…OperationTask，JSON tag 仅复合字段名）+ CapacityPoint（R23 四元组）、Metadata/ChangeInfo、FactoryCenter/DeliveryExt/LinePlacementExt |
+| `capacity_contract.go` | 供给窗口冻结语义（纯函数、无状态）：FeasiblePoint/SupplyWindow/LockRequest/LockDecision + `FeasibleFor`/`CanLock`/`Point`（评审约束 C1/C2/C3 与 DIFF-1 钳制） |
 | `types_test.go` | 契约测试：常量无空/无重复、JSON tag 无裸敏感词、类型可往返 |
+| `capacity_contract_test.go` | 金标测试（§3.4 G-1..G-4）：禁跨快照拼峰、显式零售卖 0 不回退、预览后版本过期/资格失效、S/gap 钳制 |
 
-**验证**（本 worktree 已跑）：`go build ./...`、`go vet ./...`、`go test ./internal/v21/` 全绿，不影响既有包。
+**验证**（本 worktree 已跑）：`go build ./...`、`go vet ./...`、`go test ./internal/...` 全绿（含 5 条 `TestGolden*` 金标），不影响既有包。
 
 ---
 
@@ -363,9 +421,10 @@
 
 ## 未覆盖项与风险
 
-1. **DIFF-2/3/4 阻塞口径切换**（维护扣减、供给版本/资格禁用、多商品去重）须 D/E Track 落地后方可对外宣称台账口径达标；本阶段仅冻结统一口径与验收标准，不实现。
+1. **DIFF-2/3/4 阻塞口径切换**（维护扣减、供给版本/资格禁用、多商品去重）须 D/E Track 落地后方可对外宣称台账口径达标；本阶段冻结统一口径、C1/C2/C3 约束与金标，不实现写路径。
 2. `GET /api/v2/operations/{id}` 当前恒 completed（无独立任务服务），V2.1 Task 落地前 V21-05/06/08/19/20 的异步语义为模拟/同步写路径。
-3. 导航八项中「算力中心/算力池/资源组管理/算力申请/运维任务/服务接入」六视图为新增（无旧路由），页面走查与 61 条旧路由兼容回归由 F 执行。
+3. 导航八项中「算力中心/算力池/资源组管理/算力申请/运维任务/服务接入」六视图为新增（无旧路由），页面走查与 61 条旧路由兼容回归由 F 执行；`/api/v2/capacity/ledgers/...` 台账读面路由为契约冻结、待 E/F 落地。
 4. simulation fixtures（§2.7）只定义故障注入点，具体 mock 由 C/D Track 实现；实机验收另立证据级别「实机」，不在本阶段。
+5. **C1/C2/C3 为契约冻结、非实现**：`v21/capacity_contract.go` 仅提供纯校验语义与金标，真实 Reserve/activate/Move 供给版本/资格重验由 E Track 在同一写提交落地；B–F 保持暂停等待复审。
 
 （正文完）

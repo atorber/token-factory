@@ -15,7 +15,8 @@ func TestContractConstantsSanity(t *testing.T) {
 		CodeIdempotencyConflict, CodeInvalidArgument, CodeUnavailable,
 		CodeCapacityConflict, CodeScopeDenied, CodeDeviceInUse,
 		CodeNodeAlreadyJoined, CodeInventoryMismatch, CodeProfileIncompatible,
-		CodeStoreUnavailable, CodeAdapterUnavailable,
+		CodeStoreUnavailable, CodeAdapterUnavailable, CodeSupplyVersionStale,
+		CodeNotEligible, CodeSellableZero,
 	}
 	seen := map[string]bool{}
 	for _, c := range codes {
