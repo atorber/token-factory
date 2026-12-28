@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -18,10 +20,12 @@ import (
 	"token-factory/internal/auth"
 	"token-factory/internal/billing"
 	"token-factory/internal/capacity"
+	"token-factory/internal/clusters"
 	"token-factory/internal/commerce"
 	"token-factory/internal/compute"
 	"token-factory/internal/costing"
 	"token-factory/internal/domain"
+	"token-factory/internal/fleet"
 	"token-factory/internal/gateway"
 	"token-factory/internal/identity"
 	"token-factory/internal/inventory"
@@ -122,7 +126,8 @@ func run() (result error) {
 	prodRuntime := production.NewMockRuntime(func() time.Time { return time.Now().UTC() })
 	supplySvc := supply.New(st, svc, mkt, supply.WithAuthenticator(mgr))
 	qualitySvc := quality.New(st, svc, quality.WithAuthManager(mgr), quality.WithEligibilityStore(dstore.NewStoreCollection[quality.SupplyEligibility](st, dstore.SupplyEligibilitiesSlot)))
-	prodSvc := production.New(st, svc, prodRuntime, production.WithSubjectResolver(svc.SubjectFromRequest), production.WithPlacementsStore(dstore.NewStoreCollection[production.StoredLinePlacement](st, dstore.LinePlacementsSlot)))
+	placementsColl := dstore.NewStoreCollection[production.StoredLinePlacement](st, dstore.LinePlacementsSlot)
+	prodSvc := production.New(st, svc, prodRuntime, production.WithSubjectResolver(svc.SubjectFromRequest), production.WithPlacementsStore(placementsColl))
 	capSvc := capacity.New(st, svc, capacity.WithSubjectResolver(svc.SubjectFromRequest))
 
 	// M2 (经营批次) module assembly — mock adapters only, no external services.
@@ -130,6 +135,19 @@ func run() (result error) {
 	// consumes it for contract activation. Both read M1 baselines/offers through
 	// the shared *store.Store and resolve the caller via the shared JWT manager
 	// (commerce) / identity SubjectFromRequest (planning), mirroring M1 wiring.
+	//
+	// V2.1 phase-E shared bottleneck budgets (A-CONTRACTS §3.3 C3): the planning
+	// option WithBottleneckGroups declares ceilings shared across several stable
+	// supplyIds and is enforced on the write path (joint accounting / unified
+	// deduction). The budget CEILINGS come from the explicit, auditable
+	// BOTTLENECK_BUDGETS runtime declaration (no auto-seed: an absent declaration
+	// means no shared bottleneck is jointly accounted and the lock path keeps its
+	// per-supply independent accounting). The MEMBERSHIP (which line supplyIds
+	// share which bottleneck) is derived from the persisted M1 capacity snapshots'
+	// Bottleneck attribution, gated to the declared ceilings.
+	bottleneckBudgets := bottleneckBudgetsFromEnv()
+	var bottleneckGroups []planning.BottleneckGroup
+	st.ReadM1(func(m1 domain.M1State) { bottleneckGroups = sharedBottleneckGroups(m1, bottleneckBudgets) })
 	planningSvc := planning.New(st, svc,
 		planning.WithM1Store(st),
 		planning.WithSubjectResolver(svc.SubjectFromRequest),
@@ -145,16 +163,9 @@ func run() (result error) {
 			}
 			return e.SupplyVersion, e.Eligible, true
 		}),
+		// Shared bottleneck joint accounting (C3): a nil/empty declaration is safe.
+		planning.WithBottleneckGroups(bottleneckBudgets, bottleneckGroups),
 	)
-	// V2.1 phase-E shared bottleneck budgets (A-CONTRACTS §3.3 C3): the planning
-	// option WithBottleneckBudgets/WithBottleneckGroups declares ceilings shared
-	// across several stable supplyIds and is enforced on the write path (joint
-	// accounting / unified deduction). The D→E adapter (planning.WithBottleneckGroups)
-	// converts the D-track routing.SharedBottleneckGroups closure into membership;
-	// what is still missing in main is a persisted/configured source of the
-	// bottleneck CEILINGS (DIFF-3 remaining gap), so no budget is declared here and
-	// the lock path applies per-supply independent accounting only until a budget
-	// source is configured. A nil declaration is safe.
 	commerceSvc := commerce.New(st, svc, commerce.WithCapacityLocker(planningSvc), commerce.WithM1Store(st), commerce.WithAuthenticator(mgr))
 
 	// M3 (交付批次) module assembly — routing/batch (M3-R) and pricing/accounts/
@@ -173,6 +184,12 @@ func run() (result error) {
 		Upstream: routing.NewMockUpstream(nil),
 		RoutingOptions: []routing.Option{
 			routing.WithBindingsStore(dstore.NewStoreCollection[v21.ServiceBinding](st, dstore.ServiceBindingsSlot)),
+			// D-track binding → endpoint → lineRevision → placement closure (C3/DIFF-4):
+			// resolves the stable physical-allocation SupplyID (cluster:lineRevision)
+			// from the persisted line placement and the shared-bottleneck attribution
+			// from the M1 capacity snapshot. A binding with no placement keeps an empty
+			// SupplyID (identity not established → never counted sellable).
+			buildSupplyResolver(st, placementsColl),
 		},
 	})
 	gw.SetM3Chain(&gateway.M3Chain{
@@ -208,6 +225,42 @@ func run() (result error) {
 		inventory.IdentityAuthorizer{Authz: svc},
 		inventory.WithSubjectResolver(svc.SubjectFromRequest))
 
+	// Wire the inventory factory registry into the identity grant API so role
+	// grants can target a real (non-default) factory scope (D-B-01b). factory-default
+	// is always resolvable; unknown factories are rejected (fail-closed).
+	svc.SetFactoryResolver(func(factoryID string) (string, bool) {
+		f, ok := invSvc.FindFactory(factoryID)
+		if !ok {
+			return "", false
+		}
+		return f.CenterID, true
+	})
+
+	// V2.1 phase-C (接管与集群) module assembly — the fleet/clusters vertical
+	// slice. Its aggregate image persists through the shared single-writer store
+	// (opaque `fleet` / `clusterState` blobs: same WAL/journal/recovery as
+	// M0–M4, additive and read-compatible with legacy V2.0 state.json; no
+	// auto-seed, old data is never upgraded or rewritten on open; no data/
+	// touch). Authorization reuses the identity policy engine (default-deny),
+	// subject resolution reuses the shared JWT manager, the fleet takeover/agent
+	// state feeds the clusters join gate via ManagedProbe, and routes mount via
+	// Server.RoutesWith per A-CONTRACTS §4.
+	fleetStore, err := fleet.NewPersistentStore(fleet.NewPlatformPersister(st))
+	if err != nil {
+		return err
+	}
+	clusterStore, err := clusters.NewPersistentStore(clusters.NewPlatformPersister(st))
+	if err != nil {
+		return err
+	}
+	fleetSvc := fleet.New(fleetStore, fleet.NewMockBootstrap(), fleet.NewMockOperations(),
+		fleet.WithAuthorizer(svc),
+		fleet.WithSubjectResolver(svc.SubjectFromRequest))
+	clusterSvc := clusters.New(clusterStore, clusters.NewMockCluster(),
+		clusters.WithAuthorizer(svc),
+		clusters.WithSubjectResolver(svc.SubjectFromRequest),
+		clusters.WithManagedProbe(fleetSvc))
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := wk.Start(ctx)
@@ -219,7 +272,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, fleetSvc.Register, clusterSvc.Register, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}
@@ -257,4 +310,124 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// bottleneckBudgetsFromEnv reads the optional BOTTLENECK_BUDGETS declaration:
+// a JSON object { "<bottleneckId>": { "inputTps": N, "outputTps": N,
+// "feasible": [ { "inputTps": N, "outputTps": N } ] } }. This is the explicit,
+// auditable ceiling source for the C3 shared-bottleneck joint accounting
+// (A-CONTRACTS §3.3). An absent/empty declaration is safe: no budget is declared,
+// no shared bottleneck is jointly accounted, and the lock path keeps per-supply
+// independent accounting. A malformed declaration is logged and ignored (fail
+// open to per-supply accounting, never a fabricated budget).
+func bottleneckBudgetsFromEnv() map[string]planning.BottleneckBudget {
+	raw := strings.TrimSpace(os.Getenv("BOTTLENECK_BUDGETS"))
+	if raw == "" {
+		return nil
+	}
+	var budgets map[string]planning.BottleneckBudget
+	if err := json.Unmarshal([]byte(raw), &budgets); err != nil {
+		log.Printf("ignoring malformed BOTTLENECK_BUDGETS: %v", err)
+		return nil
+	}
+	out := make(map[string]planning.BottleneckBudget, len(budgets))
+	for id, b := range budgets {
+		if strings.TrimSpace(id) == "" || (b.InputTps <= 0 && b.OutputTps <= 0) {
+			continue
+		}
+		out[id] = b
+	}
+	return out
+}
+
+// sharedBottleneckGroups derives the shared-bottleneck membership (which line
+// supplyIds share which bottleneck) from the persisted M1 capacity snapshots,
+// gated by the declared budgets: only a bottleneck id that has a declared ceiling
+// is jointly accounted (planning.WithBottleneckGroups ignores a group without a
+// ceiling). The snapshot Bottleneck field carries the shared-bottleneck
+// attribution for V2.1; the V2.0 stage markers (p/d/kv/mixed) only bind a supply
+// to a budget when the operator explicitly declares a ceiling with that exact id.
+func sharedBottleneckGroups(m1 domain.M1State, budgets map[string]planning.BottleneckBudget) []planning.BottleneckGroup {
+	if len(budgets) == 0 {
+		return nil
+	}
+	members := map[string]map[string]bool{}
+	var order []string
+	for _, snap := range m1.CapacitySnapshots {
+		if snap.Bottleneck == "" || snap.LineID == "" {
+			continue
+		}
+		if _, declared := budgets[snap.Bottleneck]; !declared {
+			continue
+		}
+		if members[snap.Bottleneck] == nil {
+			members[snap.Bottleneck] = map[string]bool{}
+			order = append(order, snap.Bottleneck)
+		}
+		members[snap.Bottleneck][snap.LineID] = true
+	}
+	groups := make([]planning.BottleneckGroup, 0, len(order))
+	for _, id := range order {
+		supplyIDs := make([]string, 0, len(members[id]))
+		for ln := range members[id] {
+			supplyIDs = append(supplyIDs, ln)
+		}
+		sort.Strings(supplyIDs)
+		groups = append(groups, planning.BottleneckGroup{BottleneckID: id, SupplyIDs: supplyIDs})
+	}
+	return groups
+}
+
+// buildSupplyResolver wires the binding → EndpointSupply closure (C3/DIFF-4) used
+// on the D-track binding surface and by the gateway. SupplyID is the stable
+// physical-allocation identity (clusterID:lineRevisionID), resolved from the
+// persisted line placement; BottleneckID is the line's shared-bottleneck
+// attribution, resolved from the M1 capacity snapshot through lineRevision→line.
+// A binding with no persisted placement keeps an empty SupplyID (identity not
+// established → never counted sellable), per A-CONTRACTS §3.3 C3.
+func buildSupplyResolver(st *store.Store, placements *dstore.StoreCollection[production.StoredLinePlacement]) routing.Option {
+	return routing.WithSupplyResolver(func(b routing.ServiceBinding) routing.EndpointSupply {
+		sup := routing.EndpointSupply{EndpointID: b.EndpointID, LineRevisionID: b.LineRevisionID}
+		placements.Snapshot(func(items []production.StoredLinePlacement) {
+			for _, p := range items {
+				if p.LineRevisionID == b.LineRevisionID {
+					sup.SupplyID = p.ClusterID + ":" + p.LineRevisionID
+					return
+				}
+			}
+		})
+		st.ReadM1(func(m1 domain.M1State) { sup.BottleneckID = bottleneckForRevision(m1, b.LineRevisionID) })
+		return sup
+	})
+}
+
+// lineIDForRevision maps a line revision id to its owning line id through the
+// persisted M1 line revisions and line endpoints.
+func lineIDForRevision(m1 domain.M1State, lineRevisionID string) string {
+	for _, lr := range m1.LineRevisions {
+		if lr.ID == lineRevisionID {
+			return lr.LineID
+		}
+	}
+	for _, ep := range m1.LineEndpoints {
+		if ep.LineRevisionID == lineRevisionID {
+			return ep.LineID
+		}
+	}
+	return ""
+}
+
+// bottleneckForRevision resolves the shared-bottleneck attribution of the line a
+// revision belongs to, from the M1 capacity snapshots.
+func bottleneckForRevision(m1 domain.M1State, lineRevisionID string) string {
+	lineID := lineIDForRevision(m1, lineRevisionID)
+	if lineID == "" {
+		return ""
+	}
+	for _, snap := range m1.CapacitySnapshots {
+		if snap.LineID == lineID && snap.Bottleneck != "" {
+			return snap.Bottleneck
+		}
+	}
+	return ""
 }

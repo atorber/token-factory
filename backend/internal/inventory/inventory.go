@@ -29,6 +29,7 @@ type InventorySummary struct {
 // → service clock). Bucket order: occupied < unavailable_idle < available_unJoined
 // < joined_unassigned < group_idle; the five sum to OnLeaseCards.
 func (s *Service) Inventory(ctx context.Context, subject, factoryID string, at time.Time) (InventorySummary, error) {
+	factoryID = resolveReadFactory(factoryID)
 	if err := s.authorize(subject, "inventory.read", domain.Scope{FactoryID: factoryID}); err != nil {
 		return InventorySummary{}, ErrForbidden
 	}

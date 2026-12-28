@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -9,6 +10,12 @@ import (
 	"token-factory/internal/domain"
 	"token-factory/internal/store"
 )
+
+// ErrPlacementRequired is returned by the legacy AllocateDeployment write path:
+// the switched scope must allocate through the Placement entrypoint (唯一物理分配
+// 入口), never by independently deducting pool cards (06-delivery §1; C track
+// rejects the bypass). The old read/telemetry surface stays compatible.
+var ErrPlacementRequired = errors.New("compute: 旧分配写路径已切换，须经 Placement 物理分配（clusters/placements 唯一入口）")
 
 // Provider abstracts S01 Compute Resource Hub operations.
 // Currently backed by MockProvider; later replaceable by Kubernetes / Resource Hub OpenAPI adapter.
@@ -78,54 +85,14 @@ func (m *MockProvider) SyncResources() (map[string]any, error) {
 }
 
 func (m *MockProvider) AllocateDeployment(poolID string, cards int, deployName string) (string, string, string, error) {
-	var clusterID, clusterName, nodeName string
-	err := m.st.Mutate(func(st *store.State) error {
-		var pool *domain.ResourcePool
-		for i := range st.Pools {
-			if st.Pools[i].ID == poolID || st.Pools[i].Name == poolID {
-				pool = &st.Pools[i]
-				break
-			}
-		}
-		if pool == nil && len(st.Pools) > 0 {
-			pool = &st.Pools[0]
-		}
-		if pool == nil {
-			return fmt.Errorf("未找到可用资源池")
-		}
-		if pool.AvailCards < cards {
-			return fmt.Errorf("资源池「%s」可用算力不足（需要 %d 卡，可用 %d 卡）", pool.Name, cards, pool.AvailCards)
-		}
-		pool.UsedCards += cards
-		pool.AvailCards -= cards
-
-		for i := range st.Clusters {
-			if st.Clusters[i].PoolID == pool.ID {
-				clusterID = st.Clusters[i].ID
-				clusterName = st.Clusters[i].Name
-				st.Clusters[i].GPUUsed = min(st.Clusters[i].GPUTotal, st.Clusters[i].GPUUsed+cards)
-				if st.Clusters[i].GPUTotal > 0 {
-					st.Clusters[i].UsedRatio = math.Round(float64(st.Clusters[i].GPUUsed)/float64(st.Clusters[i].GPUTotal)*100) / 100
-				}
-				break
-			}
-		}
-		nodeName = "auto-node-01"
-		for i := range st.Nodes {
-			if st.Nodes[i].ClusterID == clusterID && (st.Nodes[i].Status == "idle" || st.Nodes[i].Status == "busy") {
-				nodeName = st.Nodes[i].Name
-				if st.Nodes[i].Status == "idle" {
-					st.Nodes[i].Status = "busy"
-					st.Nodes[i].Deployment = deployName
-					st.Nodes[i].GPUUtil = 0.72
-					st.Nodes[i].VRAMUtil = 0.68
-				}
-				break
-			}
-		}
-		return nil
-	})
-	return clusterID, clusterName, nodeName, err
+	// Switched write path: allocation must go through clusters.Placement (the
+	// unique physical allocation entrypoint). The legacy pool-card deduction is a
+	// bypass and is rejected (C track). Read surface (TestConnection/SyncResources/
+	// telemetry) and node isolation remain compatible.
+	_ = poolID
+	_ = cards
+	_ = deployName
+	return "", "", "", ErrPlacementRequired
 }
 
 func (m *MockProvider) ReleaseDeployment(poolID string, cards int) error {

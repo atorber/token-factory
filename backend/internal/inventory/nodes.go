@@ -277,15 +277,19 @@ func (s *Service) acceptNode(st *State, d *NodeDelivery, spec NodeSpec, subject 
 
 // --- node/device/lease reads ---
 
-// ListNodes lists nodes, scoped by factory (cross-factory query isolation).
+// ListNodes lists nodes, scoped by factory (cross-factory query isolation). An
+// empty factory selector resolves to the historical default factory so a subject
+// holding a factory-default inventory.read grant can call the list without an
+// explicit factoryId (matching the identity grant API default).
 func (s *Service) ListNodes(ctx context.Context, subject, factoryID string) ([]Node, error) {
+	factoryID = resolveReadFactory(factoryID)
 	if err := s.authorize(subject, "inventory.read", domain.Scope{FactoryID: factoryID}); err != nil {
 		return nil, ErrForbidden
 	}
 	var out []Node
 	s.store.Read(func(st *State) {
 		for _, n := range st.Nodes {
-			if factoryID == "" || n.FactoryID == factoryID {
+			if n.FactoryID == factoryID {
 				out = append(out, *n)
 			}
 		}
@@ -300,13 +304,14 @@ func (s *Service) ListNodes(ctx context.Context, subject, factoryID string) ([]N
 // ListNodesUnjoined lists nodes that are 未入群 (membership not joined — always
 // searchable, R21 / 03-pages).
 func (s *Service) ListNodesUnjoined(ctx context.Context, subject, factoryID string) ([]Node, error) {
+	factoryID = resolveReadFactory(factoryID)
 	if err := s.authorize(subject, "inventory.read", domain.Scope{FactoryID: factoryID}); err != nil {
 		return nil, ErrForbidden
 	}
 	var out []Node
 	s.store.Read(func(st *State) {
 		for _, n := range st.Nodes {
-			if n.Membership != MemberJoined && (factoryID == "" || n.FactoryID == factoryID) {
+			if n.Membership != MemberJoined && n.FactoryID == factoryID {
 				out = append(out, *n)
 			}
 		}
@@ -358,13 +363,14 @@ func (s *Service) ListDevices(ctx context.Context, subject, nodeID string) ([]De
 }
 
 func (s *Service) ListLeases(ctx context.Context, subject, factoryID string) ([]Lease, error) {
+	factoryID = resolveReadFactory(factoryID)
 	if err := s.authorize(subject, "inventory.read", domain.Scope{FactoryID: factoryID}); err != nil {
 		return nil, ErrForbidden
 	}
 	var out []Lease
 	s.store.Read(func(st *State) {
 		for _, l := range st.Leases {
-			if factoryID == "" || l.FactoryID == factoryID {
+			if l.FactoryID == factoryID {
 				out = append(out, *l)
 			}
 		}

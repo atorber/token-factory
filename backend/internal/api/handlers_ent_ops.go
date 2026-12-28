@@ -792,8 +792,16 @@ func (s *Server) handleOpsOverview(w http.ResponseWriter, r *http.Request) {
 				healthyEps++
 			}
 		}
-		productsSorted := append([]domain.TokenProduct(nil), st.Products...)
+		productsSorted := append([]domain.TokenProduct{}, st.Products...)
 		sort.Slice(productsSorted, func(i, j int) bool { return productsSorted[i].SalesAmount > productsSorted[j].SalesAmount })
+		alerts := st.Alerts[:min(5, len(st.Alerts))]
+		if alerts == nil {
+			alerts = []domain.Alert{}
+		}
+		auditLogs := st.AuditLogs[:min(5, len(st.AuditLogs))]
+		if auditLogs == nil {
+			auditLogs = []domain.AuditLog{}
+		}
 
 		capUtil := 0.0
 		if totalCap > 0 {
@@ -810,8 +818,8 @@ func (s *Server) handleOpsOverview(w http.ResponseWriter, r *http.Request) {
 				"openAlerts":         openAlerts,
 			},
 			"productsRanking": productsSorted,
-			"alerts":          st.Alerts[:min(5, len(st.Alerts))],
-			"auditLogs":       st.AuditLogs[:min(5, len(st.AuditLogs))],
+			"alerts":          alerts,
+			"auditLogs":       auditLogs,
 			"chainSummary": map[string]any{
 				"gpuTotal":        gpuTotal,
 				"npuTotal":        npuTotal,

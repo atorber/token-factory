@@ -30,7 +30,9 @@ var roleActions = map[string][]string{
 		// V2.1 phase-B physical supply (05-architecture §6 计划员): 库存核算读 + 交付需求写.
 		"demand.write", "inventory.read",
 		// V2.1 phase-D (服务接入/选址/供给资格): 计划员读选址与资格.
-		"placement.read", "eligibility.read"},
+		"placement.read", "eligibility.read",
+		// V2.1 phase-C (集群/资源组/接管读 + 影响预览): 计划员读物理资源.
+		"cluster.read", "clusterGroup.read", "takeover.read", "placement.preview"},
 	"engineer": {"recipe.write", "recipe.read", "baseline.read"},
 	"qa":       {"baseline.publish", "recipe.read", "baseline.read",
 		// V2.1 phase-D 供给资格: QA 管理资格禁用/复检/供给版本提升.
@@ -40,7 +42,12 @@ var roleActions = map[string][]string{
 		// V2.1 phase-B physical supply (05-architecture §6 节点运维): 分批收机与退租.
 		"node.accept", "node.release",
 		// V2.1 phase-D (服务接入/选址/端点摘流/供给资格读): 节点运维管理服务接入与选址.
-		"binding.manage", "binding.read", "placement.manage", "placement.read", "eligibility.read"},
+		"binding.manage", "binding.read", "placement.manage", "placement.read", "eligibility.read",
+		// V2.1 phase-C (集群运维/资源组/任务/接管/物理分配): 集群运维管理集群与运维任务.
+		"cluster.manage", "cluster.read", "cluster.reconcile",
+		"clusterGroup.manage", "clusterGroup.read",
+		"operation.create", "operation.read", "operation.retry", "operation.cancel", "operation.reconcile",
+		"takeover.read", "placement.preview", "placement.reserve"},
 	"dispatcher": {"policy.publish", "line.switch", "request.read", "line.read", "stream", "routing.policy", "routing.replay", "routing.trace",
 		// V2.1 phase-D: 调度器读服务接入.
 		"binding.read"},
@@ -49,7 +56,9 @@ var roleActions = map[string][]string{
 		// (factory.read already granted above).
 		"center.manage", "center.read", "factory.create", "factory.bind", "build.write", "build.read",
 		// V2.1 phase-D: 中心管理员管理服务接入/产线选址/供给资格.
-		"binding.manage", "binding.read", "placement.manage", "placement.read", "eligibility.manage", "eligibility.read"},
+		"binding.manage", "binding.read", "placement.manage", "placement.read", "eligibility.manage", "eligibility.read",
+		// V2.1 phase-C: 中心管理员读集群/资源组/接管状态（集群运维为独立运维角色，不授予管理）.
+		"cluster.read", "clusterGroup.read", "takeover.read"},
 	"tenant_admin": {"project.manage", "key.manage", "entitlement.read", "routing.trace", "batch.write", "batch.read", "account.recharge"},
 	"developer":    {"invoke", "request.read", "export", "stream", "entitlement.read", "routing.trace", "batch.write", "batch.read"},
 	"tenant_finance": {"bill.read", "invoice.manage", "export", "price.read", "contract.read", "account.manage", "account.read", "usage.read", "billing.read",
@@ -79,6 +88,12 @@ var physicalSupplyDemoActions = []string{
 	// V2.1 phase-D (服务接入/选址/端点技术视图/供给资格) so the demo ops admin can drive
 	// the D pages end-to-end in non-production mode.
 	"binding.manage", "binding.read", "placement.manage", "placement.read", "eligibility.manage", "eligibility.read",
+	// V2.1 phase-C (接管与集群运维) so the demo ops admin can drive the C pages
+	// end-to-end in non-production mode.
+	"cluster.manage", "cluster.read", "cluster.reconcile",
+	"clusterGroup.manage", "clusterGroup.read",
+	"operation.create", "operation.read", "operation.retry", "operation.cancel", "operation.reconcile",
+	"takeover.read", "placement.preview", "placement.reserve",
 }
 
 var knownRoles = func() map[string]struct{} {

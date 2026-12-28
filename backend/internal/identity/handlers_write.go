@@ -376,6 +376,21 @@ func (s *Service) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 		if req.Scope.FactoryID == "" {
 			req.Scope.FactoryID = domain.DefaultFactoryID
 		}
+		// Validate the target factory exists (unknown factory → deny, per the
+		// M0 principle "资源归属从服务端解析，未知归属拒绝"). The historical default
+		// factory always exists.
+		if _, ok := s.resolveFactory(req.Scope.FactoryID); !ok {
+			return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(errorBody(CodeInvalidArgument, "工厂不存在", traceID, false, nil))}, nil
+		}
+		// Non-default factories belong to a centre: only a centre administrator may
+		// grant actions over them. Cross-centre / non-admin attempts are denied and
+		// audited (default-deny + deny-first + immediate revocation unchanged).
+		if req.Scope.FactoryID != domain.DefaultFactoryID {
+			if err := authorizeState(*st, subject, "center.manage", factoryScope(), nil); err != nil {
+				appendAudit(st, now, subject, "grant.denied", req.Subject, req.Reason, traceID, nil, map[string]any{"role": req.Role, "action": req.Action, "scope": req.Scope})
+				return platform.Result{Status: http.StatusForbidden, Body: marshalBody(errorBody(CodeForbidden, "越权访问（无中心管理权限）", traceID, false, nil))}, nil
+			}
+		}
 		fields := req.Fields
 		if fields == nil {
 			fields = []string{}
@@ -486,9 +501,6 @@ func validateGrantRequest(req struct {
 	}
 	if req.Effect != "allow" && req.Effect != "deny" {
 		return "effect 须为 allow 或 deny"
-	}
-	if req.Scope.FactoryID != "" && req.Scope.FactoryID != domain.DefaultFactoryID {
-		return "scope.factoryId 必须为默认工厂"
 	}
 	switch req.Role {
 	case "tenant_admin", "developer", "tenant_finance":

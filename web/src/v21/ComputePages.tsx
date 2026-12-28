@@ -6,6 +6,11 @@ import type { PageProps } from '../pages/ComputeModelPages';
 /* ==================== 公共小工具 ==================== */
 const SIM_MARKER = '模拟环境';
 
+// 当前工厂作用域：/api/v2/me 始终以 factory-default 解析当前身份工厂；算力池页
+// 读取节点/租约/库存时显式携带该值，与后端空 factoryId → factory-default 的口径一致
+// （D-B-01 双保险：避免依赖后端缺省解析而出现恒空态）。
+const CURRENT_FACTORY = 'factory-default';
+
 function newIdem(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -187,10 +192,11 @@ export function ComputePoolPage({ notify, can }: PageProps) {
 
   const load = useCallback(async () => {
     setLoading(true);
+    const q = `factoryId=${encodeURIComponent(CURRENT_FACTORY)}`;
     const [n, l, inv] = await Promise.all([
-      safeGet<any>('/api/v2/nodes'),
-      safeGet<any>('/api/v2/node-leases'),
-      safeGet<any>('/api/v2/inventory'),
+      safeGet<any>(`/api/v2/nodes?${q}`),
+      safeGet<any>(`/api/v2/node-leases?${q}`),
+      safeGet<any>(`/api/v2/inventory?${q}`),
     ]);
     setNodes(n.ok && Array.isArray(n.data?.items) ? n.data.items : []);
     setLeases(l.ok && Array.isArray(l.data?.items) ? l.data.items : []);
@@ -487,34 +493,6 @@ export function BuildWizardPage({ go, notify }: PageProps) {
         </Card>
       )}
       <div className="sub" style={{ marginTop: 8 }}>草稿按工厂与草稿 ID 恢复并复核对象版本与权限；不保存凭据，不自动创建正式合同。</div>
-    </div>
-  );
-}
-
-/* ==================== 资源组管理 /compute/groups ==================== */
-export function ComputeGroupsPage(_: PageProps) {
-  return (
-    <div>
-      <div className="page-head">
-        <div><div className="page-title">资源组管理</div><div className="page-desc">在集群内选择卡、隔离策略、用途与租期，形成可供部署的资源组。</div></div>
-      </div>
-      <Card title="资源组">
-        <div className="empty"><div>暂无资源组</div><div className="sub">集群就绪后，可在此按卡分组并展示冲突卡与释放条件。</div></div>
-      </Card>
-    </div>
-  );
-}
-
-/* ==================== 运维任务 /compute/operations ==================== */
-export function ComputeOperationsPage(_: PageProps) {
-  return (
-    <div>
-      <div className="page-head">
-        <div><div className="page-title">运维任务</div><div className="page-desc">查看节点接管、注册、入群等运维任务的步骤与回执；执行超时显示“结果待核对”。</div></div>
-      </div>
-      <Card title="任务列表">
-        <div className="empty"><div>暂无运维任务</div><div className="sub">发起接管或建群后，将在此显示任务进度与脱敏回执。</div></div>
-      </Card>
     </div>
   );
 }

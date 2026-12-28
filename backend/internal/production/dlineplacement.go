@@ -61,14 +61,16 @@ type GroupExclusion struct {
 }
 
 // RegisterPlacements mounts the D-track /api/v2/line-placements, /api/v2/
-// placement-previews and /api/v2/line-endpoints surfaces (platform.RegisterRoutes).
+// line-placements/preview and /api/v2/line-endpoints surfaces (platform.RegisterRoutes).
 func (s *Service) RegisterPlacements(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/line-placements", s.handleCreatePlacement)
 	mux.HandleFunc("GET /api/v2/line-placements", s.handleListPlacements)
 	mux.HandleFunc("GET /api/v2/line-placements/{id}", s.handleGetPlacement)
 	mux.HandleFunc("POST /api/v2/line-placements/{id}/accept", s.handleAcceptPlacement)
 	mux.HandleFunc("POST /api/v2/line-placements/{id}/migrate-check", s.handleMigrateCheck)
-	mux.HandleFunc("POST /api/v2/placement-previews", s.handlePlacementPreview)
+	// D 产线选址预览 (V21-11 卡位/整机/专属隔离 guard) 挂在 /line-placements 命名空间下；
+	// /api/v2/placement-previews 归 C 物理分配（唯一物理分配入口预览，A-CONTRACTS §2.2）。
+	mux.HandleFunc("POST /api/v2/line-placements/preview", s.handlePlacementPreview)
 	mux.HandleFunc("GET /api/v2/line-endpoints", s.handleListLineEndpoints)
 	mux.HandleFunc("POST /api/v2/line-endpoints/{id}/withdraw", s.handleWithdrawEndpoint)
 }

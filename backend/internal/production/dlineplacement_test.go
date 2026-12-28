@@ -133,7 +133,7 @@ func TestPlacementPreviewV21_11Guard(t *testing.T) {
 
 	// fragment: 8-card replica across two 4-card machines, no verified cross-machine interconnect
 	body := `{"lineRevisionId":"rev-1","tenant":"t-me","groups":[{"resourceGroupId":"rg-full","clusterGroupId":"cg-a","role":"full","cardsPerReplica":8,"replicas":1}],"machines":[{"nodeId":"n1","cardsPerNode":8,"freeCards":4},{"nodeId":"n2","cardsPerNode":8,"freeCards":4}]}`
-	rec := pReq(t, mux, http.MethodPost, "/api/v2/placement-previews", body, nil)
+	rec := pReq(t, mux, http.MethodPost, "/api/v2/line-placements/preview", body, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("preview = %d", rec.Code)
 	}
@@ -147,7 +147,7 @@ func TestPlacementPreviewV21_11Guard(t *testing.T) {
 
 	// isolation: exclusive machine belongs to another tenant
 	body = `{"lineRevisionId":"rev-1","tenant":"t-me","groups":[{"resourceGroupId":"rg-full","clusterGroupId":"cg-a","role":"full","cardsPerReplica":8,"replicas":1}],"machines":[{"nodeId":"n1","cardsPerNode":8,"freeCards":8,"exclusiveTenant":"t-other"}]}`
-	rec = pReq(t, mux, http.MethodPost, "/api/v2/placement-previews", body, nil)
+	rec = pReq(t, mux, http.MethodPost, "/api/v2/line-placements/preview", body, nil)
 	prev = pDecode[struct {
 		Assignments []GroupAssignment `json:"assignments"`
 		Exclusions  []GroupExclusion  `json:"exclusions"`
@@ -158,7 +158,7 @@ func TestPlacementPreviewV21_11Guard(t *testing.T) {
 
 	// healthy: one 8-card machine with 8 free cards → assigned
 	body = `{"lineRevisionId":"rev-1","tenant":"t-me","groups":[{"resourceGroupId":"rg-full","clusterGroupId":"cg-a","role":"full","cardsPerReplica":8,"replicas":1}],"machines":[{"nodeId":"n1","cardsPerNode":8,"freeCards":8}]}`
-	rec = pReq(t, mux, http.MethodPost, "/api/v2/placement-previews", body, nil)
+	rec = pReq(t, mux, http.MethodPost, "/api/v2/line-placements/preview", body, nil)
 	prev = pDecode[struct {
 		Assignments []GroupAssignment `json:"assignments"`
 		Exclusions  []GroupExclusion  `json:"exclusions"`

@@ -16,7 +16,12 @@ export function OpsOverviewPage({ go, notify, liveTick }: PageProps) {
   useEffect(() => { load(); }, [load, liveTick]);
 
   if (!data) return <div className="empty">加载经营驾驶舱…</div>;
-  const { kpi, productsRanking = [], alerts = [], auditLogs = [], chainSummary } = data;
+  const { kpi, chainSummary } = data;
+  // Double-insurance with the backend (`productsRanking`/`alerts`/`auditLogs` are
+  // now `[]` on empty stores): normalize a stale `null` so `.map` never throws.
+  const productsRanking = Array.isArray(data.productsRanking) ? data.productsRanking : [];
+  const alerts = Array.isArray(data.alerts) ? data.alerts : [];
+  const auditLogs = Array.isArray(data.auditLogs) ? data.auditLogs : [];
 
   return (
     <>

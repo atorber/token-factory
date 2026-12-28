@@ -32,9 +32,36 @@ type Service struct {
 	// Server-resolved ownership for legacy single-resource routes.
 	ownership OwnershipResolver
 
+	// Server-resolved factory registry for scoped role grants. Absent a resolver,
+	// only the historical default factory is resolvable (fail-closed).
+	factoryResolver FactoryResolver
+
 	// How often an active SSE connection re-checks its stream grant so a
 	// revocation disconnects even when no further event arrives.
 	streamRevokeInterval time.Duration
+}
+
+// FactoryResolver resolves a factory id to its owning center id. ok is false
+// when the factory does not exist. Integration wires it to the inventory module's
+// factory registry; without it non-default factories are rejected (fail closed).
+type FactoryResolver func(factoryID string) (centerID string, ok bool)
+
+// SetFactoryResolver installs the server-side factory registry used to validate
+// the scope of role grants for non-default factories.
+func (s *Service) SetFactoryResolver(r FactoryResolver) {
+	s.factoryResolver = r
+}
+
+// resolveFactory reports whether a factory exists. The historical default factory
+// always exists; any other factory must be resolved through the wired registry.
+func (s *Service) resolveFactory(factoryID string) (centerID string, ok bool) {
+	if factoryID == "" || factoryID == domain.DefaultFactoryID {
+		return "", true
+	}
+	if s.factoryResolver == nil {
+		return "", false
+	}
+	return s.factoryResolver(factoryID)
 }
 
 type Option func(*Service)

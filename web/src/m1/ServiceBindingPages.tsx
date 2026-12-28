@@ -183,7 +183,7 @@ export function LinePlacementPage({ notify, can }: PageProps) {
   const previewGuard = async () => {
     try {
       const res = await m1Write<{ assignments: { resourceGroupId: string; clusterGroupId: string; role: string }[]; exclusions: { resourceGroupId: string; reason: string; detail: string }[] }>(
-        '/api/v2/placement-previews', {
+        '/api/v2/line-placements/preview', {
           lineRevisionId: form.lineRevisionId.trim() || 'rev-1', tenant: 't-me',
           groups: [{ resourceGroupId: 'rg-full', clusterGroupId: 'cg-a', role: 'full', cardsPerReplica: 8, replicas: 1 }],
           machines: [{ nodeId: 'n1', cardsPerNode: 8, freeCards: 4 }, { nodeId: 'n2', cardsPerNode: 8, freeCards: 8 }],
