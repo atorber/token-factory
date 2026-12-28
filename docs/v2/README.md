@@ -20,11 +20,14 @@
 | [M5 延迟优化复核](evidence/M5-latency-opt.md) | 写路径/序列化/fsync 下界优化（合并后 main 复测数字；50ms 仍未达标，原口径保留） |
 | [M5-T16 收口证据](evidence/M5-T16-closure.md) / [契约补充](contracts/M5-T16-AMENDMENTS.md) | 受理归属快照、P/D/传输/混合分池分摊、历史归属、守恒（D1/D2 完成；D3 未落库登记） |
 | [M5 浏览器证据](acceptance/browser/M5-browser.md) | B1–B8 补齐（三渠道/终止/并发/月结/成本利润）、截图入库 `acceptance/browser/screenshots/` |
-| [产品导航与文案整改映射](Navigation-Mapping.md) | 最终 7 个业务分组（经营总览直达 + 6 组）、单项提升/默认仅当前组展开/收起模式、浅灰侧栏+单色 SVG+白底扁平工作区、产能台账真实指标/页内 Tab/锁定记录/趋势数据映射、演示直达入口 URL 与账号规则、61 条旧路由兼容、QA 缺陷修复、权限/字段边界与缺口 + QA 最终验收 D1–D4 修复记录 |
+| [产品导航与文案整改映射](Navigation-Mapping.md) | 最终 7 个业务分组（经营总览直达 + 6 组）、单项提升/默认仅当前组展开/收起模式、浅灰侧栏+单色 SVG+白底扁平工作区、产能台账真实指标/页内 Tab/锁定记录/趋势数据映射、演示直达入口 URL 与账号规则、61 条旧路由兼容、QA 缺陷修复、权限/字段边界与缺口 + QA 最终验收 D1–D4 修复记录 + 集成预览实跑 |
+| [导航与浅色高效版 QA 最终验收报告](acceptance/navigation/QA-report.md) / [本地预览说明](acceptance/navigation/PREVIEW.md) | D1–D4 关闭、UI 56/56、补验 7/7、定向 16/16；103 张最终浅色截图入库 `acceptance/navigation/screenshots/`（历史归档保留）；隔离种子/脚本/演示直达 `/?demo=admin&next=/capacity/ledger` 与预览启动参数 |
 
 ## 当前实施状态（本地 main）
 
 M0–M5 已完成本地集成（未推送远端）：M4 最终 main `eeb2fc6` → M5 checkpoint `ad42d3d` → QA 首批 `dd21888`（merge `5f67611`）→ M5 定稿 `9f505ef` → 收口 checkpoint `10918b7`（T16/延迟优化/M4-UI/浏览器/部署边界）→ **QA 最终复验 `75b98c1`（merge `c293dce`）→ M5 最终定稿提交**。最终验证（final main 复跑）：`go build/vet` clean、`go test ./...` / `-race ./...` 0 失败、M0–M5 验收全绿（**m5 22 测试函数 / 30 叶，0 fail / 0 skip**，含 T16 收口 5 函数独立断言）、`web npm install && npm run build` PASS（70 modules）、浏览器 `run-m5.mjs` **55/55 PASS**。结论：**T01–T20 20 通过 / 0 部分 / 0 业务缺口失败**（T16 D1/D2 关闭；**D3 `ProfitView`/`ProfitLine` 不落库与 `DemandSupply` 占位仍为登记缺口**）；**50ms 网关附加延迟仍未达标**（优化后复测非流式单飞附加 p50 88.0 / p95 260.8 / p99 324.7ms ≈5.2×预算；流式 p50 45.0 / p95 70.9ms；并发 8/32 p95 3.0s / 11.1s；批量行 p95 9.16ms 达标；**M5-P 原数据与 241.6ms 原端到端口径保留不改写**）；浏览器 B1–B7 已覆盖、B8 部分（正向 embeddings/batches 无 UI，Go 验收覆盖）、B5 写链经真实 API 非逐按钮表单；部署独立入口/`readyz`/告警/密钥引用/运行时 Mock 等按 `M5-deploy-gap-closure.md` 为单机首期外/后续演进（不宣称已支持）；后端独立列表端点（`/bill-periods`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations`）与 `bills` 的 `enterpriseId` 过滤仍缺、M4-UI 下钻下拉未暴露 T16 新维度、M5-G7 残余。详见 [M5-ACCEPTANCE-REPORT.md](M5-ACCEPTANCE-REPORT.md)（§10 集成终稿补记）与 [evidence/M5-integration.md](evidence/M5-integration.md)（§10 最终验收定稿）。
+
+**导航与浅色高效版最终验收已完成**：`atorber/tf-v2-nav-qa @ 3ac3d20` 已合入 main `f42c315`（浅色版 `62ba4d7` + QA 缺陷修复 `f42c315`；租户 scope `7ea82f0` 已合入；final main HEAD 见 `git log -1` 与 `Navigation-Mapping.md` §13）；QA 结果 D1–D4 全部关闭、定向 16/16 / UI 56/56 / 补验 7/7，103 张最终浅色截图入库 `docs/v2/acceptance/navigation/screenshots/`（历史版本归档保留）。集成复跑：`go build/vet` clean、`go test ./...` 0 失败（store 21.6s）、m4 7.1s / m5 15.4s PASS、`web npm install && npm run build` PASS（71 modules，JS 714.10KB / gzip 185.24KB，CSS 51.76KB / gzip 10.28KB）；隔离演示预览（`/tmp/tf-v2-preview-data`，端口 18190，PID 13991，日志 `/tmp/tf-v2-preview-server.log`，不碰仓库 `data/`）经真实 Chrome 验证 `/?demo=admin&next=/capacity/ledger` 自动登录落产能台账、三组真实指标 496,650/99,330 / 180,600/36,120 / 225,750/45,150、12 条产线多行明细/分页/搜索/筛选/锁定记录/变化趋势/锁定弹窗可用、0 console error；已执行一次 `open`（exit 0）并保持服务运行。已知限制：预览种子企业月结未关账显示真实空态；后端产能趋势/历史接口与 M5 登记缺口延续；页面内部 emoji 未全站替换；61 页写操作未逐页按钮级回归。
 
 ## 设计依据
 

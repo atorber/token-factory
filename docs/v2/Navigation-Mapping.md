@@ -490,3 +490,38 @@ DATA_FILE=/tmp/tf-nav-smoke-data/state.json OBJECT_DIR=/tmp/tf-nav-smoke-data/ob
 | D4 观察·既有｜M3 结算页金额默认隐藏无开关 | `web/src/m3/SettlementPages.tsx` 为 **费用明细（ChargePage）/ 账户（AccountPage）/ 对账差异（ReconciliationPage）** 补充与 M4 一致的 `显示金额（已获财务分授）` checkbox：默认关闭（`canSeeFinance=false`，`MoneyCell` 显示 🔒 已隐藏）；switch 按权限显示——费用明细需 `billing.read`\|`charge.read`、账户需 `account.read`\|`account.manage`、对账需 `billing.read`\|`usage.read`（`can` 由 App 传入，基于真实 grants）；勾选后显示真实金额，取消恢复隐藏；未放宽字段白名单或接口权限。用量查询页（`UsagePage`）后端 `/api/v2/usage` 仅返回 token 用量字段（无金额字段），故无金额类展示/无需 toggle；`owner` 仍无法访问账户/结算页（无扩权）。真实 QA 种子 finance 冒烟：账户页默认隐藏→勾选显示 ¥ 金额、费用明细/对账页 toggle 存在且默认隐藏；owner 访问 `/settlement/accounts` 仍为无权限提示。 |
 
 **D1–D4 复验**：`cd web && npm run build` PASS（71 modules，JS 714.10KB / gzip 185.24KB，CSS 51.76KB / gzip 10.28KB）；临时 QA 种子（`/tmp/tf-fix-data`）+ 真实 Chrome：缺陷专项冒烟 **15/15 PASS**（D1 快照渲染/无错误、D2 顶/子/父/收起选中色、D3 文案扫描全通过、D4 toggle 与权限边界）；浅色版回归 **29/29 PASS**（D3 文案调整后更新旧断言）。截图：`/tmp/tf-fix-shots/01-overview-top-active.png`、`02-capacity-snapshot.png`、`03-capacity-detail-clean.png`、`04-lock-modal-clean.png`、`05-accounts-amounts.png`；浅色版回归截图继续使用 `/tmp/tf-light-final-shots/`。未改 `backend/**`、未碰 `data/`、未推送。
+
+## 13. QA 最终验收合并、集成复跑与本地隔离预览实跑（final main）
+
+### 13.1 合并与最终验证
+
+- **合并**：`atorber/tf-v2-nav-qa @ 3ac3d20`（已同步 main `f42c315`：QA 报告/脚本/种子/103 张最终浅色截图与归档）无冲突并入 main（merge `b8fde9b`）；最终 main HEAD 为本节所在本地提交（`git log -1` / 协调人回报），未推送远端、未删 worktree、未碰仓库 `data/`。
+- **QA 最终结果**：D1–D4 全部关闭，无未关闭缺陷；定向复验 16/16、UI 56/56、补验 7/7；最终浅色截图 103 张 `docs/v2/acceptance/navigation/screenshots/`（历史 `archive-62ba4d7` 92、`archive-236d658` 37、`archive-ce5f53e-deepblue` 63 保留作对照）；`QA-report.md` / `PREVIEW.md` / 脚本 `web/tests/navigation/` / 隔离种子 `backend/acceptance/browser/seed/main.go` 全部保留。
+- **集成复跑（final main）**：`cd backend && go build ./... && go vet ./...` clean；`go test -count=1 ./...` exit 0，全部包 ok，0 失败（store 21.6s）；`-race -tags=m4` 7.1s PASS、`-race -tags=m5` 15.4s PASS（22 函数 / 30 叶 0 fail/0 skip）；`cd web && npm install && npm run build` PASS（**71 modules**，JS **714.10KB / gzip 185.24KB**，CSS **51.76KB / gzip 10.28KB**）。
+
+### 13.2 隔离演示预览服务（用户原数据/仓库 `data/` 未触碰）
+
+- 种子：`/tmp/tf-v2-preview-seed-bin -data /tmp/tf-v2-preview-data/state.json`（QA 扩展种子，仅写 `/tmp`；日志 `/tmp/tf-v2-preview-seed.log`）。
+- 启动（macOS 无 `setsid`，使用 `nohup` + `disown` 持久后台）：`DATA_FILE=/tmp/tf-v2-preview-data/state.json OBJECT_DIR=/tmp/tf-v2-preview-data/objects WEB_DIST_DIR=<repo>/web/dist PORT=18190 APP_ENV=development ENABLE_DEMO=true /tmp/tf-v2-preview-server > /tmp/tf-v2-preview-server.log 2>&1 &`；**端口 18190**（未被占用），**PID 13991**（`/tmp/tf-v2-preview-server.pid`），服务持续运行。
+- 健康/登录：`GET /healthz` 200 `{"demo":true,"status":"ok"}`；`POST /api/v1/auth/login` admin/admin123 200（role platform_admin）；`GET /?demo=admin&next=/capacity/ledger` 200。
+
+### 13.3 真实 headless Chrome 验证（直达 URL，final main）
+
+- `http://localhost:18190/?demo=admin&next=/capacity/ledger`：自动登录成功（`localStorage tf_jwt_token` 存在、0 密码输入、无登录页）并清理落规范路径 `/capacity/ledger`；浅色新版（侧栏 `rgb(245,246,248)`、内容白底 `rgb(255,255,255)`，非旧深蓝）；标题「产能台账」。
+- 三组横向真实指标与种子一致：**可承诺产能 496,650 输入 / 99,330 输出；已锁定产能 180,600 输入 / 36,120 输出；剩余可售 225,750 输入 / 45,150 输出**（Token/s）。
+- 默认产线明细 10 行（共 12 条分页）：表头 `产线名称/机型/部署方式/可售输入 (Token/s)/可售输出 (Token/s)/状态/操作`；行含 `QA 产线 01 line-qa-01 … A100 PD 混合 30,000 6,000 运行中` 至 `line-qa-10`（含维护中 `line-qa-05`）。
+- 页内 Tab 可切换：`锁定记录` 2 条（`c-bill si-bill-1 66,000 / 13,200`、`52,800 / 10,560`，生效中）；`变化趋势` 2 个真实时窗汇总 + SVG 折线（2026H1/H2，无设计示例 80,000/55,000 假线）；`产线明细` 可返回。
+- 搜索/筛选/分页/弹窗：搜索 `line-qa-03` → 1 行；机型 `A100` → 4 行；第 2 页 2 行 / 返第 1 页 10 行；点「锁定产能」打开白色弹窗（标题「锁定产能」、合同/服务项/时间/输入/输出/原因字段，12px 圆角）并取消关闭（未产生写操作）。
+- 诊断：**0 console error、0 log error、0 HTTP 4xx/5xx**；无 403/白屏。
+- 企业直达 `/?demo=guosen&next=/console/monthly-bills`：自动登录落 `/console/monthly-bills`（`企业月结账单`），无 403/白屏/错误；当前隔离预览种子未关账月结，显示真实空态「暂无月结账单」（种子无预置已关账账单，属预期）。
+
+### 13.4 打开页面（一次性）
+
+- 执行 `open "http://localhost:18190/?demo=admin&next=/capacity/ledger"` **一次**：exit 0，stdout/stderr 均为空；打开后 `healthz` 200、页面 index 200，服务 PID 13991 继续运行（验证 `open` 后仍可访问）。
+
+### 13.5 已知限制 / 仍存缺口
+
+- 预览种子企业月结未关账，企业直达页为真实空态（无预置已关账单，不虚报）；如需展示月结账单可在隔离库内以 finance 关账后再看。
+- 后端产能趋势/历史序列接口、台账行产线名/机型/状态 join 依赖与 M5 登记后端列表端点缺口（`/bill-periods`、`/bills/{id}/lines|payments|invoices`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations`、`bills enterpriseId` 过滤）延续，未在本次新增；M5-G7 / 50ms 延迟未达标 / 部署首期外项不变。
+- 页面内部既有文本 emoji 未全站替换为 SVG（侧栏已全 SVG）；旧深蓝 CSS 冗余层仍在 styles.css；61 页写操作未逐页按钮级全量回归（既有 M0–M5 与导航/UI 矩阵通过）。
+- 预览服务仅本机 `/tmp` 隔离数据，停止后临时目录可直接删除；未读写仓库 `data/` 或用户原运行数据。
