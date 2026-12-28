@@ -209,6 +209,81 @@ go test -race -tags=m2 ./acceptance/m2/...    # M2 验收
 
 ---
 
+## 6.3 M3 验收清单（T09–T13/T18/T19 · TestR4/TestR5 · 写路径 · M2 跨阶段收口 D1/D2）
+
+M3（交付批次）契约冻结在 main `2cceaa4`，契约全文见 [contracts/M3-CONTRACTS.md](contracts/M3-CONTRACTS.md)。M3 验收沿用 M0/M1/M2 体系：独立黑盒、`t.TempDir()` 隔离数据、脱敏夹具、`//go:build m3` 构建标签、写路径鉴权/幂等/事件审计同提交/敏感字段守卫与 M0/M1/M2 同口径。**M0/M1/M2 回归为必跑**（§6.3.4）。
+
+与 M2 相同，M3 分两阶段，均**真实断言、0 永久 skip**：
+
+1. **冻结面（`2cceaa4` 即可跑，已绿）**：`CommitM3`/`ReadM3` 幂等重放与冲突、事件+审计+请求/路由决策/用量/费用/账本同一次提交、敏感字段守卫（裸 `input`/`output`/`key`/`token` 等被拒，复合 `inputTokens`/`outputTokens`/`hitTokens`/`cachedTokens`/`missTokens`/`businessKey`/`usageKey`/`idempotencyKey`/`apiKeyId` 通过）、`M3State` 21 集合空数组 `[]`、T09/T11/T13/T19 依赖的领域类型 schema 契约，以及非 `-race` 写路径基线（`TestM3WritePathBaseline`）。
+2. **业务用例（routing/batch/pricing/accounts 集成 checkpoint 就绪后）**：`TestT09/T10/T11/T12/T13/T18/T19/TestR4/TestR5` 与横切，经 `m3tracks` 附加标签门控（同 M2 `m2tracks` 生命周期），集成 SHA 到位后去掉 `m3tracks` 标签全部真实断言运行定稿；未合入处报告阻塞，不以 skip 占位。
+
+### 6.3.1 用例 → 验收映射与所需夹具
+
+| 用例（M3-CONTRACTS §6） | 需求 | 验收输入（夹具） | 预期证据 | 自动化/手动 |
+|---|---|---|---|---|
+| **TestT09** | 指定模型失效不换模型；智能商品切换并记录筛选依据 | 指定商品绑定已失效模型 + 智能商品绑定供应池（`seedM3Fixtures`） | 指定请求要么成功要么原错误返回、绝不跨模型；智能请求 `RouteDecision.candidates/exclusions` 含 `normalizedScore`/`stage`/`reason` | 自动化（路由回放夹具） |
+| **TestT10** | 保障客户回流、借用任务在途 | 保障请求 + 共享/专属产线（`RouterInput`/`PolicyVersion`） | 借用任务验证时限内收回；无法及时回收事前禁止借用；专属资源禁借出；未收回履约告警 | 自动化（调度决策版本） |
+| **TestT11** | 流式部分输出后中断、重放事件 | Mock 上游 `streamAbortAfter`/`omitUsage`（`MockUpstreamConfig`） | 重放/重试不重复输出、不重复扣费（`usageKey`/`businessKey`/`requestId` 幂等）；未知用量 `source=pending` 挂账；成本追到各次尝试；失败尝试成本保留；流式已交付后失败禁拼另一模型 | 自动化（流式故障注入） |
+| **TestT12** | 批量重启、重试失败行、取消余行 | 批量任务+行检查点（`BatchTask`/`BatchRow`） | 执行中重启恢复；重试失败行成功行复用不重复生产；取消余行仅停未执行；已完成行费用保留；结果按权限下载（跨租户/未授权拒绝） | 自动化（批量检查点夹具） |
+| **TestT13** | 20,000 输入/12,000 命中/5,000 输出金标账单 | 基价 `2/0.5/8`、谷时 `0.5`、销售八折 `0.8`、跨午夜（`PricingInput`+`PriceSnapshot`） | U=8000 基准 `0.062`；谷时八折 `0.0248`；跨午夜拆两段且跨段保持受理价；固定价不叠折；舍入尾差单列（`roundingDebit`） | 自动化（固定时钟、金标账单） |
+| **TestT18** | 定时价格发布+折扣授权 | `/api/v2/prices/publish` 生效时间 + `/api/v2/discounts` 授权 | 定时生效执行且留痕（审计）；越权 `discount.submit` 403 且**无审批任务**；冲突/空档阻止发布；版本不可变/回滚新版本 | 自动化 + 待人工（浏览器价格链路） |
+| **TestT19** | 三渠道账户独立可追踪 | 开放平台/内部成本中心/企业月结账户（`Account.channel`） | 充值/预占/扣款/释放/冲正/流水全链路；余额/预算不足拒绝；内部收入合并抵消数据可核对（`Reconciliation`）；导出无密钥/正文；**月结账单/保底留 M4**（`Account.credit` 已预留不伪造） | 自动化 + 待人工（浏览器账户链路） |
+| **TestR4** | 规则与动态路由 | 受理+预占+评分策略版本（`PolicyVersion`） | 受理校验/预占、评分归一 0–1、成本/延迟/队列反向、缺测剔除、静态回退、稳定分流、最短驻留/熔断/半开/恢复、重试幂等与安全切换（未交付才切） | 自动化 |
+| **TestR5** | 计价与折扣 | 合同/服务项/客户/阶梯/套餐（`PriceTier`/`UsagePackage`/`DiscountAuthorization`） | 价格优先级（固定成交价>协议基价>标准价）、折扣顺序（服务项→合同→客户首个有效）、阶梯累进/跨档拆行/结算序号推进、套餐先抵扣、定点十进制舍入/尾差、负向冲正不改原价（`reversedRef`）、计量来源三种口径 | 自动化 |
+| **横切** | 幂等/race/权限/隔离/财务分授/审计事件同提交/敏感守卫/流式错误帧与非流式 5xx | 角色矩阵（dispatcher/ops/developer/tenant_admin/finance/tenant_finance/commerce/sales/admin） | 越权 403、跨边界隔离、admin 无隐式财务权、`discount.submit` 越权无审批任务；审计与事件同提交；幂等重放当前权限+字段过滤；敏感守卫（裸 `input`/`output`/`key`/`token` 被拒）；流式 `error` 帧/非流式 502/503/504 | 自动化 |
+| **TestM3WritePathBaseline** | 写路径性能（§6.3.5） | 固定负载 N=1000 持续推理 + N=1000 批量行、固定初始状态 | 每次 CommitM3 吞吐、写放大、p50/p95/p99、恢复时长，对照 05 §5；证据附 commit/环境/负载 | 自动化（非 `-race`） |
+
+### 6.3.2 夹具与隔离（沿用 M0/M1/M2，叠加 M3 注入点）
+
+| 夹具 | 实现（M3-R/F 提供或 QA 自建，QA 引用） |
+|---|---|
+| 固定时钟 | 契约跨时段（T13 跨午夜）、定时发布（T18 生效时间）需注入 clock；以固定 UTC 断言（`2026-12-28T00:00:00Z` 起） |
+| Mock 上游 | `platform.UpstreamAdapter` 可注入流式中断（`streamAbortAfter`）/慢/错（`failureRate`）/用量缺失（`omitUsage`）/延迟（`delayMs`/`slowMs`），供 T09/T11 |
+| 金标账单 | T13 金额 `0.062`→`0.0248` 以第四册/§3.2 算例为金标，十进制字符串（`2/0.5/8`、`0.5`、`0.8`） |
+| 脱敏样本 | `routing/replay` 回放样本（匿名化/隔离数据，不扣费/不占产能），无明文 Key/提示词正文 |
+| 路由回放/决策 | `PolicyVersion` + `SupplyBinding` + `MockUpstreamConfig` 夹具 |
+| 跨时段/日历 | `PriceCalendar`/`TimeBand`（`[start,end)` 左闭右开、可跨午夜）/`PriceTier`/`DiscountAuthorization` 夹具 |
+| 批量检查点 | `BatchTask`/`BatchRow`（`idempotencyKey` 行键）/`BatchOutput`（`allowedSubjectIds`）夹具 |
+| 数据目录 | 一律 `t.TempDir()`；源 `data/` 只读不写；`DATA_FILE`/`OBJECT_DIR` 指向副本 |
+| 并发 | `go test -race -tags=m3 ./acceptance/m3/...`；写路径数值 `go test -tags=m3`（非 `-race`） |
+
+### 6.3.3 运行入口
+
+```
+cd backend
+go test -race -tags=m3 ./acceptance/m3/...                                    # M3 全量（冻结面 + 写路径）
+go test -race -tags=m3 ./acceptance/m3/... -run 'TestT09|TestT10|TestT11|TestT12|TestT13|TestT18|TestT19|TestR4|TestR5|TestWritePath'
+go test -race -tags=m3 ./acceptance/m3/... -run 'TestM3'                      # 仅冻结面（CommitM3/守卫/空集合/事件审计同提交/领域 schema）
+go test -tags=m3 ./acceptance/m3/... -run TestM3WritePathBaseline -v          # 写路径性能数值（非 -race）
+```
+
+业务用例（`TestT09–T13/T18/T19/TestR4/TestR5` + M2 收口 D1/D2）当前经 `m3tracks` 附加标签门控于 `acceptance/m3/m3_tracks_test.go`，集成 checkpoint 就绪后去掉 `m3tracks`（→ `//go:build m3`）随 `-tags=m3` 全量编译运行；未合入处报告阻塞，不以 skip 占位。
+
+### 6.3.4 M3 及 M0/M1/M2 回归（必跑，任何一批失败即阻断）
+
+```
+cd backend
+go test ./... && go test -race ./...          # 旧版基线（默认）
+go test -race -tags=m0 ./acceptance/m0/...    # M0 验收 56 项
+go test -race -tags=m1 ./acceptance/m1/...    # M1 验收 49 项
+go test -race -tags=m2 ./acceptance/m2/...    # M2 验收（冻结面 + 业务）
+go test -race -tags=m3 ./acceptance/m3/...    # M3 冻结面 + 写路径
+cd ../web && npm run build                     # 前端构建（M3-UI 合并后）
+```
+
+### 6.3.5 写路径性能口径（05 §5 / M3-CONTRACTS §6.3）
+
+固定负载（持续推理 N=1000 + 批量行数固定 1000）与固定初始状态规模下，`TestM3WritePathBaseline` 测量每次 `CommitM3` 的吞吐、写放大（日志字节/提交增量）与 p50/p95/p99 尾延迟，对照 05 §5（网关附加延迟 P95 ≤ 50ms、非推理控制面 P95 ≤ 500ms）；证据含 commit/环境/负载规模/日志总量/恢复时长。**判定不达标即由 M2-E/集成前置增量日志/delta 提交/组提交**（`platform.M3Commiter` 已预留，M3 call site 不变）。当前冻结面初测（`2cceaa4`，非 `-race`，Apple Silicon）见 [acceptance/m3/M3-RESULTS.md](acceptance/m3/M3-RESULTS.md) §3；网关附加延迟最终结论待 `/v1` 接入 M3 链路后复测定稿。
+
+### 6.3.6 M2 跨阶段收口 D1/D2 与浏览器/端到端（评审补充，纳入 M3 联验）
+
+- **D1 同台账窗口 Move 净额结算**（planning 归属，M3-P/M3-R 修复或集成收口）：同一 `CapacityLedger` 窗口内 Move 只做净额结算，不重复加回源/目标余量、不留历史占用残留；断言 Move 前锁定量与 Move 后合计守恒（`TestM2ClosureD1MoveNetSettlement`，`m3tracks` 门控）。
+- **D2 commerce Release 后事件 revision 连续性**（B/P 事件归属收口）：`ReservationReleased`/`ContractActivated` 与后续 `CapacityLocked` 同一流内 revision 连续、无 gap、无重复事件 ID（`TestM2ClosureD2ReleaseRevisionContinuity`，`m3tracks` 门控）。
+- **浏览器/端到端证据**：隔离环境浏览器合同开通全链路（经营→报价→签约→开通→权益可见）、合同终止后权益不可受理/调用拒绝（撤销即时生效）、并发变更失败旧 Reservation/Entitlement 原样保留。QA 复用 `web/tests/browser/` 脚本并按角色留证据（`web/tests/m3/`）；与浏览器 QA worker 协作、不重复两份全量报告。
+
+---
+
 ## 7. 回归范围
 
 每批合入必须复跑，任何一批失败即阻断：
@@ -249,3 +324,4 @@ go test -race -tags=m2 ./acceptance/m2/...    # M2 验收
 4. M1–M5 按 5 节逐条补测试与证据，每阶段复跑第 7 节回归。
 5. M1 生产批次：冻结面验收（`TestM1*` 幂等/守卫/事件审计同提交/空集合/容量）随 `4fc95cb` 契约冻结即可运行；业务用例（`TestT02–T05`/`TestR1`/`TestRelease`）在 M1-S/Q/P 集成 checkpoint 就绪后同步复跑定稿。
 6. M2 经营批次：冻结面验收（`TestM2*` 幂等/守卫/事件+审计+权益+跨 SKU 锁定同提交/空集合/容量）随 `9be7cb8` 契约冻结已绿；业务用例（`TestT01/T06/T07/T08/TestR2/TestContract/TestCapacity*` + 横切）在 M2-B/P/E 集成 checkpoint 就绪后去掉 `m2tracks` 标签复跑定稿，并复测 M2-E 容量 1000/5000 对比。
+7. M3 交付批次：冻结面验收（`TestM3*` 幂等/守卫/事件+审计同提交/21 集合空数组/领域 schema/写路径基线）随 `2cceaa4` 契约冻结已绿；业务用例（`TestT09–T13/T18/T19/TestR4/TestR5` + M2 收口 D1/D2）在 M3-R/F/UI 集成 checkpoint 就绪后去掉 `m3tracks` 标签复跑定稿，并同步定稿写路径性能结论与浏览器/端到端证据。
