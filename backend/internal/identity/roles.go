@@ -15,18 +15,18 @@ package identity
 // permission column.
 var roleActions = map[string][]string{
 	"owner":          {"goal.write", "budget.write", "profit.read", "export"},
-	"finance":        {"allocation.write", "bill.close", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read"},
+	"finance":        {"allocation.write", "bill.close", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read", "account.manage", "account.recharge", "account.write", "account.reverse", "account.read", "usage.read", "billing.read", "package.manage"},
 	"sales":          {"customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "reservation.read", "contract.write", "contract.sign", "discount.submit", "cost.read", "request.read", "export", "stream"},
-	"commerce":       {"product.write", "price.publish", "cost.read", "customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "contract.write", "contract.sign", "contract.activate"},
+	"commerce":       {"product.write", "price.publish", "cost.read", "customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "contract.write", "contract.sign", "contract.activate", "package.manage"},
 	"planner":        {"demand.submit", "offer.read", "demand.read", "charge.read", "capacity.read", "requirement.read", "plan.read", "plan.write", "reservation.read", "reservation.write"},
 	"engineer":       {"recipe.write", "recipe.read", "baseline.read"},
 	"qa":             {"baseline.publish", "recipe.read", "baseline.read"},
-	"ops":            {"line.deploy", "line.isolate", "line.switch", "alert.manage", "request.read", "line.read", "capacity.read", "stream", "plan.read", "reservation.read", "reservation.write", "contract.activate"},
-	"dispatcher":     {"policy.publish", "line.switch", "request.read", "line.read", "stream"},
+	"ops":            {"line.deploy", "line.isolate", "line.switch", "alert.manage", "request.read", "line.read", "capacity.read", "stream", "plan.read", "reservation.read", "reservation.write", "contract.activate", "routing.policy", "routing.replay", "routing.trace", "batch.write", "batch.read", "usage.read"},
+	"dispatcher":     {"policy.publish", "line.switch", "request.read", "line.read", "stream", "routing.policy", "routing.replay", "routing.trace"},
 	"admin":          {"factory.read", "department.manage", "member.manage", "grant.manage", "integration.manage", "alert.manage", "audit.read"},
-	"tenant_admin":   {"project.manage", "key.manage", "entitlement.read"},
-	"developer":      {"invoke", "request.read", "export", "stream", "entitlement.read"},
-	"tenant_finance": {"bill.read", "invoice.manage", "export", "price.read", "contract.read"},
+	"tenant_admin":   {"project.manage", "key.manage", "entitlement.read", "routing.trace", "batch.write", "batch.read", "account.recharge"},
+	"developer":      {"invoke", "request.read", "export", "stream", "entitlement.read", "routing.trace", "batch.write", "batch.read"},
+	"tenant_finance": {"bill.read", "invoice.manage", "export", "price.read", "contract.read", "account.manage", "account.read", "usage.read", "billing.read"},
 }
 
 // Legacy read actions that a platform operator may hold for the old /api/v1

@@ -12,6 +12,7 @@ import (
 // Register mounts the /api/v2 account surface (§4.1).
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/accounts", s.handleCreateAccount)
+	mux.HandleFunc("GET /api/v2/accounts", s.handleListAccounts)
 	mux.HandleFunc("POST /api/v2/accounts/{id}/recharge", s.handleRecharge)
 	mux.HandleFunc("POST /api/v2/accounts/{id}/hold", s.handleHold)
 	mux.HandleFunc("POST /api/v2/accounts/{id}/debit", s.handleDebit)
@@ -297,6 +298,25 @@ func (s *Service) getAccount(id string) *domain.Account {
 	var out *domain.Account
 	s.db.ReadM3(func(st domain.M3State) { out = findAccount(st.Accounts, id) })
 	return out
+}
+
+// ---- GET /api/v2/accounts (list; §4.1 未显式列出，UI 依赖) ----
+
+func (s *Service) handleListAccounts(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.require(w, r, "account.read", domain.Scope{FactoryID: factoryID}); !ok {
+		return
+	}
+	channel := r.URL.Query().Get("channel")
+	items := []domain.Account{}
+	s.db.ReadM3(func(st domain.M3State) {
+		for _, a := range st.Accounts {
+			if channel != "" && a.Channel != channel {
+				continue
+			}
+			items = append(items, a)
+		}
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "nextCursor": ""})
 }
 
 // ---- GET ledger / usage / charges / reconciliations / export ----

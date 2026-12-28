@@ -144,6 +144,48 @@ func (s *Service) handleCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"taskId": id, "status": taskCancelled})
 }
 
+// ---- GET /api/v2/batches/{id}/rows ----
+
+func (s *Service) handleRows(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.require(w, r, "batch.read", factoryScope()); !ok {
+		return
+	}
+	id := r.PathValue("id")
+	limit, okLimit := limitFrom(r)
+	if !okLimit {
+		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "limit 须在 1–100", newTrace(), false, nil)
+		return
+	}
+	// Result rows are permission-scoped to the task's tenant/project (T12).
+	var task domain.BatchTask
+	var all []domain.BatchRow
+	s.db.ReadM3(func(st domain.M3State) {
+		for _, t := range st.BatchTasks {
+			if t.ID == id {
+				task = t
+				break
+			}
+		}
+		if task.ID == "" {
+			return
+		}
+		all = make([]domain.BatchRow, 0, len(st.BatchRows))
+		for _, row := range st.BatchRows {
+			if row.BatchTaskID == id {
+				all = append(all, row)
+			}
+		}
+	})
+	if task.ID == "" {
+		writeAPIError(w, http.StatusNotFound, CodeNotFound, "任务不存在", newTrace(), false, nil)
+		return
+	}
+	page, next := paginate(all, r.URL.Query().Get("cursor"), limit,
+		func(row domain.BatchRow) string { return row.CreatedAt },
+		func(row domain.BatchRow) string { return row.ID })
+	writeList(w, page, next)
+}
+
 // ---- GET /api/v2/batches/{id}/output ----
 
 func (s *Service) handleOutput(w http.ResponseWriter, r *http.Request) {

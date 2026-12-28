@@ -135,6 +135,7 @@ func (c FullImageCommiter) Commit(ctx context.Context, cmds []platform.M3Command
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/batches", s.handleSubmit)
 	mux.HandleFunc("GET /api/v2/batches", s.handleList)
+	mux.HandleFunc("GET /api/v2/batches/{id}/rows", s.handleRows)
 	mux.HandleFunc("POST /api/v2/batches/{id}/retry", s.handleRetry)
 	mux.HandleFunc("POST /api/v2/batches/{id}/cancel", s.handleCancel)
 	mux.HandleFunc("GET /api/v2/batches/{id}/output", s.handleOutput)

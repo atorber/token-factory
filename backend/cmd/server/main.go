@@ -13,8 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"token-factory/internal/accounts"
 	"token-factory/internal/api"
 	"token-factory/internal/auth"
+	"token-factory/internal/batch"
 	"token-factory/internal/capacity"
 	"token-factory/internal/commerce"
 	"token-factory/internal/compute"
@@ -24,8 +26,10 @@ import (
 	"token-factory/internal/metering"
 	"token-factory/internal/migration"
 	"token-factory/internal/planning"
+	"token-factory/internal/pricing"
 	"token-factory/internal/production"
 	"token-factory/internal/quality"
+	"token-factory/internal/routing"
 	"token-factory/internal/sse"
 	"token-factory/internal/store"
 	"token-factory/internal/supply"
@@ -125,6 +129,21 @@ func run() (result error) {
 	planningSvc := planning.New(st, svc, planning.WithM1Store(st), planning.WithSubjectResolver(svc.SubjectFromRequest))
 	commerceSvc := commerce.New(st, svc, commerce.WithCapacityLocker(planningSvc), commerce.WithM1Store(st), commerce.WithAuthenticator(mgr))
 
+	// M3 (交付批次) module assembly — routing/batch (M3-R) and pricing/accounts/
+	// metering (M3-F). Each Service satisfies its platform seam (Router /
+	// UpstreamAdapter / BatchExecutor / Pricer / Accountant) and mounts its
+	// /api/v2 surface via Register. The mock upstream is injectable (stream
+	// abort / delay / failure / omit-usage) and the write hot paths already
+	// route through platform.M3Commiter; accounts/metering still call
+	// `db.CommitM3` directly today and will move onto the delta/group commit
+	// commiter once M3-W lands (M3-CONTRACTS §7.8).
+	pricingSvc := pricing.New(st, svc, pricing.WithM2Store(st), pricing.WithAuthenticator(mgr))
+	accountsSvc := accounts.New(st, svc, accounts.WithAuthenticator(mgr))
+	m3meterSvc := metering.New(st, pricingSvc, accountsSvc) // data-plane 计量→计价→扣款 unified-chain seam
+	routingSvc := routing.New(st, svc, routing.NewMockUpstream(nil), routing.WithAuthenticator(mgr))
+	batchSvc := batch.New(st, svc, nil, batch.WithAuthenticator(mgr))
+	_ = m3meterSvc
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := wk.Start(ctx)
@@ -136,7 +155,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, routingSvc.Register, batchSvc.Register, pricingSvc.Register, accountsSvc.Register, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}
