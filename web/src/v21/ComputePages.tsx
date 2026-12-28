@@ -6,6 +6,11 @@ import type { PageProps } from '../pages/ComputeModelPages';
 /* ==================== 公共小工具 ==================== */
 const SIM_MARKER = '模拟环境';
 
+// 当前工厂作用域：/api/v2/me 始终以 factory-default 解析当前身份工厂；算力池页
+// 读取节点/租约/库存时显式携带该值，与后端空 factoryId → factory-default 的口径一致
+// （D-B-01 双保险：避免依赖后端缺省解析而出现恒空态）。
+const CURRENT_FACTORY = 'factory-default';
+
 function newIdem(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -187,10 +192,11 @@ export function ComputePoolPage({ notify, can }: PageProps) {
 
   const load = useCallback(async () => {
     setLoading(true);
+    const q = `factoryId=${encodeURIComponent(CURRENT_FACTORY)}`;
     const [n, l, inv] = await Promise.all([
-      safeGet<any>('/api/v2/nodes'),
-      safeGet<any>('/api/v2/node-leases'),
-      safeGet<any>('/api/v2/inventory'),
+      safeGet<any>(`/api/v2/nodes?${q}`),
+      safeGet<any>(`/api/v2/node-leases?${q}`),
+      safeGet<any>(`/api/v2/inventory?${q}`),
     ]);
     setNodes(n.ok && Array.isArray(n.data?.items) ? n.data.items : []);
     setLeases(l.ok && Array.isArray(l.data?.items) ? l.data.items : []);

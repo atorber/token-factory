@@ -210,6 +210,17 @@ func run() (result error) {
 		inventory.IdentityAuthorizer{Authz: svc},
 		inventory.WithSubjectResolver(svc.SubjectFromRequest))
 
+	// Wire the inventory factory registry into the identity grant API so role
+	// grants can target a real (non-default) factory scope (D-B-01b). factory-default
+	// is always resolvable; unknown factories are rejected (fail-closed).
+	svc.SetFactoryResolver(func(factoryID string) (string, bool) {
+		f, ok := invSvc.FindFactory(factoryID)
+		if !ok {
+			return "", false
+		}
+		return f.CenterID, true
+	})
+
 	// V2.1 phase-C (接管与集群) module assembly — the fleet/clusters vertical
 	// slice. Its aggregate image persists through the shared single-writer store
 	// (opaque `fleet` / `clusterState` blobs: same WAL/journal/recovery as

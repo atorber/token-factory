@@ -155,7 +155,10 @@ func (s *Service) ListFactories(ctx context.Context, subject, centerID string) (
 }
 
 // BindFactory binds an EXISTING factory to a centre (never copies it). A factory
-// has unique attribution: it cannot be bound to two centres simultaneously.
+// has unique attribution: it cannot be bound to two centres simultaneously. The
+// historical default factory (factory-default) is a projection (LegacyFactory)
+// that may not be persisted on an empty store; binding it materializes a real
+// factory + its unique pool + attribution without auto-seeding any demo data.
 func (s *Service) BindFactory(ctx context.Context, op Operation, subject, centerID, factoryID, reason string) (Factory, error) {
 	var out Factory
 	res, err := s.store.Commit(ctx, op, func(st *State) (Result, error) {
@@ -167,8 +170,15 @@ func (s *Service) BindFactory(ctx context.Context, op Operation, subject, center
 			return Result{}, errNotFound("中心不存在")
 		}
 		f := findFactory(st, factoryID)
+		materialized := false
 		if f == nil {
-			return Result{}, errNotFound("工厂不存在")
+			if factoryID != domain.DefaultFactoryID {
+				return Result{}, errNotFound("工厂不存在")
+			}
+			// Historical default factory projection: materialize on bind.
+			legacy := s.LegacyFactory()
+			f = &legacy
+			materialized = true
 		}
 		// Unique attribution: bound to another centre → conflict.
 		if f.CenterID != "" && f.CenterID != centerID {
@@ -177,10 +187,21 @@ func (s *Service) BindFactory(ctx context.Context, op Operation, subject, center
 		at := s.now()
 		if f.CenterID == "" {
 			f.CenterID = centerID
+			if f.CreatedAt == "" {
+				f.CreatedAt = nowRFC3339(at)
+			}
 			f.Revision++
 			f.UpdatedAt = nowRFC3339(at)
 			f.ActorID = subject
 			s.appendChange(st, "factory", f.ID, subject, reason, "", f.Revision-1, f.Revision, at)
+		}
+		if materialized {
+			st.Factories = append(st.Factories, f)
+		}
+		// The factory now carries a unique attribution: ensure its unique pool
+		// exists (idempotent — an existing pool is never duplicated).
+		if findPool(st, f.ID) == nil {
+			st.Pools = append(st.Pools, &Pool{ID: "pool-" + f.ID, FactoryID: f.ID, SnapshotAt: nowRFC3339(at)})
 		}
 		out = *f
 		return result(200, f)
@@ -297,4 +318,33 @@ func factoryByName(st *State, name string) *Factory {
 // (D-11/D-12: 默认 factory-default 保留仅历史兼容).
 func (s *Service) LegacyFactory() Factory {
 	return Factory{ID: domain.DefaultFactoryID, Name: "历史兼容工厂", Legacy: true, Status: CenterActive}
+}
+
+// FindFactory resolves a factory by id, including the historical default factory
+// projection (which may not yet be persisted on an empty store). ok is false
+// only when the factory genuinely does not exist.
+func (s *Service) FindFactory(factoryID string) (Factory, bool) {
+	if factoryID == domain.DefaultFactoryID {
+		var out Factory
+		found := false
+		s.store.Read(func(st *State) {
+			if f := findFactory(st, factoryID); f != nil {
+				out = *f
+				found = true
+			}
+		})
+		if found {
+			return out, true
+		}
+		return s.LegacyFactory(), true
+	}
+	var out Factory
+	found := false
+	s.store.Read(func(st *State) {
+		if f := findFactory(st, factoryID); f != nil {
+			out = *f
+			found = true
+		}
+	})
+	return out, found
 }

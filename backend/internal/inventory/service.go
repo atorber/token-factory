@@ -149,6 +149,17 @@ func errForbidden(msg string) error     { return apiErr(403, CodeForbidden, msg,
 
 // --- in-state lookups (operate on a committed state snapshot or a clone) ---
 
+// resolveReadFactory resolves an empty factory selector on list/read endpoints to
+// the historical default factory, matching the identity grant API which maps an
+// empty scope.factoryId to factory-default. An explicit factory is preserved so a
+// caller still fails default-deny when it is not granted that factory.
+func resolveReadFactory(factoryID string) string {
+	if factoryID == "" {
+		return domain.DefaultFactoryID
+	}
+	return factoryID
+}
+
 func findCenter(st *State, id string) *Center {
 	for _, c := range st.Centers {
 		if c.ID == id {

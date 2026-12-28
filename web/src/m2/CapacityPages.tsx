@@ -6,7 +6,7 @@ import { Icon } from '../components/Icon';
 import { MultiLineChart } from '../components/Charts';
 import { genIdempotencyKey } from '../api';
 import { m2List, m2Get, m2Write, buildQuery, parseConflict } from './client';
-import { M2Head, EmptyBox, ErrorBox, ConflictBox, RiskModal, RISK_TEMPLATES, DualSpec, GuardedAmount } from './common';
+import { M2Head, EmptyBox, ErrorBox, ConflictBox, RiskModal, RISK_TEMPLATES, DualSpec, GuardedAmount, M1Tag } from './common';
 import { isConflict, errText } from '../m1/client';
 import type { CapacityLedger, CapacityPoint, CapacitySlice, MaintenanceWindow, Reservation } from './types';
 
@@ -422,6 +422,8 @@ export function CapacityLedgerPage({ notify, go, liveTick, can, canAccess }: Pag
           )}
         </div>
       </div>
+
+      <div className="mb12"><M1Tag kind="mock" text="模拟环境" /> <span className="sub">本页数据来自隔离模拟底座，非实机权威数据（A-CONTRACTS §6 证据口径）</span></div>
 
       <div className="cap-metrics" aria-label="产能汇总指标">
         <div className="cap-metric">
