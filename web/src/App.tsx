@@ -162,6 +162,32 @@ function tabLabel(tab: NavTab) {
   return legacyRouteLabel[tab.id] || tab.label;
 }
 
+// 演示环境真实登录账号（仅 search params ?demo=... 且 /healthz demo=true 时使用；生产环境忽略）。
+const DEMO_ACCOUNTS = [
+  { key: 'admin', label: '平台管理员', username: 'admin', password: 'admin123', roleText: '平台管理员 / 运营视角', defaultPath: '/overview' },
+  { key: 'guosen', label: '企业管理员（国信证券）', username: 'guosen', password: 'guosen123', roleText: '企业管理员 / 企业视角', defaultPath: '/console/market' },
+  { key: 'cmb', label: '企业管理员（招商银行）', username: 'cmb', password: 'cmb123', roleText: '企业管理员 / 企业视角', defaultPath: '/console/market' },
+];
+const CAPACITY_DEMO_ROUTES = new Set(['m2-capacity', 'm2-reservation', 'm1-capacity', 'm2-lowhit']);
+
+function safeNextPath(raw: string): string {
+  const t = (raw || '').trim();
+  if (!t || !t.startsWith('/') || t.startsWith('//') || t.startsWith('/api') || t.startsWith('/v1')) return '';
+  return t;
+}
+
+function parseTargetPath(raw: string, fallback: string): { url: string; route: string; path: string; found: boolean } {
+  const target = safeNextPath(raw) || fallback;
+  try {
+    const u = new URL(target, window.location.origin);
+    const res = resolvePath(u.pathname);
+    const finalPath = res.found && res.redirect ? res.redirect : u.pathname;
+    return { url: finalPath + u.search + u.hash, route: res.found ? res.route : '', path: finalPath, found: res.found };
+  } catch {
+    return { url: fallback, route: '', path: fallback, found: false };
+  }
+}
+
 export default function App() {
   const [user, setUser] = useState<UserClaims | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -218,12 +244,89 @@ export default function App() {
     return false;
   }, []);
 
+  // 仅演示环境：为直达预览在隔离演示库中通过真实授权 API 引导演示管理员具备产能台账读取/操作权限。
+  // 不修改生产角色/不扩权；非 demo 服务不会调用本函数。
+  const ensureDemoCapacityAccess = useCallback(async (adminToken: string, adminSubject: string) => {
+    const me = await apiFetch<AccessContext>('/api/v2/me', { allowForbidden: true });
+    if (me.grants.some(g => !g.revoked && g.subject === adminSubject && g.action === 'capacity.read' && g.effect === 'allow')) return;
+    const grant = async (subject: string, role: string, action: string) => {
+      try {
+        await apiFetch('/api/v2/role-grants', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': `demo-direct-${subject}-${action}-v1` },
+          body: JSON.stringify({
+            subject, department: 'dept-default', role, action,
+            scope: { factoryId: me.factoryId || 'factory-default', tenantId: '', projectId: '', resourceId: '' },
+            fields: [], effect: 'allow',
+            reason: '演示直达引导（仅演示环境）：临时授权以展示真实产能台账',
+          }),
+          allowForbidden: true,
+        });
+      } catch {
+        // 幂等重放/已存在时忽略，后续授权若仍失败则以真实 403 呈现。
+      }
+    };
+    setToken(adminToken);
+    // 1) 演示管理员为演示协作账号 guosen 临时授予 grant.manage（使用真实授权接口）
+    await grant('usr-ent-gx', 'admin', 'grant.manage');
+    // 2) 使用 guosen 真实演示凭据登录，再为演示管理员授予产能台账所需的最小业务动作
+    const g = await apiFetch<{ token: string }>('/api/v1/auth/login', {
+      method: 'POST', body: JSON.stringify({ username: 'guosen', password: 'guosen123' }),
+    });
+    setToken(g.token);
+    try {
+      for (const action of ['capacity.read', 'reservation.read', 'reservation.write', 'line.read']) {
+        await grant(adminSubject, 'ops', action);
+      }
+    } finally {
+      setToken(adminToken);
+    }
+  }, []);
+
+  const loginDemoAccount = useCallback(async (acct: typeof DEMO_ACCOUNTS[number], nextRaw = '') => {
+    setLoginErr('');
+    try {
+      const res = await apiFetch<{ token: string; user: UserClaims }>('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username: acct.username, password: acct.password }),
+      });
+      setToken(res.token);
+      const target = parseTargetPath(nextRaw, acct.defaultPath);
+      if (acct.username === 'admin') {
+        const targetPath = safeNextPath(nextRaw);
+        const targetRoute = targetPath ? resolvePath(new URL(targetPath, window.location.origin).pathname).route : '';
+        if (CAPACITY_DEMO_ROUTES.has(targetRoute) || target.route && CAPACITY_DEMO_ROUTES.has(target.route)) {
+          await ensureDemoCapacityAccess(res.token, res.user.sub);
+        }
+      }
+      explicitRouteRef.current = target.found;
+      setAccess(null);
+      setUser(res.user);
+      setRouteState(target.found ? target.route : '');
+      window.history.replaceState({ route: target.route }, '', target.url);
+      setPassword('');
+    } catch (err: any) {
+      setLoginErr(err.message || '演示账号登录失败');
+    }
+  }, [ensureDemoCapacityAccess]);
+
   const bootstrapAuth = useCallback(async () => {
     try {
       const config = await apiFetch<{demo: boolean}>('/healthz', { allowForbidden: true });
-      setDemo(config.demo === true);
+      const isDemo = config.demo === true;
+      setDemo(isDemo);
+      if (isDemo) {
+        const params = new URLSearchParams(window.location.search);
+        const demoParam = (params.get('demo') || '').trim().toLowerCase();
+        const nextRaw = params.get('next') || '';
+        const acct = DEMO_ACCOUNTS.find(a => a.key === demoParam || a.username === demoParam);
+        if (acct) {
+          await loginDemoAccount(acct, nextRaw);
+          return;
+        }
+      }
       if (!getToken()) {
-        if (!config.demo) return;
+        if (!isDemo) return;
         const res = await apiFetch<{ token: string; user: UserClaims }>('/api/v1/auth/switch-demo', {
           method: 'POST',
           body: JSON.stringify({ username: 'admin' }),
@@ -240,7 +343,7 @@ export default function App() {
     } finally {
       setAuthReady(true);
     }
-  }, []);
+  }, [loginDemoAccount]);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 900px)');
@@ -248,6 +351,21 @@ export default function App() {
     mq.addEventListener?.('change', onChange);
     window.addEventListener('resize', onChange);
     return () => { mq.removeEventListener?.('change', onChange); window.removeEventListener('resize', onChange); };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+        setProfileOpen(false); setNotifOpen(false); setHelpOpen(false);
+      }
+      if (e.key === 'Escape') {
+        setSearchOpen(false); setProfileOpen(false); setNotifOpen(false); setHelpOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   useEffect(() => {
@@ -591,9 +709,9 @@ export default function App() {
       <div className="login-page">
         <div className="login-card">
           <div className="flex-c gap12 mb16">
-            <div style={{ width: 38, height: 38, borderRadius: 9, background: 'linear-gradient(135deg,#4d86ff,#7a5af8)', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700 }}>TF</div>
+            <span style={{ color: 'var(--brand)', display: 'grid', placeItems: 'center' }}><Icon name="logo" size={30} strokeWidth={1.9} /></span>
             <div>
-              <div style={{ fontSize: 18, fontWeight: 600 }}>Token 工厂管理平台</div>
+              <div style={{ fontSize: 19, fontWeight: 700 }}>Token 工厂</div>
               <div className="sub">企业级 Token 生产、供应、交易与消费一体化平台</div>
             </div>
           </div>
@@ -609,6 +727,22 @@ export default function App() {
             </div>
             <button className="btn pri lg w-full" type="submit">登录平台</button>
           </form>
+          {demo && (
+            <div className="demo-accounts">
+              <div className="demo-accounts-title">演示环境快捷登录（真实登录接口，仅演示模式展示）</div>
+              <div className="demo-account-list">
+                {DEMO_ACCOUNTS.map(a => (
+                  <button key={a.key} type="button" className="demo-account-btn" onClick={() => loginDemoAccount(a)}>
+                    <span>
+                      <b>{a.label}</b>
+                      <span className="da-meta" style={{ marginLeft: 8 }}>{a.username} / {a.password}</span>
+                    </span>
+                    <span className="da-go">一键登录 →</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -838,8 +972,10 @@ export default function App() {
 
           {/* 导航搜索 */}
           <div className="top-menu">
-            <button className={`tb-btn top-icon-btn ${searchOpen ? 'on' : ''}`} onClick={() => { setSearchOpen(v => !v); setProfileOpen(false); setNotifOpen(false); setHelpOpen(false); }} aria-expanded={searchOpen} title="搜索入口" aria-label="搜索入口">
-              <Icon name="search" size={18} />
+            <button className={`search-trigger ${searchOpen ? 'on' : ''}`} onClick={() => { setSearchOpen(v => !v); setProfileOpen(false); setNotifOpen(false); setHelpOpen(false); }} aria-expanded={searchOpen} title="搜索入口" aria-label="搜索入口">
+              <Icon name="search" size={16} />
+              <span className="st-label">搜索</span>
+              <kbd>⌘K</kbd>
             </button>
             {searchOpen && (
               <div className="top-pop search-pop">

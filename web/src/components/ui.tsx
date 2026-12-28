@@ -260,3 +260,45 @@ export function copyToClipboard(text: string, notify: (m: string, t?: 'ok' | 'er
     );
   }
 }
+
+export function Pagination({
+  total,
+  page,
+  pageSize,
+  onPage,
+  onPageSize,
+  sizeOptions = [10, 20, 50],
+}: {
+  total: number;
+  page: number;
+  pageSize: number;
+  onPage: (p: number) => void;
+  onPageSize: (s: number) => void;
+  sizeOptions?: number[];
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
+  const cur = Math.min(Math.max(1, page), totalPages);
+  const nums: number[] = [];
+  if (totalPages <= 7) {
+    for (let i = 1; i <= totalPages; i++) nums.push(i);
+  } else {
+    const start = Math.max(1, cur - 2);
+    const end = Math.min(totalPages, start + 4);
+    for (let i = start; i <= end; i++) nums.push(i);
+  }
+  return (
+    <div className="pager">
+      <span className="pg-total">共 {total} 条</span>
+      <select className="pg-size" value={pageSize} onChange={e => { onPageSize(Number(e.target.value)); onPage(1); }} aria-label="每页条数">
+        {sizeOptions.map(n => <option key={n} value={n}>{n} 条/页</option>)}
+      </select>
+      <div className="pg-nav">
+        <button type="button" className="pg-btn" disabled={cur <= 1} onClick={() => onPage(cur - 1)} aria-label="上一页">‹</button>
+        {nums.map(n => (
+          <button key={n} type="button" className={`pg-num ${n === cur ? 'on' : ''}`} onClick={() => onPage(n)} aria-current={n === cur ? 'page' : undefined}>{n}</button>
+        ))}
+        <button type="button" className="pg-btn" disabled={cur >= totalPages} onClick={() => onPage(cur + 1)} aria-label="下一页">›</button>
+      </div>
+    </div>
+  );
+}

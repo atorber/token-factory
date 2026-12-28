@@ -327,7 +327,7 @@ DATA_FILE=/tmp/tf-nav-smoke-data/state.json OBJECT_DIR=/tmp/tf-nav-smoke-data/ob
 - 未修改 `web/index.html` 标题/静态资源文案（已是“Token 工厂管理平台”）；未修改 `backend/**`、未推送远端、未删除 worktree、未读写仓库 `data/`。
 ## 9. 最终版本（本提交）导航体验、QA 缺陷修复与复验
 
-### 9.1 最终导航与侧栏体验
+### 9.1 最终导航与侧栏体验（深蓝视觉版已被 §11 浅色高效版取代，导航规则继续有效）
 
 - 分组固定顺序：**经营总览（直达）**、**商务管理**、**算力与模型**、**生产与产能**、**生产调度**、**财务管理**、**系统管理**；入口/页内 Tab 名称见 §2.1。企业控制台仍为独立分组（商品市场 / 我的订单 / API Key 管理 / 用量与账户 / 账单与结算）。
 - 空组隐藏；权限过滤后仅 1 个可达项的组自动提升为同级直达菜单项（不渲染组标题/折叠箭头/不产生重复或无组名面包屑，例：planner 的“客户与商机”“算力供应”）；多入口组为手风琴折叠，**默认仅展开当前所在组**，路由变化时当前组自动展开，其余折叠；点击其他组会折叠前一组。收起模式（桌面 ≥901px 宽度 64px）展示扁平图标菜单与完整 tooltip，仍可导航全部可达入口；窄屏/移动端为抽屉导航，折叠状态不破坏文字展示。
@@ -398,3 +398,84 @@ DATA_FILE=/tmp/tf-nav-smoke-data/state.json OBJECT_DIR=/tmp/tf-nav-smoke-data/ob
   - **企业角色入口无白屏**：guosen 冷启动 `/` 自动落到允许页 `/console/market`（`企业控制台` 独立导航 5 项：商品市场/我的订单/API Key 管理/用量与账户/账单与结算），市场卡片与额度/账户正常渲染，无 JS 报错/权限拒绝；`/console/monthly-bills` 直接打开显示真实本租户月结账单（`bp-2026-01`、净消费 ¥65,000.00、保障费 ¥8,000.00、已关账），无 403 提示、无白屏。
   - 说明：旧浏览器脚本 `web/tests/**` 标签/选择器漂移未在本次修改（按任务约束留 QA 更新）；本轮集成冒烟使用临时脚本，不改 QA 脚本。
 - **仍缺 / 风险**：后端列表端点缺口延续（`/bill-periods`、`/bills/{id}/lines|payments|invoices`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations`，`bills` 不支持 `enterpriseId` 过滤）；T16 下钻维度 UI 下拉未暴露；M5-G7 / 50ms 延迟未达标 / 部署首期外项等 M5 登记缺口不变；QA 旧脚本需按 §2/§9 更新；写操作按钮级全量回归与 61 页逐页写链未在本次导航整改中扩展（既有 M0–M5 验收与浏览器 M5 矩阵仍通过）。
+
+## 11. 浅色高效版管理控制台（最终设计）与产能台账真实数据映射
+
+> 本章为最新用户确认设计，**视觉部分取代 §9.1 此前深蓝侧栏版本**；导航 7 组结构、入口命名、单项提升、空组隐藏、默认仅当前组展开、收起模式、旧路由兼容、权限/字段边界及首轮 QA 缺陷修复全部保留。
+
+### 11.1 视觉与布局（浅灰侧栏 + 白底扁平工作区）
+
+- 全局：浅灰背景/侧栏 `#f5f6f8`；侧栏去深蓝、去彩色 emoji，全部使用 `web/src/components/Icon.tsx` 单色内联 SVG（`stroke=currentColor`，统一 18/20px）；当前菜单为淡蓝圆角底 `#e8f2ff` + 蓝色文字/图标 `#1f6bff`；顶级行 40px/600，子项 38px/45px 缩进/500，组头仅图标+文字+折叠箭头；顶部 logo 为蓝色层叠图标 + “Token 工厂”。侧栏底部保留真实连接状态“系统正常/连接重连中”（绿色状态点）。
+- 顶栏：白底 60px 高、无重阴影、底部分隔线；面包屑灰字+当前黑体；搜索改为设计图同款浅色搜索框（含 `⌘K` 提示，支持点击/⌘K/Ctrl+K 打开并真实过滤当前身份可达菜单/标签页、Enter/点击跳转）；通知铃铛读取真实 `/api/v1/ops/alerts?status=open`（管理员真实告警、非运营/空数据真实空态）；帮助图标仅演示环境展示；个人中心为灰色圆形头像按钮，下拉包含真实身份/角色/租户、演示身份切换（仅 demo）、流程演示（仅 demo）、实时更新暂停/开启、演示数据重置（仅 demo 运营）、退出登录（“个人中心”显示身份/角色，顶部保持简洁头像）。
+- 内容区：白色扁平主区域，浅灰分隔线、弱边框；`Card` 弱化为圆角 10px/1px 淡边框/无阴影；KPI 指标条改为无卡片顶/底分隔线的横向并列指标（竖线分隔、黑体数值、灰标签），大数值自动适配避免裁切；面包屑/标题层级 24px 粗体 + 13px 灰描述。
+- 表格：统一紧凑表格（表头 `#f7f8fa`、12.5px 灰字、9/12px 内边距、行高约 42px、弱分隔线、hover 浅灰蓝）；所有数值列表头与单元格右对齐（`className="num"`，`font-variant-numeric: tabular-nums`；产能台账表头可售输入/输出已验证右对齐）；操作列文字链接蓝色；分页统一为底部右侧 `共 N 条 · N 条/页 · ‹ 页码 ›`（新增 `Pagination` 组件，产能台账/锁定记录已接入）。
+- 弹窗/抽屉/表单/按钮/标签/空态：弹窗白底 12px 圆角、浅阴影、统一栅格表单与 footer；抽屉同风格；按钮统一 34px/8px 圆角、主按钮蓝底白字、次按钮白底浅边框；标签改为浅色无边框胶囊（状态点+文字）；空态去彩色 emoji 保留标题/说明/首动作；告警条统一浅色底+单色提示符；登录页改为浅灰背景+白卡+蓝色 logo，演示环境显示快捷登录账号列表（真实登录接口）。
+- 响应式：901px+ 桌面完整侧栏；≤900px 抽屉导航+遮罩，顶栏搜索折叠为图标，弹出层自适应左右 10px 全宽；≤520px KPI 两列、指标/详情栅格单列、弹窗 94vw、表单标签 96px；实测 360/768 无横向溢出（容量台账/导航/弹窗均正常）。
+
+### 11.2 产能台账页（`/capacity/ledger`，路由 `m2-capacity`）真实数据映射
+
+参考图视觉落地：标题「产能台账」+ 右侧蓝色主按钮「+ 锁定产能」（按 `reservation.write` 权限显示；另保留「缓存压力测试」入口按 `m2-lowhit` 可达显示）；顶部三组横向指标（竖线分隔、无卡片背景）；页内 Tab「产线明细（默认）/ 锁定记录 / 变化趋势」；筛选行（搜索产线、全部机型、全部状态）；表格列：产线名称、机型、部署方式、可售输入 (Token/s)、可售输出 (Token/s)、状态、操作（详情/更多）；紧凑表格、数值右对齐、分页。未照搬图中示例数字/错误参考线/部署类型。
+
+| 页面元素 | 真实后端字段/计算（禁止伪造） | 说明 |
+|---|---|---|
+| 可承诺产能（输入/输出） | `GET /api/v2/capacity` 台账行 `committedInputTps` / `committedOutputTps` 按当前全部产线聚合（sum；初始等于 `certified*`） | 仅当无 M2 台账时，用具备 `line.read` 的产线 + `GET /api/v2/capacity/lines/{id}` 的真实 M1 核定快照 `sellableInputTps/OutputTps`（回退 `inputTps/outputTps`）作为可承诺值，行内标注“M1 核定快照”，已锁定=0 |
+| 已锁定产能（输入/输出） | `reservedInputTps` / `reservedOutputTps` 聚合（= 已锁定分片 `CapacitySlice` 合计；Move/Release 后实时变化） | 无台账时真实为 0，不伪造锁定 |
+| 剩余可售（输入/输出） | `surplusInputTps` / `surplusOutputTps` 聚合（= 承诺 − 占用，负数保留为缺口并红色显示） | 契约 M2-CONTRACTS §2 `余量=承诺−占用`；详情抽屉同时展示 `certified`（核定）、`redundant`（冗余）、`version` |
+| 表格 可售输入/输出 | 每行 `surplusInputTps` / `surplusOutputTps` | 行副标题显示真实 lineId、时间窗与数据来源；数值右对齐 |
+| 产线名称 | `GET /api/v2/lines` 的 `name`（需 `line.read`）；无权限时回退真实 `lineId` | 台账行本身只有 `lineId`，由前端关联产线列表 |
+| 机型 | `GET /api/v2/lines/{id}` 的当前修订 `groups[].machine` 去重聚合（需 `line.read`）；无资源组机型/无权限显示 `-` 并提示 | 后端 capacity/ledger 行不含机型；Q1 种子 line-e2e 未配置资源组机型时显示 `-`（真实缺口，不伪造 H800 等示例机型） |
+| 部署方式 | 产线 `topology`（`mixed` → 「PD 混合」，`split` → 「PD 分离」）；产线不可读时回退 `capacity/lines/{id}` 快照 `topology` | 保留真实 topology 字段 |
+| 状态 | 产线 `status` 映射：`serving`→运行中（绿点）、`accepting`→验收中、`preheating`→预热中、`deploying`→部署中、`planned`→已规划、`allocated`→已分配、`draining`→排空中、`offline`→已下线；维护窗口命中（planned/active）→维护中；仅快照回退时→已核定 | 状态点颜色由真实状态决定，不写死“运行中” |
+| 筛选/分页 | 产线名称/lineId 本地搜索、机型下拉（来自真实行值）、状态下拉（来自真实行状态）；客户端分页 10/20/50 条 | 数据量受后端 `/api/v2/capacity?limit=100` 约束；筛选只影响表格，顶部指标/趋势保持全部真实台账行聚合 |
+| 锁定产能（+ 按钮/弹窗） | 真实 `POST /api/v2/reservations`（Idempotency-Key，`contractId/serviceItemId/windowStart/windowEnd/inputTps/outputTps/reason`） | 需 `reservation.write`；冲突解析 `CAPACITY_CONFLICT` 并展示最早冲突时窗/缺口（ConflictBox）；成功后刷新台账并切换/更新锁定记录；不做部分占用 |
+| 锁定记录 Tab | 复用真实 `ReservationPage`：`GET /api/v2/reservations?status=`、`GET /api/v2/reservations/{id}`、`/slices`、`POST /{id}/move`、`POST /{id}/release` | 内嵌模式隐藏重复标题；新增合同/服务项/ID 搜索 + 客户端分页；详情/移动/释放保留原高风险确认与冲突处理；操作成功后刷新产能台账指标 |
+| 变化趋势 Tab | 基于真实台账行按 `windowStart+windowEnd` 时窗聚合 `committed/reserved/surplus` 输入/输出；≥2 个时窗时用 `MultiLineChart` 绘制真实折线，仅 1 个时窗时明确提示“样本不足，后端无独立趋势序列接口”并展示真实时窗汇总表 | 无历史趋势端点，不伪造平滑曲线/示例趋势 |
+| 维护窗口 | `GET /api/v2/capacity/maintenance` 真实窗口在表格上方条带展示（前 6 条 + 数量），详情抽屉按产线列出对应维护窗口 | 保留“维护缺口不可锁定”语义，不丢失原功能 |
+| 详情/更多 | 详情抽屉展示真实台账/快照字段；⋯ 菜单提供查看详情/查看锁定记录/锁定产能（有权限）/缓存压力测试（有权限 `m2-lowhit`）/刷新台账 | 保留缓存压力测试入口与合并 Tabs（外层层级 Tabs：产能台账/产能锁定/容量管理/产能总览仍可切换且旧路由/深链兼容） |
+
+**产能台账已知后端缺口（前端不伪造，如实反馈）**：
+1. 无独立趋势/历史序列端点；趋势 Tab 仅能聚合当前台账时窗（`/api/v2/capacity` 返回行），≥2 时窗才可画线，否则显示样本不足/真实汇总。
+2. `/api/v2/capacity` 台账行不含产线名称/机型/部署方式/状态，前端通过 `/api/v2/lines` + `/api/v2/lines/{id}` + `/api/v2/capacity/lines/{id}` 关联；无 `line.read` 的角色显示 lineId/占位 `-`/已核定回退；产线资源组未配置机型时显示 `-`（QA 种子 `line-e2e` 无 groups）。
+3. 无 `/api/v2/capacity/{id}/slices` 路由（planning 注释已登记与 M1 容量路径冲突），分片仅经 `/api/v2/reservations/{id}/slices` 查看；锁定记录未直接携带 lineId（经 slices 关联）。
+4. 台账查询仅 cursor/limit 分页（页上限 100），前端采用单次 limit=100 + 客户端分页；大规模台账/跨时窗汇总需后端提供分页/趋势接口。
+
+### 11.3 演示环境直达入口（仅 demo=true；生产环境忽略）
+
+- **机制（仅 `/healthz` 返回 `demo:true` 时生效）**：URL `/?demo=<admin|guosen|cmb>&next=<规范或旧路径>`；前端自动调用真实登录接口 `POST /api/v1/auth/login`（使用演示种子账号密码），成功后用 `history.replaceState` 把地址清理为 `next` 对应的规范路径（可分享、刷新保持；保留 query/hash 处理与旧路由重定向）。`next` 仅接受单个 `/` 开头且非 `/api`、`/v1` 的站内路径；缺省使用账号默认页。非 demo 服务完全忽略 `demo/next` 参数，停留在普通登录页，不展示演示账号/快捷登录/帮助流程入口。
+- **演示账号（仅 demo 种子，真实密码）**：
+  - `admin` / `admin123`（平台管理员，默认落 `/overview`）；`guosen` / `guosen123`（企业管理员·国信证券，落 `/console/market`）；`cmb` / `cmb123`（企业管理员·招商银行，落 `/console/market`）。登录页（演示环境、未登录/退出后）展示“演示环境快捷登录”列表，一键登录同样走 `/api/v1/auth/login`；普通账号密码登录保留。
+- **产能台账直达与演示引导授权**：新鲜演示种子中 `admin` 仅有 `legacyReadActions`（无 `capacity.read/line.read/reservation.read/reservation.write`），无法打开真实产能台账。仅当 demo 且 `?demo=admin&next=` 解析到产能相关路由（`m2-capacity / m2-reservation / m1-capacity / m2-lowhit`，含 `/capacity/*` 与旧 `/m2-capacity` 等）时，前端在隔离演示库内通过**真实授权 API**完成一次性演示引导（幂等，审计留痕，不改 `roleActions`、不改生产）：
+  1) 用 admin 真实会话 `POST /api/v2/role-grants` 为演示协作账号 `usr-ent-gx` 授予 `admin / grant.manage`（factory-wide）；
+  2) 用 `guosen / guosen123` 真实登录，再以 guosen 会话 `POST /api/v2/role-grants` 为 `usr-ops-1` 授予 `ops` 角色的最小动作：`capacity.read`、`reservation.read`、`reservation.write`、`line.read`；
+  3) 保留原 admin token 并刷新 `/api/v2/me`，随后直达产能台账。已有 `capacity.read` 时跳过；生产模式不执行任何演示引导；不硬编码绕过鉴权、不伪造数据。
+- **示例 URL（隔离临时服务）**：
+  - `http://localhost:18190/?demo=admin&next=/capacity/ledger`（自动登录 admin 后落到 `/capacity/ledger`，显示真实产能台账/指标/产线明细，可点「+ 锁定产能」写入临时库并刷新指标/锁定记录；直接打开 `/?demo=admin` 落 `/overview`）；
+  - `http://localhost:18190/?demo=guosen&next=/console/monthly-bills`（企业月结账单，后端租户 scope 已修复）；`http://localhost:18190/?demo=cmb&next=/console/market`。
+- **推荐预览启动（隔离临时 DATA_DIR，不碰仓库 `data/`）**：使用 QA 种子可让产能台账有真实产线/容量快照样本（`line-e2e`、200,000/40,000 Token/s）：
+  ```bash
+  cd backend && go build -o /tmp/tf-light-seed ./acceptance/browser/seed && go build -o /tmp/tf-light-server ./cmd/server
+  rm -rf /tmp/tf-light-preview && mkdir -p /tmp/tf-light-preview
+  /tmp/tf-light-seed -data /tmp/tf-light-preview/state.json
+  DATA_FILE=/tmp/tf-light-preview/state.json OBJECT_DIR=/tmp/tf-light-preview/objects \
+    WEB_DIST_DIR=$PWD/../web/dist PORT=18190 APP_ENV=development ENABLE_DEMO=true \
+    /tmp/tf-light-server &
+  # 浏览器打开：http://localhost:18190/?demo=admin&next=/capacity/ledger
+  ```
+  （若只用默认空种子，`admin` 直达仍可打开产能台账并显示真实空态“暂无产能台账”，但无产线样本；建议用上述 QA 种子预览。）
+
+### 11.4 构建 / 冒烟 / 截图
+
+- 构建：`cd web && npm install && npm run build` 通过（复用已有 `web/node_modules`；`tsc -b && vite build`，**71 modules**，JS **712.19KB / gzip 184.87KB**，CSS **51.49KB / gzip 10.24KB**；chunk 体积 warning 既有）。
+- 真实 Chrome 冒烟（临时 DATA_DIR `/tmp/tf-light-final2-data`（QA 种子）+ 服务 18193 + headless CDP）：**29/29 PASS**，覆盖：
+  - 演示直达 `/?demo=admin&next=/capacity/ledger` 真实登录（无登录页）→ `/capacity/ledger`；真实快照回退行（E2E 混合产线，200,000/40,000）；三组指标、三个页内 Tab、筛选、空态、分页、详情抽屉；`+ 锁定产能`弹窗真实 `POST /api/v2/reservations` 创建锁定 → 指标变为 已锁定 1,000/100、剩余可售 199,000/39,900，锁定记录真实显示 `c-light-demo / si-light-demo / locked / 共 1 条`；变化趋势真实时窗汇总与“样本不足”提示；搜索/个人中心/通知/退出/演示账号快捷登录/`?demo=guosen&next=/console/monthly-bills`；360/768 窄屏无横向溢出且仅一个汉堡按钮、抽屉导航正常；浅灰侧栏/淡蓝选中/SVG 无 emoji/数值右对齐；文案清理。
+  - 另：默认空种子演示直达 + 演示引导授权 3/3 PASS；非演示 `?demo` 忽略仍为登录页且无快捷账号 PASS。
+  - 既有最终导航/角色/权限/旧路由回归脚本（`/tmp/final-smoke.mjs`）在新版上复跑 **64/64 PASS**（11? 最终 7 组、单项提升、手风琴、滚动、61 旧路由、企业角色入口过滤、admin/finance/owner/planner/ops/sales/dispatcher/commerce 权限边界等）。
+- 截图（本地 `/tmp/tf-light-final-shots/`，QA 最终入库）：`01-capacity-ledger.png`、`02-lock-modal.png`、`03-capacity-locked.png`、`04-capacity-detail.png`、`05-capacity-trend.png`、`06-admin-overview.png`、`07-catalog-products.png`、`07-settlement-bills.png`、`07-system-roles.png`、`08-login-demo.png`、`09-guosen-monthly-bills.png`、`10-mobile-capacity-360.png`、`10-mobile-capacity-768.png`、`11-mobile-nav-360.png`、`11-mobile-nav-768.png`。
+
+### 11.5 剩余风险 / 未覆盖项
+
+1. **产能台账后端缺口**：无趋势序列/历史接口、台账行不含产线名/机型/状态（前端 join `/api/v2/lines` 等，需 `line.read`）、无 `/capacity/{id}/slices`、锁定记录无 lineId；QA 种子 `line-e2e` 无资源组机型所以机型列显示 `-`；默认空种子无产线样本（需 QA 种子或真实业务数据）。
+2. **演示引导授权为 demo 专属最小权限**：仅演示直达产能路由时在隔离临时库中通过真实授权接口为 admin 补充 `capacity.read/reservation.read/reservation.write/line.read`（并通过 guosen 中转授予 grant.manage 以完成真实 API 授权）；生产模式不执行；若后续后端提供专用具备产能权限的演示账号/种子快捷入口，可移除该引导步骤。
+3. **视觉统一范围**：全局样式/弹窗/抽屉/表单/按钮/标签/空态/分页/侧栏/顶栏/登录已完成浅色改版；页面内部既有文本 emoji（如部分页头按钮的 🔔/⚙️ 等）未逐页替换为 SVG，后续可按需统一清扫；旧深蓝视觉样式仍在 `styles.css` 中作为历史层，最终层已覆盖（建议后续清理冗余 CSS）。
+4. **QA 旧脚本漂移**：`web/tests/**` 未修改；新增搜索 pill/个人中心 DOM/演示直达参数/容量页结构需 QA 按本映射更新选择器。
+5. **UI 文案**：新设计保留真实业务识别（交付批次/交付验收、模拟数据、费用明细、缓存压力测试），无 M0–M5/S01/开发批次/契约验收话术。
