@@ -75,16 +75,17 @@ var subjects = []subj{
 	{"usr-planner", "planner", []string{"demand.submit", "offer.read", "demand.read", "charge.read", "capacity.read", "requirement.read", "plan.read", "plan.write", "reservation.read", "reservation.write"}},
 	{"usr-engineer", "engineer", []string{"recipe.write", "recipe.read", "baseline.read"}},
 	{"usr-qa", "qa", []string{"baseline.publish", "recipe.read", "baseline.read"}},
-	{"usr-ops", "ops", []string{"line.deploy", "line.isolate", "line.switch", "alert.manage", "request.read", "line.read", "capacity.read", "stream", "plan.read", "reservation.read", "reservation.write", "contract.activate"}},
+	{"usr-ops", "ops", []string{"line.deploy", "line.isolate", "line.switch", "alert.manage", "request.read", "line.read", "capacity.read", "stream", "plan.read", "reservation.read", "reservation.write", "contract.activate", "cost.import", "cost.allocate", "cost.read", "profit.read", "analytics.read"}},
 	// M2 commerce roles
 	{"usr-commerce", "commerce", []string{"product.write", "price.publish", "cost.read", "customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "contract.write", "contract.sign", "contract.activate"}},
 	{"usr-sales", "sales", []string{"customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "reservation.read", "contract.write", "contract.sign", "discount.submit", "cost.read", "request.read", "export", "stream"}},
-	// M0 finance / owner, M3 roles
-	{"usr-finance", "finance", []string{"allocation.write", "bill.close", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read", "account.manage", "account.recharge", "account.write", "account.reverse", "account.read", "usage.read", "billing.read", "package.manage"}},
+	// M0 finance / owner / M3 roles. M4 actions per M4-CONTRACTS §4.2.
+	{"usr-finance", "finance", []string{"allocation.write", "bill.close", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read", "account.manage", "account.recharge", "account.write", "account.reverse", "account.read", "usage.read", "billing.read", "package.manage", "bill.adjust", "bill.pay", "bill.invoice", "reconciliation.read", "reconciliation.write", "cost.import", "cost.allocate", "cost.read", "profit.export", "analytics.read", "period.close"}},
+	{"usr-tenant-finance", "tenant_finance", []string{"account.manage", "account.read", "usage.read", "billing.read", "bill.read", "invoice.manage", "export", "price.read", "contract.read", "bill.invoice", "reconciliation.read", "reconciliation.write", "profit.read", "profit.export", "analytics.read"}},
+	{"usr-owner", "owner", []string{"goal.write", "budget.write", "profit.read", "profit.export", "analytics.read", "export"}},
 	{"usr-dispatcher", "dispatcher", []string{"routing.policy", "routing.replay", "routing.trace", "policy.publish", "price.read", "price.publish"}},
 	{"usr-developer", "developer", []string{"routing.trace", "batch.write", "batch.read", "invoke", "request.read", "export", "stream", "entitlement.read"}},
 	{"usr-tenant-admin", "tenant_admin", []string{"routing.trace", "batch.write", "batch.read", "account.recharge", "project.manage", "key.manage", "entitlement.read"}},
-	{"usr-tenant-finance", "tenant_finance", []string{"account.manage", "account.read", "usage.read", "billing.read", "bill.read", "invoice.manage", "export", "price.read", "contract.read"}},
 }
 
 func seedSubject(st *store.Store, subject, role string, actions []string) {
@@ -172,6 +173,48 @@ func seedState(st *store.Store) error {
 		m3.Accounts = append(m3.Accounts, domain.Account{
 			Metadata: meta("acct-open", 1, "system"), Channel: "open", TenantID: "t-gx",
 			Balance: "1000", Available: "1000", Currency: "CNY", Status: "active",
+		})
+		// Three-channel accounts (T19): open recharge / internal cost-center / enterprise monthly.
+		m3.Accounts = append(m3.Accounts,
+			domain.Account{Metadata: meta("acct-internal", 1, "system"), Channel: "internal", CostCenterID: "cc-rd", Budget: "2000", Balance: "2000", Available: "2000", Currency: "CNY", Status: "active"},
+			domain.Account{Metadata: meta("acct-ent", 1, "system"), Channel: "enterprise", EnterpriseID: "t-gx", Credit: "10000", Currency: "CNY", Status: "active"},
+		)
+		m3.AccountLedgers = append(m3.AccountLedgers,
+			domain.AccountLedgerEntry{Metadata: meta("lgr-1", 1, "system"), BusinessKey: "bk-recharge-1", AccountID: "acct-open", Channel: "open", Kind: "recharge", Amount: "1000", RequestID: "req-recharge", TraceID: "trace-recharge-1", Status: "posted"},
+			domain.AccountLedgerEntry{Metadata: meta("lgr-2", 1, "system"), BusinessKey: "bk-debit-1", AccountID: "acct-open", Channel: "open", Kind: "debit", Amount: "-120", RequestID: "req-recharge", TraceID: "trace-debit-1", Status: "posted"},
+		)
+		m3.Charges = append(m3.Charges, domain.Charge{
+			Metadata: meta("charge-1", 1, "system"), BusinessKey: "bk-charge-1", RequestID: "req-recharge", AttemptNo: 1,
+			Amount: "120", Currency: "CNY", Status: "posted",
+		})
+
+		// M4 monthly-close fixtures (T14 shape): billing contract + floor group +
+		// service items + open bill period + consumption lines + independent fee.
+		m2.Contracts = append(m2.Contracts, domain.Contract{
+			Metadata: meta("c-bill", 1, "system"), CustomerID: "cust-e2e", TenantID: "t-gx",
+			SalesID: "usr-sales", Status: "active",
+		})
+		m2.FloorGroups = append(m2.FloorGroups, domain.FloorGroup{
+			Metadata: meta("fg-bill", 1, "system"), ContractID: "c-bill", Name: "国信保底组",
+			Period: "2026-01", FloorAmount: "100000", ServiceItemIDs: []string{"si-bill-1", "si-bill-2"},
+		})
+		m2.ServiceItems = append(m2.ServiceItems,
+			domain.ServiceItem{Metadata: meta("si-bill-1", 1, "system"), ContractID: "c-bill", SKUCode: "tf-general", FloorGroupID: "fg-bill", Guarantee: true, Source: domain.RequirementInput{Kind: "independent", InputTps: 50000, OutputTps: 10000}, Spec: domain.ServiceSpec{InputTps: 50000, OutputTps: 10000, SLA: "99.9%"}, ValidFrom: "2026-01-01T00:00:00Z", ValidTo: "2026-12-31T00:00:00Z", Status: "active"},
+			domain.ServiceItem{Metadata: meta("si-bill-2", 1, "system"), ContractID: "c-bill", SKUCode: "tf-general", FloorGroupID: "fg-bill", Guarantee: false, Source: domain.RequirementInput{Kind: "independent", InputTps: 20000, OutputTps: 4000}, Spec: domain.ServiceSpec{InputTps: 20000, OutputTps: 4000, SLA: "99.5%"}, ValidFrom: "2026-01-01T00:00:00Z", ValidTo: "2026-12-31T00:00:00Z", Status: "active"},
+		)
+
+		m4 := &s.M4
+		m4.BillPeriods = append(m4.BillPeriods, domain.BillPeriod{
+			Metadata: meta("bp-2026-01", 1, "system"), Period: "2026-01", Channel: "enterprise",
+			ContractID: "c-bill", StartAt: "2026-01-01", EndAt: "2026-02-01", Status: "open",
+		})
+		m4.BillLines = append(m4.BillLines,
+			domain.BillLine{Metadata: meta("bl-1", 1, "system"), BillID: "", LineKind: "consumption", ItemKey: "cons:si-bill-1", ContractID: "c-bill", ServiceItemID: "si-bill-1", FloorGroupID: "fg-bill", Amount: "40000", Currency: "CNY", PeriodStart: "2026-01-01", PeriodEnd: "2026-02-01", Status: "posted"},
+			domain.BillLine{Metadata: meta("bl-2", 1, "system"), BillID: "", LineKind: "consumption", ItemKey: "cons:si-bill-2", ContractID: "c-bill", ServiceItemID: "si-bill-2", FloorGroupID: "fg-bill", Amount: "25000", Currency: "CNY", PeriodStart: "2026-01-01", PeriodEnd: "2026-02-01", Status: "posted"},
+		)
+		m4.GuaranteeFees = append(m4.GuaranteeFees, domain.GuaranteeFee{
+			Metadata: meta("gf-bill", 1, "system"), ContractID: "c-bill", ServiceItemID: "si-bill-1",
+			Amount: "8000", CountsTowardFloor: false, PeriodStart: "2026-01-01", PeriodEnd: "2026-02-01", Status: "active",
 		})
 		return nil
 	})
