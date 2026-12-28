@@ -1,4 +1,4 @@
-// M3 商品定价：价格发布（版本列表/定时发布/冲突空档/不可变/回滚）、折扣授权（越权拒绝/无审批任务）、套餐管理（T18/T13/R5）。
+// 商品定价：价格发布、折扣授权、套餐与额度。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card, Field, Modal } from '../components/ui';
@@ -7,7 +7,7 @@ import { m3List, m3Write, m3WriteRouted, buildQuery, errText, isConflict, isForb
 import { M3Head, EmptyBox, ErrorBox, SimTag, NoApprovalNote, M3Status, M4BoundaryNote } from './common';
 import type { PriceSnapshot, DiscountAuthorization, UsagePackage } from './types';
 
-/* 价格版本列表条目：复用 M2 PriceBase 字段（skuCode/version/effectiveAt/expiresAt/status）。 */
+/* 价格版本列表条目（SKU 编码/版本/生效时间/失效时间/状态）。 */
 interface PriceVersion {
   id: string;
   skuCode: string;
@@ -52,7 +52,7 @@ export function PricePublishPage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="价格发布" desc="价格基础/版本列表、定时发布（effectiveAt 生效时间/冲突空档错误/不可变/回滚新版本）· /api/v2/prices/versions(+publish) · price.read / price.publish" />
+      <M3Head title="价格发布" desc="价格基础/版本列表、定时发布（按生效时间执行、冲突空档提示、版本不可变、回滚新版本）" />
       <Card title="价格版本列表" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 220 }} placeholder="商品代码 skuCode" value={skuCode} onChange={e => setSkuCode(e.target.value)} />
@@ -61,7 +61,7 @@ export function PricePublishPage({ notify }: PageProps) {
         </div>
         <div className="sub mt8">价格版本追加不可变；回滚产生新版本、不改旧版。日历按特殊日期 &gt; 节假日 &gt; 周模板匹配；同优先级冲突或空档阻止发布。受理时间锁价（跨时段沿用受理快照）。</div>
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="💰" title="暂无价格版本" desc="输入 skuCode 查询价格版本列表。" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="💰" title="暂无价格版本" desc="输入 SKU 编码查询价格版本列表。" />}
         {items && items.length > 0 && (
           <div className="tbl-wrap mt8"><table className="tbl">
             <thead><tr><th>SKU</th><th>版本</th><th>生效时间</th><th>失效时间</th><th>状态</th><th className="num">rev</th></tr></thead>
@@ -84,8 +84,8 @@ export function PricePublishPage({ notify }: PageProps) {
         <button className="btn pri" disabled={busy} onClick={publish}>定时发布</button>
       </>}>
         <Field label="价格基础 priceBaseId" req><input className="inp w-full" value={f.priceBaseId} onChange={e => setF({ ...f, priceBaseId: e.target.value })} /></Field>
-        <Field label="生效时间 effectiveAt" req hint="T18 定时发布：按生效时间执行，受理时间匹配生效价格"><input className="inp w-full" type="datetime-local" value={f.effectiveAt} onChange={e => setF({ ...f, effectiveAt: e.target.value })} /></Field>
-        <Field label="操作原因（审计必填）" req><textarea className="inp w-full" rows={2} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
+        <Field label="生效时间" req hint="定时发布：按生效时间执行，受理时间匹配生效价格"><input className="inp w-full" type="datetime-local" value={f.effectiveAt} onChange={e => setF({ ...f, effectiveAt: e.target.value })} /></Field>
+        <Field label="操作原因" req><textarea className="inp w-full" rows={2} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
       </Modal>
     </>
   );
@@ -111,14 +111,14 @@ export function DiscountPage({ notify }: PageProps) {
       }, { idempotencyKey: keyRef.current || (keyRef.current = genIdempotencyKey()) });
       keyRef.current = ''; notify('折扣已授权（授权人=actorId 留痕，无审批任务）', 'ok'); setF({ ...f, discount: '', reason: '' });
     } catch (e) {
-      if (isForbidden(e)) { setLastRejected(true); notify('越权折扣被拒绝（无审批任务）：' + errText(e), 'err'); }
+      if (isForbidden(e)) { setLastRejected(true); notify('折扣超出授权范围，已拒绝：' + errText(e), 'err'); }
       else notify(errText(e), 'err');
     } finally { setBusy(false); }
   };
 
   return (
     <>
-      <M3Head title="折扣授权" desc="授权人/范围/有效期/授权留痕；越权折扣拒绝且无审批任务 · POST /api/v2/discounts · discount.submit" />
+      <M3Head title="折扣授权" desc="授权人/范围/有效期/授权留痕；越权折扣拒绝并提示" />
       <Card title="提交折扣授权" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 220 }} placeholder="服务项 serviceItemId" value={f.serviceItemId} onChange={e => setF({ ...f, serviceItemId: e.target.value })} />
@@ -132,12 +132,12 @@ export function DiscountPage({ notify }: PageProps) {
           <input className="inp f1" placeholder="操作原因（审计必填）" value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} />
           <button className="btn pri" disabled={busy} onClick={submit}>提交授权</button>
         </div>
-        <div className="sub mt8">折扣按 服务项 → 合同 → 客户 取首个有效值；固定成交价关闭额外折扣（固定价商品不叠折）。越权折扣标注允许区间、阻止发布。</div>
+        <div className="sub mt8">折扣按 服务项 → 合同 → 客户 取首个有效值；固定成交价关闭额外折扣（固定价商品不叠折）。超出授权范围的折扣会标注允许区间并阻止发布。</div>
         <NoApprovalNote />
       </Card>
 
       {lastRejected && (
-        <div className="alert err"><span className="ai">⛔</span><div><b>越权折扣被拒绝</b><div className="sub mt4">discount.submit 越权拒绝且不产生审批任务（T18）；需 finance/commerce 授权后重试。</div></div></div>
+        <div className="alert err"><span className="ai">⛔</span><div><b>折扣超出授权范围，已拒绝</b><div className="sub mt4">当前账号无权提交该折扣；请由财务或商务授权后重试。</div></div></div>
       )}
     </>
   );
@@ -157,7 +157,7 @@ export function PackagePage({ notify }: PageProps) {
 
   const load = useCallback(() => {
     setErr('');
-    // 套餐抵扣先后写入合同：缺省先套餐后阶梯。额度抵扣复用 M2 Quota（entitlement.read）。
+    // 套餐抵扣顺序写入合同：缺省先套餐后阶梯；额度抵扣查看复用权益数据。
     m3List<UsagePackage>('/api/v2/packages').then(r => setItems(r.items)).catch(() => setItems(null));
     m3List<any>('/api/v2/quota-grants' + buildQuery({ tenantId: tenantId || undefined, limit: 50 })).then(r => setQuota(r.items)).catch(() => setQuota(null));
   }, [tenantId]);
@@ -180,7 +180,7 @@ export function PackagePage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="套餐管理" desc="SKU/总量/有效期、套餐抵扣（缺省先套餐后阶梯）、额度抵扣查看 · POST /api/v2/packages · GET /api/v2/quota-grants · package.manage / entitlement.read" />
+      <M3Head title="套餐与额度" desc="SKU/总量/有效期、套餐抵扣（缺省先套餐后阶梯）、额度抵扣查看" />
       <Card title="额度/套餐抵扣查看" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 220 }} placeholder="租户 tenantId" value={tenantId} onChange={e => setTenantId(e.target.value)} />
@@ -188,7 +188,7 @@ export function PackagePage({ notify }: PageProps) {
           <button className="btn pri" onClick={() => setOpen(true)}>创建套餐</button>
         </div>
         <ErrorBox err={err} />
-        {quota && quota.length === 0 && items && items.length === 0 && !err && <EmptyBox icon="🎁" title="暂无额度/套餐" desc="输入租户查询额度抵扣（M2 Quota），或创建新套餐。" />}
+        {quota && quota.length === 0 && items && items.length === 0 && !err && <EmptyBox icon="🎁" title="暂无额度/套餐" desc="输入租户查询额度抵扣，或创建新套餐。" />}
         {quota && quota.length > 0 && (
           <div className="tbl-wrap mt8"><table className="tbl">
             <thead><tr><th>项目</th><th>SKU</th><th className="num">输入上限</th><th className="num">输出上限</th></tr></thead>
@@ -221,7 +221,7 @@ export function PackagePage({ notify }: PageProps) {
         <Field label="账户 accountId" req><input className="inp w-full" value={f.accountId} onChange={e => setF({ ...f, accountId: e.target.value })} /></Field>
         <Field label="总量 Token" req><input className="inp w-full" value={f.totalTokens} onChange={e => setF({ ...f, totalTokens: e.target.value })} /></Field>
         <Field label="有效期" hint="左闭右开；缺省长期有效"><div className="flex gap8"><input className="inp f1" type="datetime-local" value={f.validFrom} onChange={e => setF({ ...f, validFrom: e.target.value })} /><input className="inp f1" type="datetime-local" value={f.validTo} onChange={e => setF({ ...f, validTo: e.target.value })} /></div></Field>
-        <Field label="操作原因（审计必填）" req><textarea className="inp w-full" rows={2} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
+        <Field label="操作原因" req><textarea className="inp w-full" rows={2} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
       </Modal>
     </>
   );

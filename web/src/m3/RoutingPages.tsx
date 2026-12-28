@@ -1,4 +1,4 @@
-// M3 生产调度：请求追踪、批量任务、策略版本、路由回放（R4/T09/T10/T11/T12）。
+// 生产调度：请求追踪、批量任务、策略版本、路由回放。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card, Field, KpiCard, Modal, StatusTag, ProgressBar, copyToClipboard } from '../components/ui';
@@ -27,13 +27,13 @@ export function TracePage({ notify }: PageProps) {
       // 追踪接口可能返回单对象或含 items 的列表信封，向下兼容。
       const t: any = (r as any).request ? r : (r as any).items?.[0];
       setTrace(t || null);
-      if (!t) notify('未找到该请求（后端未接线或请求不存在）', 'warn');
+      if (!t) notify('未找到该请求，请核对请求 ID', 'warn');
     } catch (e) { setErr(errText(e)); }
     finally { setLoading(false); }
   }, [notify]);
 
   useEffect(() => {
-    // 最近实时请求：以 usage 列表首条为入口（后端未接线时为空态）。
+    // 最近实时请求：以用量列表首条为入口。
     m3List<any>('/api/v2/usage', { limit: 1 }).then(r => {
       const key = r.items?.[0]?.requestId;
       if (key) setRequestId(key);
@@ -46,7 +46,7 @@ export function TracePage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="请求追踪（实时）" desc="按请求 ID 追踪受理→路由→尝试→用量→价格→成本 · GET /api/v2/requests/{id}/trace?depth=attempts · routing.trace / request.read（越权字段按权限隐藏）" />
+      <M3Head title="请求追踪（实时）" desc="按请求 ID 追踪受理→路由→尝试→用量→价格→成本；受限字段按授权展示" />
       <Card title="查询请求" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 340 }} placeholder="请求 ID（requestId）" value={requestId} onChange={e => setRequestId(e.target.value)} />
@@ -91,7 +91,7 @@ export function TracePage({ notify }: PageProps) {
               </tr>
             ))}</tbody>
           </table></div>
-          <div className="sub" style={{ padding: '0 14px 14px' }}>失败/重试/部分交付以标签标注；流式已交付后失败不拼另一模型回答，失败尝试成本保留。成本/金额列按财务分授显示（admin 无隐式财务权）。</div>
+          <div className="sub" style={{ padding: '0 14px 14px' }}>失败/重试/部分交付以标签标注；流式已交付后失败不拼另一模型回答，失败尝试成本保留。成本/金额列按财务授权显示。</div>
         </Card>
       )}
 
@@ -160,7 +160,7 @@ export function BatchPage({ notify }: PageProps) {
   const openDetail = async (t: BatchTask) => {
     setDetail(t); setRows(null);
     try {
-      // 行级检查点列表（接口未冻结时降级为空态）。
+      // 行级检查点列表（无数据时显示空态）。
       const r = await m3List<BatchRow>(`/api/v2/batches/${t.id}/rows`);
       setRows(r.items);
     } catch { setRows([]); }
@@ -181,7 +181,7 @@ export function BatchPage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="批量任务" desc="提交输入文件/窗口、列表/状态/成功失败行、重启/重试失败行/取消余行、结果下载按权限 · /api/v2/batches · batch.write / batch.read" />
+      <M3Head title="批量任务" desc="提交输入文件/窗口、列表/状态/成功失败行、重启/重试失败行/取消余行、结果下载按权限" />
       <Card title="提交批量任务" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 240 }} placeholder="输入文件引用 inputFileRef" value={f.inputFileRef} onChange={e => setF({ ...f, inputFileRef: e.target.value })} />
@@ -230,7 +230,7 @@ export function BatchPage({ notify }: PageProps) {
           <div className="sub" style={{ padding: '14px 14px 0' }}>
             行级检查点（BatchRow.idempotencyKey）：成功行复用结果不重复生产；取消仅停未执行行；已完成行费用保留。
           </div>
-          {rows && rows.length === 0 && <EmptyBox icon="📄" title="行列表接口未接线" desc="后端 batch 行级查询未接时为空态。" />}
+          {rows && rows.length === 0 && <EmptyBox icon="📄" title="暂无行明细" desc="该任务暂无行级明细。" />}
           {rows && rows.length > 0 && (
             <div className="tbl-wrap"><table className="tbl">
               <thead><tr><th className="num">行号</th><th>状态</th><th className="num">重试次数</th><th>请求 ID</th><th>失败原因</th></tr></thead>
@@ -251,8 +251,8 @@ export function BatchPage({ notify }: PageProps) {
       </>}>
         <Field label="输入文件引用" req><input className="inp w-full" value={f.inputFileRef} onChange={e => setF({ ...f, inputFileRef: e.target.value })} /></Field>
         <Field label="租户" req><input className="inp w-full" value={f.tenantId} onChange={e => setF({ ...f, tenantId: e.target.value })} /></Field>
-        <Field label="窗口截止" hint="按每行实际受理时间锁价；缺省沿用契约约定"><input className="inp w-full" type="datetime-local" value={f.windowEnd} onChange={e => setF({ ...f, windowEnd: e.target.value })} /></Field>
-        <Field label="操作原因（审计必填）" req><textarea className="inp w-full" rows={2} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
+        <Field label="窗口截止" hint="按每行实际受理时间锁价；缺省按默认规则"><input className="inp w-full" type="datetime-local" value={f.windowEnd} onChange={e => setF({ ...f, windowEnd: e.target.value })} /></Field>
+        <Field label="操作原因" req><textarea className="inp w-full" rows={2} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
       </Modal>
     </>
   );
@@ -291,7 +291,7 @@ export function PolicyPage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="策略版本" desc="发布/版本/摘要/权重/界/熔断/回滚新版本、审计留痕、无审批任务 · /api/v2/policies(+publish) · routing.policy" />
+      <M3Head title="策略版本" desc="发布/版本/摘要/权重/界/熔断/回滚新版本、审计留痕" />
       <Card title="策略列表" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 220 }} placeholder="版本 version" value={version} onChange={e => setVersion(e.target.value)} />
@@ -326,7 +326,7 @@ export function PolicyPage({ notify }: PageProps) {
         <Field label="版本 version" req><input className="inp w-full" placeholder="v1.0.0" value={f.version} onChange={e => setF({ ...f, version: e.target.value })} /></Field>
         <Field label="摘要 digest" req hint="发布一致性摘要（权重/界/熔断等内容指纹）"><input className="inp w-full" placeholder="sha256:…" value={f.digest} onChange={e => setF({ ...f, digest: e.target.value })} /></Field>
         <Field label="评分权重 scoreWeights（JSON）" req hint="每项按策略版本固定上下界归一，缺测剔除后归一；全缺测回退静态权重 staticFallback"><textarea className="inp w-full" rows={3} value={f.scoreWeights} onChange={e => setF({ ...f, scoreWeights: e.target.value })} /></Field>
-        <Field label="操作原因（审计必填）" req><textarea className="inp w-full" rows={2} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
+        <Field label="操作原因" req><textarea className="inp w-full" rows={2} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
       </Modal>
     </>
   );
@@ -363,7 +363,7 @@ export function ReplayPage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="路由回放" desc="脱敏样本、隔离/只读/不扣费/不占产能 · 候选/排除原因/评分/差异/覆盖率 · POST /api/v2/routing/replay · routing.replay" />
+      <M3Head title="路由回放" desc="脱敏样本、隔离/只读/不扣费/不占产能 · 候选/排除原因/评分/差异/覆盖率" />
       <Card title="回放输入" className="mb16">
         <div className="flex gap8 wrap mb8">
           <input className="inp" style={{ width: 200 }} placeholder="旧策略版本（可选）" value={oldPolicy} onChange={e => setOldPolicy(e.target.value)} />

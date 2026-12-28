@@ -1,4 +1,4 @@
-// M3 领域类型 · 与 docs/v2/contracts/M3-CONTRACTS.md §2.1 及 backend/internal/domain/m3.go 冻结字段一致。
+// 生产调度与计量结算领域类型（字段与后端接口一致）。
 // 金额/系数以十进制字符串交换；Token/吞吐/次数为非负整数（int64）；时间窗左闭右开。
 // 禁止裸 input/output/key/token 键（敏感字段守卫 §2.4），一律复合名（inputTokens/businessKey/usageKey/...）。
 
@@ -11,7 +11,7 @@ export interface M3Metadata {
   actorId: string;
 }
 
-/* ==================== 路由 (M3-R) ==================== */
+/* ==================== 路由 ==================== */
 
 export interface RoutingProduct extends M3Metadata {
   skuCode: string;
@@ -136,7 +136,7 @@ export interface Attempt extends M3Metadata {
   failureReason?: string;
 }
 
-/* ==================== 计价 (M3-F) ==================== */
+/* ==================== 计价 ==================== */
 
 export interface CalendarDate {
   date: string;
@@ -187,7 +187,7 @@ export interface DiscountAuthorization extends M3Metadata {
   status: string; // active | revoked
 }
 
-/* ==================== 计量/结算 (M3-F) ==================== */
+/* ==================== 计量/结算 ==================== */
 
 export interface Charge extends M3Metadata {
   businessKey: string;
@@ -254,7 +254,7 @@ export interface Reconciliation extends M3Metadata {
   status: string; // running | balanced | unbalanced
 }
 
-/* ==================== 批量 (M3-R) ==================== */
+/* ==================== 批量 ==================== */
 
 export interface BatchTask extends M3Metadata {
   businessKey: string;

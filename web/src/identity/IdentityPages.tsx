@@ -25,8 +25,8 @@ interface Me { subject: string; factoryId: string; members: Membership[]; grants
 
 const emptyScope = (): Scope => ({ factoryId: 'factory-default', tenantId: '', projectId: '', resourceId: '' });
 
-// 与 backend/internal/identity/roles.go 的 roleActions 对齐（M0 冻结子集 + M1 读动作），
-// 并追加 M2-CONTRACTS §4.4 新读/写动作（集成在 roles.go 补齐后收口）。授权预览/可授动作完整。
+// 与后端角色可授动作表对齐，
+// 授权预览与可授动作保持完整。
 const ROLE_ACTIONS: Record<string, string[]> = {
   owner: ['goal.write', 'budget.write', 'profit.read', 'export', 'profit.export', 'analytics.read'],
   finance: ['allocation.write', 'bill.close', 'bill.reverse', 'profit.read', 'charge.read', 'export',
@@ -113,11 +113,11 @@ export function FactoryPage({ notify }: PageProps) {
   return (
     <>
       <div className="page-head">
-        <div><div className="ph-t">工厂</div><div className="ph-d">默认工厂与当前身份上下文 · /api/v2</div></div>
+        <div><div className="ph-t">工厂</div><div className="ph-d">默认工厂与当前身份上下文</div></div>
         <div className="ph-a"><button className="btn" onClick={load}>↻ 刷新</button></div>
       </div>
       {factories && (
-        <Card title="工厂" desc="工厂是经营核算单元，M0 单工厂">
+        <Card title="工厂" desc="工厂是经营核算单元，当前为单工厂模式">
           <table className="tbl">
             <thead><tr><th>ID</th><th>名称</th><th>版本</th><th>创建时间</th></tr></thead>
             <tbody>
@@ -141,7 +141,7 @@ export function FactoryPage({ notify }: PageProps) {
                 成员关系 {me.members.length} 条 · 生效授权 {me.grants.filter(g => !g.revoked).length} 条
               </div>
             </div>
-          : <div className="sub">未取到身份上下文（/api/v2/me）</div>}
+          : <div className="sub">未获取到当前身份信息</div>}
       </Card>
     </>
   );
@@ -298,7 +298,7 @@ export function RolesPage({ notify }: PageProps) {
   return (
     <>
       <div className="page-head">
-        <div><div className="ph-t">角色与授权</div><div className="ph-d">授权 = 单动作 role_grant，按完整授权取并集，显式禁用优先</div></div>
+        <div><div className="ph-t">角色与授权</div><div className="ph-d">按动作逐项授权、显式禁用优先；授权变更全程留痕</div></div>
         <div className="ph-a"><button className="btn pri" onClick={() => setOpen(true)}>＋ 新增授权</button><button className="btn" onClick={load}>↻ 刷新</button></div>
       </div>
       <Card title="授权预览" noPad>
@@ -370,7 +370,7 @@ export function AuditPage({ notify }: PageProps) {
   return (
     <>
       <div className="page-head">
-        <div><div className="ph-t">审计日志</div><div className="ph-d">记录动作、操作者、时间、原因、前后值与 traceId</div></div>
+        <div><div className="ph-t">审计日志</div><div className="ph-d">记录动作、操作者、时间、原因、变更前后值</div></div>
         <div className="ph-a"><button className="btn" onClick={load}>↻ 刷新</button></div>
       </div>
       <Card title="筛选" className="mb16">

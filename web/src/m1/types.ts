@@ -1,4 +1,4 @@
-// M1 领域类型 · 与 docs/v2/contracts/M1-CONTRACTS.md §2.1 冻结字段一致。
+// 算力供应与产线领域类型（字段与后端接口一致）。
 // 金额/系数以十进制字符串交换；Token/吞吐为非负整数（int64，t/s 口径）。
 // 除 Metadata 外，字段名与后端 domain/m1.go 的 JSON 标签一一对应。
 

@@ -1,4 +1,4 @@
-// M2 生产计划：计划列表/创建、模拟（候选方案/缺口/成本毛利）、供需表、低命中压力。
+// 生产计划：计划列表/创建、模拟（候选方案/缺口/成本毛利）、供需表、缓存压力测试。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card, Field, KpiCard, Modal, StatusTag } from '../components/ui';
@@ -9,7 +9,7 @@ import { isConflict, errText } from '../m1/client';
 import type { Plan, SupplyDemand, LowHitStress } from './types';
 import { pct } from '../api';
 
-/* ---------------- 低命中压力：T08 70%→40% 未命中 15k→30k ---------------- */
+/* ---------------- 缓存压力测试：命中率 70%→40% 下的未命中变化 ---------------- */
 
 function lowHitCompute(inputTps: number, targetRatio: number, measuredRatio: number) {
   const targetHit = Math.round(inputTps * targetRatio);
@@ -51,7 +51,7 @@ export function PlanPage({ notify }: PageProps) {
     try {
       const r = await m2Simulate<any>('/api/v2/plans/simulate', { load: 'customer-service-items', priceBaseId: '' });
       setSim(r.candidates || r.scenarios || r);
-      notify('已返回只读模拟结果（后端未接线时为空态）', 'warn');
+      notify('已返回只读模拟结果', 'warn');
     } catch (e) { setErr(errText(e)); setSim(null); }
   };
 
@@ -64,7 +64,7 @@ export function PlanPage({ notify }: PageProps) {
 
   return (
     <>
-      <M2Head title="生产计划" desc="计划列表/创建、模拟（候选方案/缺口/成本毛利）、供需表 · /api/v2/plans · plan.read（隐藏客户合同价格）"
+      <M2Head title="生产计划" desc="计划列表/创建、模拟（候选方案/缺口/成本毛利）、供需表"
         actions={<button className="btn pri" onClick={() => setOpen(true)}>＋ 新建计划</button>} />
 
       <Card title="计划模拟（只读）" desc={`候选方案、缺口、成本及毛利；${SIM_NOTE}`} className="mb16">
@@ -106,7 +106,7 @@ export function PlanPage({ notify }: PageProps) {
       </Card>
 
       <Card title="计划列表" noPad>
-        {items && items.length === 0 && !err && <EmptyBox icon="📅" title="暂无计划" desc="创建生产计划（draft→approved→stale）" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="📅" title="暂无计划" desc="创建生产计划并管理状态" />}
         {items && items.length > 0 && (
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>名称</th><th>场景</th><th>时窗</th><th>状态</th><th></th></tr></thead>
@@ -161,15 +161,15 @@ export function LowHitPage({ notify }: PageProps) {
     compute();
     setBusy(true);
     try {
-      await m2Write('/api/v2/capacity/low-hit-stress', { planId, inputTps: Number(inputTps), targetHitRatio: targetRatio, measuredHitRatio: measuredRatio, reason: '低命中压力记录' }, { idempotencyKey: keyRef.current || (keyRef.current = genIdempotencyKey()) });
-      keyRef.current = ''; notify('低命中压力已记录', 'ok'); load();
+      await m2Write('/api/v2/capacity/low-hit-stress', { planId, inputTps: Number(inputTps), targetHitRatio: targetRatio, measuredHitRatio: measuredRatio, reason: '缓存压力测试记录' }, { idempotencyKey: keyRef.current || (keyRef.current = genIdempotencyKey()) });
+      keyRef.current = ''; notify('缓存压力测试已记录', 'ok'); load();
     } catch (e) { notify(errText(e), 'err'); }
     finally { setBusy(false); }
   };
 
   return (
     <>
-      <M2Head title="低命中压力" desc="T08 命中偏差：70%→40% 未命中 15000→30000；额外成本工厂承担，无风险费/保障不下调/不追溯改价 · /api/v2/capacity/low-hit-stress · capacity.read" />
+      <M2Head title="缓存压力测试" desc="命中偏差：70%→40% 未命中 15000→30000；额外成本工厂承担，无风险费/保障不下调/不追溯改价" />
       <Card title="输入与目标/实测命中率" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" type="number" style={{ width: 160 }} placeholder="输入 Token/s" value={inputTps} onChange={e => setInputTps(e.target.value)} />
@@ -189,13 +189,13 @@ export function LowHitPage({ notify }: PageProps) {
             <KpiCard label="未命中基线(70%)" value={result.missBaseline.toLocaleString()} unit="Token/s" />
             <KpiCard label="未命中实测" value={result.missActual.toLocaleString()} unit="Token/s" extra={<span className="sub" style={{ color: 'var(--err)' }}>额外 {result.missActual - result.missBaseline}</span>} />
           </div>
-          <div className="alert warn"><span className="ai">⚠️</span><div>额外生产成本<b>由工厂承担</b>：无风险附加费、保障量不下调、不追溯改价。成本基于 M1 实测基线/可行点，命中已含影响不再放大。</div></div>
+          <div className="alert warn"><span className="ai">⚠️</span><div>额外生产成本<b>由工厂承担</b>：无风险附加费、保障量不下调、不追溯改价。成本基于实测基线与可行点，命中已含影响不再放大。</div></div>
         </Card>
       )}
 
       <Card title="偏差记录列表" desc="阈值/样本口径、保供动作可查" noPad>
         <ErrorBox err={err} />
-        {records && records.length === 0 && !err && <EmptyBox icon="📉" title="暂无低命中记录" desc="记录一次命中偏差后可查" />}
+        {records && records.length === 0 && !err && <EmptyBox icon="📉" title="暂无缓存压力测试记录" desc="记录一次命中偏差后可查" />}
         {records && records.length > 0 && (
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>计划</th><th className="num">输入</th><th>目标/实测命中率</th><th className="num">未命中基线</th><th className="num">未命中实测</th><th>保供动作</th><th>状态</th></tr></thead>

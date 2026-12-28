@@ -1,13 +1,13 @@
-// M2 API 客户端 · 按 M2-CONTRACTS §4 冻结面封装。
+// API 客户端：统一请求、错误分级与只读模拟。
 // 复用 m1/client.ts 的 m1List/m1Get/m1Write 与错误分级（JSON/Bearer/分页/Idempotency-Key/If-Match 引号/reason）。
-// 补充：M2 权限提示维度（成本/毛利/金额字段仅在授权时展示）、CAPACITY_CONFLICT 解析、只读模拟约定。
+// 财务字段按授权展示、产能冲突解析、只读模拟约定。
 import { apiV2, ApiError, type Paged } from '../api';
 import { m1List, m1Get, m1Write, buildQuery, errText } from '../m1/client';
 import type { CapacityConflict } from './types';
 
 export { buildQuery, errText, m1List, m1Get, m1Write, newIdemSlot } from '../m1/client';
 
-/** M2 列表 / 单对象读取别名（与 M1 一致）。 */
+/** 列表 / 单对象读取别名。 */
 export const m2List = m1List;
 export const m2Get = m1Get;
 export const m2Write = m1Write;

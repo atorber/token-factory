@@ -1,4 +1,4 @@
-// M4-B 账单与保底月结：账单列表/详情/保底进度/补差/保障费/调整/核销/应付、
+// 账单与保底月结：账单列表/详情/保底进度/补差/保障费/调整/核销/应付、
 // 关账操作（幂等/重关无新增补差）、调整单/末期调整/迟到用量/退款（引用原行不改历史、
 // 高风险确认）、支付登记/核销（businessKey 防重/禁止重复扣款/核销上限）、
 // 发票开具/状态（支付与开票状态分离）、企业月结账单视图与内部收入抵消展示。
@@ -18,27 +18,27 @@ const BILL_CHANNELS = ['', 'enterprise', 'internal', 'open'];
 const RISK: Record<string, { action: string; impacts: string[]; confirmLabel: string }> = {
   close: {
     action: '账单关账（保底补差/应收结算）',
-    impacts: ['按分组/规则版本计算各保底组补差、独立保障费与其他调整', '关账幂等：再次关账无新增补差（复用已存在补差行）', '写审计，需操作人确认与原因'],
+    impacts: ['按分组/规则版本计算各保底组补差、独立保障费与其他调整', '关账幂等：再次关账无新增补差（复用已存在补差行）', '操作留痕，需操作人确认与原因'],
     confirmLabel: '确认关账',
   },
   adjust: {
     action: '调整单（credit/debit/refund/correction）',
-    impacts: ['负向冲正引用原行（refLineId）、不改历史关账', '金额单独授权（admin 无隐式财务权）', '写审计，需操作人确认与原因'],
+    impacts: ['负向冲正引用原行（refLineId）、不改历史关账', '金额按授权展示', '操作留痕，需操作人确认与原因'],
     confirmLabel: '确认提交调整',
   },
   late: {
     action: '迟到用量/退款/成本纠正（末期调整）',
-    impacts: ['写关联调整单、不改历史关账', '迟到用量/退款/成本纠正写 BillAdjustment 关联行', '写审计，需操作人确认与原因'],
+    impacts: ['写关联调整单、不改历史关账', '迟到用量/退款/成本纠正写 BillAdjustment 关联行', '操作留痕，需操作人确认与原因'],
     confirmLabel: '确认提交',
   },
   pay: {
     action: '支付登记/核销（预付款/余额/已收款）',
-    impacts: ['BusinessKey 唯一（支付防重、禁止重复扣款）', '核销不超过应收上限（appliedAmount ≤ 应收）', '支付状态与开票状态分离', '写审计，需操作人确认与原因'],
+    impacts: ['BusinessKey 唯一（支付防重、禁止重复扣款）', '核销不超过应收上限（appliedAmount ≤ 应收）', '支付状态与开票状态分离', '操作留痕，需操作人确认与原因'],
     confirmLabel: '确认登记',
   },
   invoice: {
     action: '发票开具（支付与开票状态分离）',
-    impacts: ['开具发票（可含税率 taxRate），开票状态独立于支付', '作废发票为高风险操作（voided）', '写审计，需操作人确认与原因'],
+    impacts: ['开具发票（可含税率 taxRate），开票状态独立于支付', '作废发票为高风险操作（voided）', '操作留痕，需操作人确认与原因'],
     confirmLabel: '确认开具/作废',
   },
 };
@@ -126,7 +126,7 @@ export function BillingPage({ notify }: PageProps) {
       } else {
         notify('关账任务 ' + t.status + (t.message ? '：' + t.message : ''), 'warn');
       }
-    } catch { /* 任务端点未接线时静默保留状态 */ }
+    } catch { /* 任务状态暂不可查时静默保留 */ }
   };
 
   const slot = { get: () => keyRef.current || (keyRef.current = genIdempotencyKey()) };
@@ -162,7 +162,7 @@ export function BillingPage({ notify }: PageProps) {
 
   return (
     <>
-      <M4Head title="账单与保底月结" desc="账单列表/详情（净消费/各保底组补差/独立保障费/其他调整/尾差/应收/预付款/余额/收款核销/应付）· 关账幂等 · 调整/末期/迟到/退款 · 支付核销 businessKey 防重 · 开票状态分离 · /api/v2/bills · bill.*" />
+      <M4Head title="账单与保底月结" desc="账单列表/详情（净消费/各保底组补差/独立保障费/其他调整/尾差/应收/预付款/余额/收款核销/应付）· 关账幂等 · 调整/末期/迟到/退款 · 支付核销防重 · 开票状态分离" />
       <FloorPeriodNote />
       <Card title="账单列表" className="mb16" actions={<label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示金额（已获财务分授）</label>}>
         <div className="flex gap8 wrap">
@@ -176,7 +176,7 @@ export function BillingPage({ notify }: PageProps) {
         </div>
         <div className="sub mt8">周期应收 = 全部净消费 + 各组补差 + 独立保障费 + 其他合同调整；预付款/已扣余额/已收款核销应收（禁止重复扣款）；尾差单列（roundingDebit）。</div>
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="🧾" title="暂无账单" desc="后端未接线或不存在账单（列表端点 /api/v2/bills 未接线或空态）。" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="🧾" title="暂无账单" desc="暂无账单数据，可稍后重试或调整筛选条件。" />}
         {items && items.length > 0 && (
           <div className="tbl-wrap mt8"><table className="tbl">
             <thead><tr><th>渠道</th><th>周期</th><th>合同/企业</th><th className="num">净消费</th><th className="num">补差</th><th className="num">应收</th><th className="num">未结</th><th>状态</th><th></th></tr></thead>
@@ -222,18 +222,18 @@ export function BillingPage({ notify }: PageProps) {
 
           <Card title="保底进度与合同/保底组" className="mb16">
             <FloorProgress consumption={detail.netConsumption} floor={undefined} guaranteeFee={detail.guaranteeFees} />
-            <div className="sub mt8">合同 <span className="mono">{detail.contractId}</span> · 出账周期（billPeriodId）<span className="mono">{detail.billPeriodId || '-'}</span> · 币种 <span className="mono">{detail.currency}</span> · <M4Status status={detail.status} /></div>
-            <div className="sub mt8">保底周期独立于出账周期：季度保底只在季度末补差，首尾月按合同折算/结转（无 /bill-periods 列表端点，出账周期信息来自账单 billPeriodId）。</div>
+            <div className="sub mt8">合同 <span className="mono">{detail.contractId}</span> · 出账周期<span className="mono">{detail.billPeriodId || '-'}</span> · 币种 <span className="mono">{detail.currency}</span> · <M4Status status={detail.status} /></div>
+            <div className="sub mt8">保底周期独立于出账周期：季度保底只在季度末补差，首尾月按合同折算/结转。</div>
           </Card>
 
-          {task && <Card title="关账任务状态" className="mb16"><div className="flex gap8 wrap"><span className="mono">{task.id}</span><M4Status status={task.status} />{task.message && <span className="sub">{task.message}</span>}<span className="sub">重关无新增补差（以已存在补差行幂等返回）；任务可离页经 GET /operations/{'{id}'} 追踪。</span></div></Card>}
+          {task && <Card title="关账任务状态" className="mb16"><div className="flex gap8 wrap"><span className="mono">{task.id}</span><M4Status status={task.status} />{task.message && <span className="sub">{task.message}</span>}<span className="sub">重复关账不会新增补差；任务状态可离页查看。</span></div></Card>}
 
           {lines !== null && (
             <Card title="账单明细行（冲正引用原行、尾差单列）" className="mb16">
-              {lines.length === 0 && <div className="sub">暂无明细行（内嵌于 GET /api/v2/bills/{'{id}'} 响应的 lines，未产生明细即空态）。</div>}
+              {lines.length === 0 && <div className="sub">暂无明细行。</div>}
               {lines.length > 0 && (
                 <div className="tbl-wrap"><table className="tbl">
-                  <thead><tr><th>行类型</th><th>itemKey</th><th>保底组</th><th className="num">金额</th><th>引用原行</th><th>状态</th></tr></thead>
+                  <thead><tr><th>行类型</th><th>明细键</th><th>保底组</th><th className="num">金额</th><th>引用原行</th><th>状态</th></tr></thead>
                   <tbody>{lines.map(l => (
                     <tr key={l.itemKey}><td><span className="tag ghost">{l.lineKind}</span></td><td className="mono" title={l.itemKey}>{l.itemKey.slice(0, 12)}…</td><td className="mono">{l.floorGroupId || '-'}</td><td className="num"><MoneyCell canSee={canSeeFinance} value={l.amount} currency={l.currency} /></td><td className="mono">{l.refLineId || '-'}</td><td><M4Status status={l.status} /></td></tr>
                   ))}</tbody>
@@ -243,9 +243,9 @@ export function BillingPage({ notify }: PageProps) {
           )}
 
           {(adjustments !== null || offsets !== null) && (
-            <Card title="调整单 / 末期 / 迟到 / 退款 / 核销 offset" className="mb16">
-              <div className="sub mb8">负向冲正引用原行（refLineId），不改历史关账；核销 offset 记录预付款/已扣余额/已收款核销应收。</div>
-              {adjustments && adjustments.length === 0 && offsets && offsets.length === 0 && <div className="sub">暂无调整单与核销 offset（内嵌数据空态）。</div>}
+            <Card title="调整单 / 末期 / 迟到 / 退款 / 核销记录" className="mb16">
+              <div className="sub mb8">负向冲正引用原行，不改历史关账；核销记录预付款、已扣余额与已收款核销应收。</div>
+              {adjustments && adjustments.length === 0 && offsets && offsets.length === 0 && <div className="sub">暂无调整单与核销记录。</div>}
               {adjustments && adjustments.length > 0 && (
                 <div className="tbl-wrap"><table className="tbl">
                   <thead><tr><th>调整单</th><th>类型</th><th className="num">金额</th><th>引用原行</th><th>状态</th></tr></thead>

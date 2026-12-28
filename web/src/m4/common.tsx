@@ -1,5 +1,5 @@
-// M4 页面共享 UI：复用 m1/common（分页/幂等/空态/错误态/风险确认）与 m3 的钱格/状态标签。
-// 新增 M4 专属：账单状态、关账期状态、支出/开票状态分离、费用桶标签、成本期间状态机、
+// 页面共享 UI：分页、空态/错误态、风险确认、金额与状态标签。
+// 专属组件：账单状态、关账期状态、支出/开票状态分离、费用桶标签、成本期间状态机、
 // 保底进度条、未归属/未分配/暂估/未知标签、L1/L2/L3 禁止跨层相加提示。
 import React from 'react';
 import { fmt } from '../api';
@@ -17,10 +17,10 @@ export type { RiskAction };
 /** 页面头别名。 */
 export const M4Head = M1Head;
 
-/* ---------------- 金额列守卫（财务分授，admin 无隐式财务权） ---------------- */
+/* ---------------- 金额列守卫（需财务授权） ---------------- */
 
 export function MoneyCell({ canSee, value, currency = 'CNY' }: { canSee: boolean; value?: string; currency?: string }) {
-  if (!canSee) return <span className="sub" title="需成本/金额/毛利单独授权（admin 无隐式财务权）">🔒 已隐藏</span>;
+  if (!canSee) return <span className="sub" title="需成本/金额/毛利单独授权">🔒 已隐藏</span>;
   if (value === undefined || value === null || value === '') return <span className="mono">-</span>;
   return <span className="mono">{currency === 'CNY' ? '¥' : currency + ' '}{fmt(value)}</span>;
 }
@@ -74,7 +74,7 @@ export function M4Status({ status }: { status: string }) {
   return <span className={`tag ${s.tone}`} title={s.label === status ? undefined : status}><i className="dot" />{s.label}</span>;
 }
 
-/* ---------------- 费用桶标签（R6 §3.2.3） ---------------- */
+/* ---------------- 费用桶标签 ---------------- */
 
 const BUCKETS: Record<string, { tone: string; label: string; desc: string }> = {
   production: { tone: 'ok', label: '有效生产', desc: '实际生产消耗' },

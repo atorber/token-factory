@@ -5,7 +5,7 @@ import { AlertBar, Card, Drawer, Field, HBarList, KpiCard, Modal, StatusTag } fr
 import { LineChart, MultiLineChart, Sparkline } from '../components/Charts';
 import type { PageProps } from './ComputeModelPages';
 
-/* ==================== S07 运营总览 ==================== */
+/* ==================== 运营总览 ==================== */
 export function OpsOverviewPage({ go, notify, liveTick }: PageProps) {
   const [data, setData] = useState<any>(null);
 
@@ -26,7 +26,7 @@ export function OpsOverviewPage({ go, notify, liveTick }: PageProps) {
           <div className="ph-d">Token 工厂经营驾驶舱 · 实时汇总算力、模型、产能、商品销售、企业客户与安全审计</div>
         </div>
         <div className="ph-a">
-          <button className="btn" onClick={() => go('ops-flow')}>🧭 闭环流程演示</button>
+          
           <button className="btn" onClick={() => go('ops-alert')}>🔔 未处理告警 ({kpi.openAlerts})</button>
         </div>
       </div>
@@ -142,14 +142,14 @@ export function OpsOverviewPage({ go, notify, liveTick }: PageProps) {
   );
 }
 
-/* ==================== 闭环流程演示 ==================== */
+/* ==================== 流程演示（演示帮助） ==================== */
 export function OpsFlowPage({ go, flowDone, onResetFlow }: PageProps & { flowDone: Set<string>; onResetFlow: () => void }) {
   return (
     <>
       <div className="page-head">
         <div>
-          <div className="ph-t">业务闭环流程演示</div>
-          <div className="ph-d">全部 10 个核心环节均已接入真实 Go 后端接口，点击任意步骤即可实操走完端到端闭环</div>
+          <div className="ph-t">流程演示</div>
+          <div className="ph-d">覆盖资源接入到账单结算的 10 个核心环节，点击任意步骤即可进入对应功能实操</div>
         </div>
         <div className="ph-a">
           <button className="btn" onClick={onResetFlow}>↺ 重置进度</button>
@@ -161,7 +161,7 @@ export function OpsFlowPage({ go, flowDone, onResetFlow }: PageProps & { flowDon
         <b>端到端实操路径：</b>算力同步 → 模型注册与部署 → Endpoint 上游配置（可配真实 OpenAI-compatible 端点）→ 商品上架 → 企业下单支付 → 创建 API Key → 真实 API 流式调用 → 用量聚合 → 三方对账与不可变账本。
       </AlertBar>
 
-      <Card title="10 步完整业务闭环" className="mb16">
+      <Card title="10 步核心业务流程" className="mb16">
         <div className="grid5">
           {FLOW.map((f, i) => {
             const done = flowDone.has(f.id);
@@ -181,16 +181,16 @@ export function OpsFlowPage({ go, flowDone, onResetFlow }: PageProps & { flowDon
         </div>
       </Card>
 
-      <Card title="SOW 第十八章 · 七大架构约束（已在后端领域模型严格落地）">
+      <Card title="平台核心能力说明">
         <div className="grid2">
           {[
-            ['1. 模型与商品分离', 'Model -> Deployment -> Endpoint -> TokenProduct 多对多解耦'],
-            ['2. 生产、供应、交易分离', 'Gateway、Catalog、Metering/Billing 独立领域模块'],
-            ['3. 计量、计费、账本分离', 'UsageEvent 幂等记录三口径，LedgerEntry 防篡改流水'],
-            ['4. 产能与额度分离', 'Endpoint Capacity 与 Tenant TokenQuotaGrant 独立建模'],
-            ['5. 自营与第三方统一建模', 'Supplier 字段贯穿商品与账务，预留生态扩展'],
-            ['6. 交易与生产解耦', '推理网关仅依赖订阅授权、Key 策略与实时余额/额度'],
-            ['7. 核心对象版本化', '模型版本、商品版本、价格版本独立快照留痕'],
+            ['1. 模型与商品分离', '模型、部署、服务与 Token 商品解耦'],
+            ['2. 生产、供应、交易分离', '推理网关、商品目录与计量结算独立运行'],
+            ['3. 计量、计费、账本分离', '用量事件幂等记录，账务流水防篡改'],
+            ['4. 产能与额度分离', '服务产能与企业额度独立管理'],
+            ['5. 自营与第三方统一建模', '供应来源贯穿商品与账务，支持生态扩展'],
+            ['6. 交易与生产解耦', '推理网关仅依赖服务授权、Key 策略与实时余额/额度'],
+            ['7. 核心对象版本化', '模型版本、商品版本与价格版本独立快照留痕'],
           ].map(([t, d]) => (
             <div key={t} className="list-row"><div className="li-t"><div className="t">{t}</div><div className="d">{d}</div></div></div>
           ))}
@@ -200,7 +200,7 @@ export function OpsFlowPage({ go, flowDone, onResetFlow }: PageProps & { flowDon
   );
 }
 
-/* ==================== S07 企业客户管理 ==================== */
+/* ==================== 企业客户管理 ==================== */
 export function OpsTenantPage({ notify }: PageProps) {
   const [tenants, setTenants] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
@@ -337,7 +337,7 @@ export function OpsTenantPage({ notify }: PageProps) {
   );
 }
 
-/* ==================== S07 告警中心 ==================== */
+/* ==================== 告警中心 ==================== */
 export function OpsAlertPage({ go, notify, liveTick }: PageProps) {
   const [alerts, setAlerts] = useState<any[]>([]);
   const [st, setSt] = useState('open');
@@ -402,7 +402,7 @@ export function OpsAlertPage({ go, notify, liveTick }: PageProps) {
   );
 }
 
-/* ==================== S08 审计日志 ==================== */
+/* ==================== 审计日志 ==================== */
 export function OpsAuditPage({ notify, liveTick }: PageProps) {
   const [logs, setLogs] = useState<any[]>([]);
   const [kw, setKw] = useState('');
@@ -423,7 +423,7 @@ export function OpsAuditPage({ notify, liveTick }: PageProps) {
       <div className="page-head">
         <div>
           <div className="ph-t">审计日志</div>
-          <div className="ph-d">S08 安全审计 · 关键管理操作、密钥变更、调价审批、计量冲正全量不可篡改留痕</div>
+          <div className="ph-d">关键管理操作、密钥变更、调价审批与计量冲正全量留痕，不可篡改</div>
         </div>
       </div>
 

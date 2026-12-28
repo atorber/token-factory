@@ -1,4 +1,4 @@
-// M4（核算批次）页面出口，由 App.tsx 挂载路由。
+// 账单与成本利润页面出口，由 App.tsx 挂载路由。
 export { BillingPage } from './SettlementBillPages';
 export { ReconciliationPage } from './ReconciliationPages';
 export { CostPage, ProfitPage } from './CostProfitPages';

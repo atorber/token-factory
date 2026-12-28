@@ -1,4 +1,4 @@
-// M3 计量与结算：用量查询、费用行、账户（三渠道/充值/预占/扣款/释放/冲正/流水）、对账差异、导出（T11/T13/T19/R5）。
+// 计量与结算：用量查询、费用明细、账户、对账差异与导出。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card, Field, Modal, KpiCard } from '../components/ui';
@@ -31,7 +31,7 @@ export function UsagePage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="用量查询" desc="实测/估计/待核对挂账标签、缺失/无样本展示 · GET /api/v2/usage?tenantId=&requestId=&source= · usage.read（隐藏成本越权字段）" />
+      <M3Head title="用量查询" desc="实测/估计/待核对挂账标签、缺失/无样本展示；受限字段按授权展示" />
       <Card title="查询用量" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 200 }} placeholder="租户 tenantId" value={tenantId} onChange={e => setTenantId(e.target.value)} />
@@ -44,10 +44,10 @@ export function UsagePage({ notify }: PageProps) {
           </select>
           <button className="btn pri" onClick={load}>查询</button>
         </div>
-        <div className="sub mt8">计量来源记录实测/估计/待核对；缺少必要实测字段时暂估并挂账，待核对后结清（T11 未知用量挂账）。零命中展示「无样本」。</div>
-        {pendingCount > 0 && <div className="alert warn mt8"><span className="ai">⚠️</span><div>{pendingCount} 条未知用量挂账（usageKey 幂等，可核对后结清）</div></div>}
+        <div className="sub mt8">计量来源记录实测/估计/待核对；缺少必要实测字段时暂估并挂账，待核对后结清。零命中展示「无样本」。</div>
+        {pendingCount > 0 && <div className="alert warn mt8"><span className="ai">⚠️</span><div>{pendingCount} 条未知用量挂账（同一记录不重复挂账，可核对后结清）</div></div>}
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="📉" title="无用样本" desc="无匹配用量记录（零样本/无数据），请调整筛选或后端未接线。" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="📉" title="无用样本" desc="无匹配用量记录（零样本/无数据），请调整筛选条件。" />}
         {items && items.length > 0 && (
           <div className="tbl-wrap mt8"><table className="tbl">
             <thead><tr><th>请求</th><th className="num">#</th><th className="num">输入</th><th className="num">命中</th><th>命中率</th><th className="num">输出</th><th>来源</th><th>记录时间</th></tr></thead>
@@ -70,7 +70,7 @@ export function UsagePage({ notify }: PageProps) {
   );
 }
 
-/* ==================== 费用行（pending/posted/reversed/冲正引用/尾差） ==================== */
+/* ==================== 费用明细（待入账/已入账/已冲正、冲正引用、尾差） ==================== */
 
 export function ChargePage({ notify }: PageProps) {
   const [items, setItems] = useState<Charge[] | null>(null);
@@ -88,8 +88,8 @@ export function ChargePage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="费用行" desc="pending/posted/reversed、冲正引用原行（不改原价）、舍入尾差单列 · GET /api/v2/charges?requestId=&status= · billing.read（金额单独授权）" />
-      <Card title="查询费用行" className="mb16">
+      <M3Head title="费用明细" desc="待入账/已入账/已冲正、冲正引用原行（不改原价）、舍入尾差单列；金额按授权展示" />
+      <Card title="查询费用明细" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 240 }} placeholder="请求 requestId" value={requestId} onChange={e => setRequestId(e.target.value)} />
           <select className="inp" value={status} onChange={e => setStatus(e.target.value)}>
@@ -102,7 +102,7 @@ export function ChargePage({ notify }: PageProps) {
         </div>
         <div className="sub mt8">金额公式：(U×未命中价 + H×命中价 + O×输出价)/1,000,000 再乘分时/阶梯系数与授权折扣；按计费行汇总后在币种最小单位四舍五入，尾差单列（roundingDebit）；负向冲正 reversedRef 引用原行、不改原价。</div>
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="🧾" title="暂无费用行" desc="按请求/状态查询费用行；成本/金额仅授权可见。" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="🧾" title="暂无费用明细" desc="按请求/状态查询费用明细；成本/金额仅授权可见。" />}
         {items && items.length > 0 && (
           <div className="tbl-wrap mt8"><table className="tbl">
             <thead><tr><th>业务键</th><th>请求</th><th>价格版本</th><th className="num">金额</th><th className="num">尾差</th><th>状态</th><th>冲正引用</th><th className="num">rev</th></tr></thead>
@@ -130,10 +130,10 @@ export function ChargePage({ notify }: PageProps) {
 const ACCOUNT_CHANNELS = ['', 'open', 'internal', 'enterprise'];
 
 const RISK_TEMPLATES: Record<string, { action: string; impacts: string[]; confirmLabel: string }> = {
-  recharge: { action: '充值（余额/流水）', impacts: ['写入账户余额与账本流水（AccountRecharged）', '金额以币种最小单位四舍五入', '写审计，需操作人确认与原因'], confirmLabel: '确认充值' },
-  hold: { action: '预占（budget hold）', impacts: ['预占金额进入 hold，可用 = 余额 + 信用 − 预占', '预占用 requestId 追踪，可释放/扣款', '写审计，需操作人确认与原因'], confirmLabel: '确认预占' },
-  debit: { action: '扣款（charge 结算）', impacts: ['按 chargeId 扣减余额并写账本（AccountDebited）', '金额单独授权（admin 无隐式财务权）', '写审计，需操作人确认与原因'], confirmLabel: '确认扣款' },
-  release: { action: '冲正/释放（hold 释放）', impacts: ['按 requestId 释放预占/冲正（AccountAdjusted）', '负向冲正引用原行、不改原价', '写审计，需操作人确认与原因'], confirmLabel: '确认释放' },
+  recharge: { action: '充值（余额/流水）', impacts: ['写入账户余额与账本流水', '金额以币种最小单位四舍五入', '操作留痕，需操作人确认与原因'], confirmLabel: '确认充值' },
+  hold: { action: '预占', impacts: ['预占金额进入 hold，可用 = 余额 + 信用 − 预占', '预占用 requestId 追踪，可释放/扣款', '操作留痕，需操作人确认与原因'], confirmLabel: '确认预占' },
+  debit: { action: '扣款（费用结算）', impacts: ['按费用明细扣减余额并写入账本', '金额按授权展示', '操作留痕，需操作人确认与原因'], confirmLabel: '确认扣款' },
+  release: { action: '冲正/释放', impacts: ['按 requestId 释放预占/冲正', '负向冲正引用原行、不改原价', '操作留痕，需操作人确认与原因'], confirmLabel: '确认释放' },
 };
 
 export function AccountPage({ notify }: PageProps) {
@@ -153,7 +153,7 @@ export function AccountPage({ notify }: PageProps) {
 
   const load = useCallback(() => {
     setErr('');
-    // 冻结面未显式列出账户列表端点；按 /api/v2/accounts 读取（集成接线后可用），未接线时为空态。
+    // 账户列表读取；无数据时显示空态。
     m3List<Account>('/api/v2/accounts' + buildQuery({ channel: channel || undefined, limit: 50 }))
       .then(r => setItems(r.items)).catch(e => setErr(errText(e)));
   }, [channel]);
@@ -200,7 +200,7 @@ export function AccountPage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="账户（三渠道）" desc="open/internal/enterprise 三渠道独立 · 余额/信用/预算/预占/可用 · 充值/预占/扣款/释放/冲正 · 流水（渠道追踪）· /api/v2/accounts · account.*（admin 无隐式财务权）" />
+      <M3Head title="账户（三渠道）" desc="开放平台/内部/企业三渠道独立 · 余额/信用/预算/预占/可用 · 充值/预占/扣款/释放/冲正 · 流水（渠道追踪）；金额按授权展示" />
       <Card title="账户列表" className="mb16">
         <div className="flex gap8 wrap">
           <select className="inp" value={channel} onChange={e => setChannel(e.target.value)}>
@@ -209,9 +209,9 @@ export function AccountPage({ notify }: PageProps) {
           <button className="btn" onClick={load}>查询</button>
           <button className="btn pri" onClick={() => setCreateOpen(true)}>创建账户</button>
         </div>
-        <div className="sub mt8">三渠道账户独立可追踪（channel + ledger.traceId 全链路）；内部收入在合并报表抵消（对账记录抵消项）。可用 = 余额 + 信用 − 预占。</div>
+        <div className="sub mt8">三渠道账户独立可追踪；内部收入在合并报表中抵消。可用 = 余额 + 信用 − 预占。</div>
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="🏦" title="暂无账户" desc="账户列表端点未接线或不存在账户。创建账户（channel/tenant/costCenter/enterprise）后在此管理。" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="🏦" title="暂无账户" desc="暂无账户数据；创建账户后在此管理。" />}
         {items && items.length > 0 && (
           <div className="tbl-wrap mt8"><table className="tbl">
             <thead><tr><th>渠道</th><th>租户/成本中心/企业</th><th className="num">余额</th><th className="num">信用</th><th className="num">预算</th><th className="num">预占</th><th className="num">可用</th><th>状态</th><th></th></tr></thead>
@@ -293,7 +293,7 @@ export function AccountPage({ notify }: PageProps) {
             <input className="inp" style={{ width: 140 }} placeholder="enterpriseId" value={cf.enterpriseId} onChange={e => setCf({ ...cf, enterpriseId: e.target.value })} />
           </div>
         </Field>
-        <Field label="操作原因（审计必填）" req><textarea className="inp w-full" rows={2} value={cf.reason} onChange={e => setCf({ ...cf, reason: e.target.value })} /></Field>
+        <Field label="操作原因" req><textarea className="inp w-full" rows={2} value={cf.reason} onChange={e => setCf({ ...cf, reason: e.target.value })} /></Field>
       </Modal>
     </>
   );
@@ -319,7 +319,7 @@ export function ReconciliationPage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="对账差异" desc="对账/差异项（含内部收入抵消数据）· GET /api/v2/reconciliations?channel=&periodStart=&periodEnd= · billing.read（金额单独授权）" />
+      <M3Head title="对账差异" desc="对账/差异项（含内部收入抵消数据）；金额按授权展示" />
       <Card title="查询对账" className="mb16">
         <div className="flex gap8 wrap">
           <select className="inp" value={channel} onChange={e => setChannel(e.target.value)}>
@@ -366,13 +366,13 @@ export function ExportPage({ notify }: PageProps) {
 
   return (
     <>
-      <M3Head title="导出" desc="用量/费用/账本导出（无密钥与正文，权限控制）· GET /api/v2/export?kind=usage|charges|ledger&channel= · export" />
+      <M3Head title="导出" desc="用量/费用/账本导出（无密钥与正文，按权限控制）" />
       <Card title="导出配置" className="mb16">
         <div className="flex gap8 wrap">
           <select className="inp" value={kind} onChange={e => setKind(e.target.value)}>
-            <option value="usage">用量 usage</option>
-            <option value="charges">费用行 charges</option>
-            <option value="ledger">账本流水 ledger</option>
+            <option value="usage">用量明细</option>
+            <option value="charges">费用明细</option>
+            <option value="ledger">账本流水</option>
           </select>
           <select className="inp" value={channel} onChange={e => setChannel(e.target.value)}>
             {ACCOUNT_CHANNELS.map(c => <option key={c} value={c}>{c ? ({ open: 'open', internal: 'internal', enterprise: 'enterprise' } as any)[c] : '全部渠道'}</option>)}
@@ -383,7 +383,7 @@ export function ExportPage({ notify }: PageProps) {
       </Card>
 
       <Card title="额度/套餐抵扣入口" className="mb16">
-        <div className="sub">套餐抵扣（先套餐后阶梯）与额度（M2 Quota）查看请前往「套餐管理」；账单生成留 M4。</div>
+        <div className="sub">套餐抵扣（先套餐后阶梯）与额度查看请前往「套餐与额度」；账单请前往「账单与对账」。</div>
         <M4BoundaryNote />
       </Card>
     </>

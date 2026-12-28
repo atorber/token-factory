@@ -1,4 +1,4 @@
-// M2 领域类型 · 与 docs/v2/contracts/M2-CONTRACTS.md §2.1 与 backend/internal/domain/m2.go 冻结字段一致。
+// 客户与销售、计划与产能领域类型（字段与后端接口一致）。
 // 金额/系数以十进制字符串交换；Token/吞吐为非负整数（int64，t/s 口径）；时间左闭右开。
 // 禁止裸 input/output/key/token 键（敏感字段守卫），一律复合名（inputTps/outputTps/...）。
 
@@ -18,7 +18,7 @@ export interface Scope {
   resourceId: string;
 }
 
-/* ==================== 经营与商务 (M2-B) ==================== */
+/* ==================== 客户与销售 ==================== */
 
 export interface Customer extends M2Metadata {
   tenantId: string;
@@ -110,9 +110,9 @@ export interface PriceRule {
   factor?: string; // 缺省 "1"
   discount?: string; // 缺省 "1"
   calendarRef?: string;
-  effectiveAt?: string; // 定时生效执行留 M3
+  effectiveAt?: string; // 定时生效（由价格发布配置）
   expiresAt?: string;
-  stepFrom?: number; // 阶梯起量留 M3
+  stepFrom?: number; // 阶梯起量（由价格发布配置）
 }
 
 export interface PriceBase extends M2Metadata {
@@ -189,7 +189,7 @@ export interface Quota extends M2Metadata {
   status: string;
 }
 
-/* ==================== 计划与产能 (M2-P) ==================== */
+/* ==================== 计划与产能 ==================== */
 
 export interface Plan extends M2Metadata {
   name: string;

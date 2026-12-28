@@ -4,7 +4,7 @@ import { AlertBar, Card, Drawer, Field, HBarList, KpiCard, Modal, ProgressBar, S
 import { DonutChart, LineChart, MultiLineChart, Sparkline } from '../components/Charts';
 import type { PageProps } from './ComputeModelPages';
 
-/* ==================== S03 在线 Token 生产 ==================== */
+/* ==================== 在线 Token 生产 ==================== */
 export function ProdRealtimePage({ notify, liveTick }: PageProps) {
   const [data, setData] = useState<any>(null);
   const [products, setProducts] = useState<any[]>([]);
@@ -74,7 +74,7 @@ export function ProdRealtimePage({ notify, liveTick }: PageProps) {
       <div className="page-head">
         <div>
           <div className="ph-t">在线 Token 生产</div>
-          <div className="ph-d">S03 核心 · 实时接收 OpenAI-compatible 推理请求，全链路记录 Request ID、路由决策与幂等 Usage</div>
+          <div className="ph-d">实时接收兼容 OpenAI 接口规范的推理请求，全链路记录请求编号、路由决策与计量明细</div>
         </div>
         <div className="ph-a">
           <button className="btn" onClick={() => setPipeOpen(true)}>🔍 生产链路</button>
@@ -83,7 +83,7 @@ export function ProdRealtimePage({ notify, liveTick }: PageProps) {
       </div>
 
       <AlertBar type="info">
-        <b>实时计量引擎：</b>点击右上角 <b>「在线调用」</b> 或使用 <span className="mono">curl / OpenAI SDK</span> 调用 <span className="mono">/v1/chat/completions</span>，新请求会通过后端 SSE 实时推入本列表，并自动执行额度/余额扣减。
+        <b>实时计量：</b>点击右上角 <b>「在线调用」</b> 或使用 curl / OpenAI SDK 调用 <span className="mono">/v1/chat/completions</span>，新请求会实时同步到本列表，并自动执行额度/余额扣减。
       </AlertBar>
 
       <div className="kpi-grid mb16">
@@ -173,7 +173,7 @@ export function ProdRealtimePage({ notify, liveTick }: PageProps) {
             </select>
           </Field>
           <Field label="请求内容" req><textarea className="inp" rows={3} value={tryPrompt} onChange={e => setTryPrompt(e.target.value)} /></Field>
-          <Field label="流式模式"><label className="flex-c gap6"><input type="checkbox" checked={tryStream} onChange={e => setTryStream(e.target.checked)} /> SSE 流式响应</label></Field>
+          <Field label="流式模式"><label className="flex-c gap6"><input type="checkbox" checked={tryStream} onChange={e => setTryStream(e.target.checked)} /> 流式响应</label></Field>
         </div>
         <div className="hr" />
         <div className="code" style={{ minHeight: 120 }}>{tryOut || '# 点击发送后将走完真实鉴权 → 路由 → 推理 → 计量 → 扣费链路'}</div>
@@ -192,14 +192,14 @@ export function ProdRealtimePage({ notify, liveTick }: PageProps) {
    ↓ API Gateway        SHA-256 Key 鉴权 · IP 白名单 · RPM/TPM 滑动窗口限流
    ↓ 商品级路由         已购商品 → 允许模型集合（绝不越权替换模型）
    ↓ 实例级路由         延迟/成本/吞吐/专属池策略 + 熔断状态过滤
-   ↓ 上游推理           内置 Mock 模拟 或 真实 OpenAI-compatible SSE 代理
+   ↓ 上游推理           内置模拟 或 真实 OpenAI-compatible SSE 代理
    ↓ 幂等计量与计费     Request ID 幂等键 · 三口径分离 · 先到期套餐优先扣减 · 不可变账本`}</div>
       </Modal>
     </>
   );
 }
 
-/* ==================== S03 批量 Token 生产 ==================== */
+/* ==================== 批量 Token 生产 ==================== */
 export function ProdBatchPage({ notify, liveTick }: PageProps) {
   const [batches, setBatches] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
@@ -331,7 +331,7 @@ export function ProdBatchPage({ notify, liveTick }: PageProps) {
   );
 }
 
-/* ==================== S03 智能调度 ==================== */
+/* ==================== 智能调度 ==================== */
 export function ProdRoutePage({ notify }: PageProps) {
   const [data, setData] = useState<any>(null);
   const [products, setProducts] = useState<any[]>([]);
@@ -497,7 +497,7 @@ export function ProdRoutePage({ notify }: PageProps) {
   );
 }
 
-/* ==================== S03 产能管理 ==================== */
+/* ==================== 产能管理 ==================== */
 export function ProdCapacityPage({ notify, liveTick }: PageProps) {
   const [data, setData] = useState<any>(null);
   const [tenants, setTenants] = useState<any[]>([]);
@@ -609,7 +609,7 @@ export function ProdCapacityPage({ notify, liveTick }: PageProps) {
   );
 }
 
-/* ==================== S04 Token 商品管理 ==================== */
+/* ==================== Token 商品管理 ==================== */
 export function GoodsListPage({ go, notify }: PageProps) {
   const [products, setProducts] = useState<any[]>([]);
   const [endpoints, setEndpoints] = useState<any[]>([]);
@@ -654,7 +654,7 @@ export function GoodsListPage({ go, notify }: PageProps) {
       <div className="page-head">
         <div>
           <div className="ph-t">Token 商品管理</div>
-          <div className="ph-d">S04 商品化基础 · Token 商品 = 模型能力 + 服务规格 + 交付方式 + 计费规则 + 服务保障</div>
+          <div className="ph-d">Token 商品 = 模型能力 + 服务规格 + 交付方式 + 计费规则 + 服务保障</div>
         </div>
         <div className="ph-a">
           <button className="btn pri" onClick={() => setEditProd({ name: '', code: 'tf-custom', cat: '通用', type: '在线推理', model: 'Qwen3-72B', ver: 'v3.0', eps: ['ep-qw3-72-hz'], ctx: '128K', maxOut: '8K', sla: '99.9%', pool: '生产资源池', inPrice: 1.5, outPrice: 4.5, cachedPrice: 0.35, cap: 2000, specs: ['通用', '流式'], desc: '', status: 'on' })}>＋ 创建商品</button>
@@ -752,7 +752,7 @@ export function GoodsListPage({ go, notify }: PageProps) {
   );
 }
 
-/* ==================== S04 定价管理 ==================== */
+/* ==================== 定价管理 ==================== */
 export function GoodsPricePage({ notify }: PageProps) {
   const [data, setData] = useState<any>(null);
   const [tab, setTab] = useState<'current' | 'tier' | 'contract' | 'history' | 'margin'>('current');
@@ -899,7 +899,7 @@ export function GoodsPricePage({ notify }: PageProps) {
   );
 }
 
-/* ==================== S04 套餐管理 ==================== */
+/* ==================== 套餐管理 ==================== */
 export function GoodsPackagePage({ go, notify }: PageProps) {
   const [packages, setPackages] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);

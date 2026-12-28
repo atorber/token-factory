@@ -1,0 +1,322 @@
+# V2.0 产品导航与界面文案整改映射清单
+
+版本 1.0 · 2026-12-28 · 对应提交：`feat(v2/ui): product navigation, route merge and copy cleanup`（本文件与 `web/src/**` 同批）。范围仅限前端 `web/src/**`、本清单与 `docs/v2/README.md` 索引；未改 `backend/**`、未读写仓库 `data/`。
+
+## 1. 结论与范围
+
+- 左侧导航固定为 11 个业务分组（顺序固定）：**经营概览、客户与销售、商品与定价、算力资源、模型与质量、产线管理、计划与产能、生产调度、计量与结算、成本与利润、系统管理**。
+- 企业控制台独立导航（仅企业/租户角色）：**企业控制台**（商品市场、我的订单、API Key 管理、用量与账户、账单与结算）；企业/租户角色不展示工厂内部组，内部角色不展示企业控制台。
+- 收录并映射 **61 个路由**（旧 23 页含 `ops-flow` + 身份 5 页 + M1 4 页 + M2 11 页 + M3 13 页 + M4 5 页；其中 7 个为企业控制台路由）。工厂内部 **23 个入口 / 53 个标签页**，企业控制台 **5 个入口 / 7 个标签页**（多 Tab 合并入口 18 个、单页入口 10 个），另演示帮助入口 1 个（`ops-flow`）。所有旧路由 ID 继续作为页面挂载键；旧路径 `/{旧路由ID}` 访问/刷新时重定向到新入口对应 Tab 的规范路径，保留查询参数与 `hash`。
+- 权限模型与字段边界未放宽：沿用 `identityActions/m1Actions/m2Actions/m3Actions/m4Actions/actionReadable/factoryAccess` 与 `MoneyCell/GuardedAmount/canSeeFinance` 等守卫；合并入口的每个 Tab 单独按原路由动作过滤，入口仅在任一 Tab 可达时渲染，空分组不渲染。
+- 流程演示从左侧主菜单迁至**演示环境「帮助」菜单 → 流程演示**；旧 `ops-flow` 路由兼容跳转 `/help/flow`，非演示环境隐藏入口且不展示。实际业务标识（如算力「交付批次」、`交付验收`、`联合验收`、`验收投产`、`批量任务`、`模拟数据/只读模拟/只读模拟/回放`、`冻结金额`（财务））保留。
+
+## 2. 新导航结构
+
+### 2.1 工厂内部 11 组（顺序固定）
+
+| 顺序 | 分组 | 入口 | 入口标签页（Tabs） |
+|---|---|---|---|
+| 1 | 经营概览 | 经营总览 | 经营总览 |
+| 2 | 客户与销售 | 客户与商机 | 客户 / 商机 / 需求 / 企业客户 |
+| 2 | 客户与销售 | 报价与合同 | 报价 / 合同与开通 / 项目与权益 |
+| 3 | 商品与定价 | 商品管理 | 商品管理 / 套餐与额度 / 商品套餐 |
+| 3 | 商品与定价 | 价格与折扣 | 价格基础 / 定价管理 / 价格发布 / 折扣授权 |
+| 4 | 算力资源 | 资源接入 | 集群与资源池 / 节点监控 |
+| 4 | 算力资源 | 供应与试租 | 供应与试租 |
+| 5 | 模型与质量 | 模型仓库 | 模型仓库 / 模型评测 |
+| 5 | 模型与质量 | 配方与 QA | 配方与 QA |
+| 6 | 产线管理 | 产线管理 | 产线管理 / 模型部署 / 推理服务 Endpoint |
+| 7 | 计划与产能 | 生产计划 | 生产计划 / 缓存压力测试 |
+| 7 | 计划与产能 | 产能管理 | 产能台账 / 产能锁定 / 容量管理 / 产能总览 |
+| 8 | 生产调度 | 在线生产 | 在线 Token 生产 / 请求追踪 |
+| 8 | 生产调度 | 批量任务 | 批量任务 / 批量 Token 生产 |
+| 8 | 生产调度 | 智能调度 | 智能调度 / 策略版本 / 路由回放 |
+| 9 | 计量与结算 | 用量与费用 | 用量查询 / 费用明细 / 导出 |
+| 9 | 计量与结算 | 账户管理 | 账户 |
+| 9 | 计量与结算 | 账单与对账 | 账单与保底月结 / 对账差异 / 底座/渠道对账 |
+| 10 | 成本与利润 | 成本导入与分摊 | 成本导入与分摊 |
+| 10 | 成本与利润 | 利润与多维下钻 | 利润与多维下钻 |
+| 11 | 系统管理 | 组织与权限 | 工厂 / 部门 / 人员 / 角色与授权 |
+| 11 | 系统管理 | 告警中心 | 告警中心 |
+| 11 | 系统管理 | 审计日志 | 授权审计 / 运营审计 |
+
+### 2.2 企业控制台（企业/租户角色独立展示）
+
+| 入口 | 入口标签页（Tabs） |
+|---|---|
+| 商品市场 | 商品市场 |
+| 我的订单 | 我的订单 |
+| API Key 管理 | API Key 管理 |
+| 用量与账户 | 用量分析 / 企业账户/用量 |
+| 账单与结算 | 账单与充值 / 企业月结账单 |
+
+### 2.3 演示环境帮助入口
+
+| 入口 | 可见条件 | 路由 | 旧路由兼容 |
+|---|---|---|---|
+| 顶栏 ❓ 帮助 → 🧭 流程演示 | 仅演示环境（`/healthz` 返回 `demo:true`）显示菜单项；非演示环境仅提示“请在演示环境中查看流程演示”且路由不可达 | `/help/flow`（渲染原 `OpsFlowPage`，移除 S01–S08、SOW 第十八章/七大架构约束等开发期话术） | `/ops-flow` → `/help/flow`（演示环境；非演示环境按无权限处理） |
+
+## 3. 旧路由 → 新分组 / 入口 / 标签页 / 重定向路径（61 条逐条）
+
+说明：规范路径也是刷新/深链路径；`旧路径` 列即 `/{旧路由ID}`，启动或 `popstate` 时 `history.replaceState` 重定向到规范路径并保留 `?query` 与 `#hash`。括号中为合并/保留说明。
+
+### 3.1 经营概览与演示帮助（2 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| ops-overview | 运营总览 | 经营概览 | 经营总览 | 经营总览 | `/ops-overview` → `/overview` | 单页入口，页面标题/菜单统一为“经营总览”；移除页内“闭环流程演示”按钮（改由帮助入口） |
+| ops-flow | 闭环流程演示 | 帮助（演示环境） | 流程演示 | 流程演示 | `/ops-flow` → `/help/flow` | 迁出左侧菜单到演示帮助；保留原 `OpsFlowPage` 与 10 步流程、重置进度 |
+
+### 3.2 客户与销售（7 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| m2-customer | 客户 | 客户与销售 | 客户与商机 | 客户 | `/m2-customer` → `/customers/clients` | 新旧客户合并到单入口 Tab |
+| m2-opportunity | 商机 | 客户与销售 | 客户与商机 | 商机 | `/m2-opportunity` → `/customers/opportunities` | 合并 Tab；去除 P01 收集编号话术 |
+| m2-requirement | 需求录入与标准化 | 客户与销售 | 客户与商机 | 需求 | `/m2-requirement` → `/customers/requirements` | 合并 Tab；保留三规格标准化与模拟预览 |
+| ops-tenant | 企业客户管理 | 客户与销售 | 客户与商机 | 企业客户 | `/ops-tenant` → `/customers/enterprises` | 旧企业客户管理并入客户入口 Tab（仍仅平台运营可见） |
+| m2-quote | 报价模拟与草稿 | 客户与销售 | 报价与合同 | 报价 | `/m2-quote` → `/sales/quotes` | 与合同/项目同一入口，保留三情景模拟 |
+| m2-contract | 合同与开通 | 客户与销售 | 报价与合同 | 合同与开通 | `/m2-contract` → `/sales/contracts` | 合并 Tab；保留版本/签署/开通/续约/变更/终止 |
+| m2-project | 项目与权益 | 客户与销售 | 报价与合同 | 项目与权益 | `/m2-project` → `/sales/projects` | 合并 Tab；保留权益/额度查看 |
+
+### 3.3 商品与定价（7 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| goods-list | Token 商品管理 | 商品与定价 | 商品管理 | 商品管理 | `/goods-list` → `/catalog/products` | 入口主 Tab，保留旧商品 CRUD/上下架 |
+| m3-package | 套餐管理 | 商品与定价 | 商品管理 | 套餐与额度 | `/m3-package` → `/catalog/packages` | 合并 Tab；页面标题同步“套餐与额度”，保留套餐创建与额度查询 |
+| goods-package | 套餐管理 | 商品与定价 | 商品管理 | 商品套餐 | `/goods-package` → `/catalog/product-packages` | 与 m3-package 重名但功能不同（旧用量包），改名“商品套餐”Tab 保留 |
+| m2-price | 价格基础 | 商品与定价 | 价格与折扣 | 价格基础 | `/m2-price` → `/pricing/bases` | 合并 Tab；保留规则版本创建 |
+| goods-price | 定价管理 | 商品与定价 | 价格与折扣 | 定价管理 | `/goods-price` → `/pricing/management` | 合并 Tab；保留标准/阶梯/合同价与毛利测算 |
+| m3-price-publish | 价格发布 | 商品与定价 | 价格与折扣 | 价格发布 | `/m3-price-publish` → `/pricing/publish` | 合并 Tab；保留定时发布/冲突空档/回滚 |
+| m3-discount | 折扣授权 | 商品与定价 | 价格与折扣 | 折扣授权 | `/m3-discount` → `/pricing/discounts` | 合并 Tab；保留授权留痕与越权拒绝 |
+
+### 3.4 算力资源（3 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| res-cluster | 集群与资源池 | 算力资源 | 资源接入 | 集群与资源池 | `/res-cluster` → `/compute/cluster` | 与节点监控同入口；保留集群/资源池/适配器内部 Tab |
+| res-node | 节点监控 | 算力资源 | 资源接入 | 节点监控 | `/res-node` → `/compute/nodes` | 合并 Tab；保留隔离/恢复 |
+| m1-supply | 供应与试租 | 算力资源 | 供应与试租 | 供应与试租 | `/m1-supply` → `/supply/supply` | 单页入口；保留报价/需求/交付与费用内部 Tab 及真实「交付批次/交付验收」标识 |
+
+### 3.5 模型与质量（3 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| model-list | 模型仓库 | 模型与质量 | 模型仓库 | 模型仓库 | `/model-list` → `/models/repository` | 与模型评测同入口；保留模型/Tokenizer/生命周期内部 Tab |
+| model-eval | 模型评测 | 模型与质量 | 模型仓库 | 模型评测 | `/model-eval` → `/models/evaluation` | 合并 Tab；保留性能/质量评测 |
+| m1-quality | 配方与 QA 基线 | 模型与质量 | 配方与 QA | 配方与 QA | `/m1-quality` → `/quality/quality` | 单页入口；保留配方版本/测试运行/基线矩阵内部 Tab；去除“契约冻结项”话术 |
+
+### 3.6 产线管理（3 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| m1-line | 产线管理 | 产线管理 | 产线管理 | 产线管理 | `/m1-line` → `/production-line/lines` | 入口主 Tab；保留建设向导/列表/详情/扩缩容/验收投产/运维 |
+| model-deploy | 模型部署 | 产线管理 | 产线管理 | 模型部署 | `/model-deploy` → `/production-line/deploy` | 旧模型部署并入产线入口 Tab，保留原功能 |
+| model-endpoint | 推理服务 Endpoint | 产线管理 | 产线管理 | 推理服务 Endpoint | `/model-endpoint` → `/production-line/endpoints` | 合并 Tab；保留端点/上游配置/协议开放接口/在线测试 |
+
+### 3.7 计划与产能（6 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| m2-plan | 生产计划 | 计划与产能 | 生产计划 | 生产计划 | `/m2-plan` → `/planning/plans` | 与缓存压力测试同入口；保留计划/模拟/供需表内部 Tab |
+| m2-lowhit | 低命中压力 | 计划与产能 | 生产计划 | 缓存压力测试 | `/m2-lowhit` → `/planning/cache-stress` | **改名“缓存压力测试”**；页面标题/空态/提示/Toast 同步；保留计算/偏差记录功能 |
+| m2-capacity | 产能台账（按线/时窗） | 计划与产能 | 产能管理 | 产能台账 | `/m2-capacity` → `/capacity/ledger` | 产能入口主 Tab；保留台账/维护窗口 |
+| m2-reservation | 产能锁定 | 计划与产能 | 产能管理 | 产能锁定 | `/m2-reservation` → `/capacity/locks` | 合并 Tab；保留列表/详情/分片/移动/释放 |
+| m1-capacity | 容量管理 | 计划与产能 | 产能管理 | 容量管理 | `/m1-capacity` → `/capacity/snapshot` | 合并 Tab；保留容量快照、联合瓶颈、模拟数据标签 |
+| prod-capacity | 产能管理 | 计划与产能 | 产能管理 | 产能总览 | `/prod-capacity` → `/capacity/overview` | 旧产能页并入第 4 个 Tab，改名“产能总览”避免重名；保留旧生产能力展示 |
+
+### 3.8 生产调度（7 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| prod-realtime | 在线 Token 生产 | 生产调度 | 在线生产 | 在线 Token 生产 | `/prod-realtime` → `/dispatch/realtime` | 与请求追踪同入口；保留实时在线调用/用量冲正 |
+| m3-trace | 请求追踪 | 生产调度 | 在线生产 | 请求追踪 | `/m3-trace` → `/dispatch/trace` | 合并 Tab；保留请求 ID 追踪/尝试/成本授权展示 |
+| m3-batch | 批量任务 | 生产调度 | 批量任务 | 批量任务 | `/m3-batch` → `/dispatch/batch-tasks` | 入口主 Tab；保留提交/重试失败行/取消余行/结果下载 |
+| prod-batch | 批量 Token 生产 | 生产调度 | 批量任务 | 批量 Token 生产 | `/prod-batch` → `/dispatch/batch-legacy` | 旧批量生产并入批量任务入口 Tab；保留原 JSONL 批处理界面 |
+| prod-route | 智能调度 | 生产调度 | 智能调度 | 智能调度 | `/prod-route` → `/dispatch/routing` | 入口主 Tab；保留三级调度/商品路由展示 |
+| m3-policy | 策略版本 | 生产调度 | 智能调度 | 策略版本 | `/m3-policy` → `/dispatch/policies` | 合并 Tab；保留发布/摘要/权重/熔断/回滚 |
+| m3-replay | 路由回放 | 生产调度 | 智能调度 | 路由回放 | `/m3-replay` → `/dispatch/replay` | 合并 Tab；保留脱敏样本隔离回放/对比 |
+
+### 3.9 计量与结算（7 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| m3-usage | 用量查询 | 计量与结算 | 用量与费用 | 用量查询 | `/m3-usage` → `/settlement/usage` | 入口主 Tab；保留实测/估计/待核对挂账 |
+| m3-charge | 费用行 | 计量与结算 | 用量与费用 | 费用明细 | `/m3-charge` → `/settlement/fees` | **改名“费用明细”**；页面标题/查询标题/空态/导出选项/企业入口文案同步；保留冲正/尾差 |
+| m3-export | 导出 | 计量与结算 | 用量与费用 | 导出 | `/m3-export` → `/settlement/export` | 合并 Tab；保留用量/费用/账本导出（无密钥与正文） |
+| m3-account | 账户 | 计量与结算 | 账户管理 | 账户 | `/m3-account` → `/settlement/accounts` | 单页入口；保留三渠道账户与账本流水 |
+| m4-bill | 账单与保底月结 | 计量与结算 | 账单与对账 | 账单与保底月结 | `/m4-bill` → `/settlement/bills` | 账单入口主 Tab；保留账单/关账/调整/核销/开票 |
+| m3-reconcile | 对账差异 | 计量与结算 | 账单与对账 | 对账差异 | `/m3-reconcile` → `/settlement/reconciliation` | 合并 Tab；保留三渠道对账差异/内部抵消 |
+| m4-reconcile | 底座/渠道对账 | 计量与结算 | 账单与对账 | 底座/渠道对账 | `/m4-reconcile` → `/settlement/cost-reconciliation` | 合并 Tab；保留底座费用对账/差异项/发起对账 |
+
+### 3.10 成本与利润（2 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| m4-cost | 成本导入与分摊 | 成本与利润 | 成本导入与分摊 | 成本导入与分摊 | `/m4-cost` → `/cost/cost` | 单页入口；保留费用导入/成本期间/分摊/关账 |
+| m4-profit | 利润与多维下钻 | 成本与利润 | 利润与多维下钻 | 利润与多维下钻 | `/m4-profit` → `/profit/profit` | 单页入口；保留利润视图/多维下钻/缓存偏差 |
+
+### 3.11 系统管理（7 条）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| identity-factory | 工厂 | 系统管理 | 组织与权限 | 工厂 | `/identity-factory` → `/system/factory` | 组织入口主 Tab；保留工厂与身份上下文 |
+| identity-departments | 部门 | 系统管理 | 组织与权限 | 部门 | `/identity-departments` → `/system/departments` | 合并 Tab；保留部门管理 |
+| identity-members | 人员 | 系统管理 | 组织与权限 | 人员 | `/identity-members` → `/system/members` | 合并 Tab；保留成员关系 |
+| identity-roles | 角色与授权 | 系统管理 | 组织与权限 | 角色与授权 | `/identity-roles` → `/system/roles` | 合并 Tab；保留授权预览/新增/撤销 |
+| identity-audit | 审计日志 | 系统管理 | 审计日志 | 授权审计 | `/identity-audit` → `/system/audit` | 新旧两个审计页合并；身份/授权审计为主 Tab，保留变更前后值/traceId |
+| ops-audit | 审计日志 | 系统管理 | 审计日志 | 运营审计 | `/ops-audit` → `/system/audit/ops` | 合并 Tab；保留运营操作审计/详情抽屉 |
+| ops-alert | 告警中心 | 系统管理 | 告警中心 | 告警中心 | `/ops-alert` → `/system/alerts` | 单页入口；保留确认/全部确认/去处置 |
+
+### 3.12 企业控制台（7 条，仅企业/租户角色）
+
+| 旧路由 ID | 旧页面/标签 | 新分组 | 新入口 | 新标签页 | 旧路径 → 规范路径 | 决策/保留差异 |
+|---|---|---|---|---|---|---|
+| ent-market | 商品市场 | 企业控制台 | 商品市场 | 商品市场 | `/ent-market` → `/console/market` | 入口主 Tab；保留商品浏览/对比/采购/额度包 |
+| ent-order | 我的订单 | 企业控制台 | 我的订单 | 我的订单 | `/ent-order` → `/console/orders` | 单页入口；保留订单支付/取消/续费/详情 |
+| ent-key | API Key 管理 | 企业控制台 | API Key 管理 | API Key 管理 | `/ent-key` → `/console/keys` | 单页入口；保留密钥创建/重置/启停/白名单/API 文档 |
+| ent-usage | 用量分析 | 企业控制台 | 用量与账户 | 用量分析 | `/ent-usage` → `/console/usage` | 与 m3-ent-account 合并入口；保留多维用量/预算/额度 |
+| m3-ent-account | 企业控制台（账户/用量/费用） | 企业控制台 | 用量与账户 | 企业账户/用量 | `/m3-ent-account` → `/console/account-usage` | 合并 Tab；页面标题改“企业账户与用量”，保留账户/用量/费用/对账入口与服务支持 |
+| ent-bill | 账单与充值 | 企业控制台 | 账单与结算 | 账单与充值 | `/ent-bill` → `/console/bills` | 与月结账单合并入口；保留账单/费用明细/三方对账/发票/流水/充值 |
+| m4-ent-bill | 企业月结账单视图 | 企业控制台 | 账单与结算 | 企业月结账单 | `/m4-ent-bill` → `/console/monthly-bills` | 合并 Tab；标题改“企业月结账单”，保留保底进度/应付/支付/开票/调整明细（不展示内部机型成本） |
+
+合计：**61 条旧路由**全部有明确分组、入口、标签页与规范路径；其中 **7 个**企业控制台路由独立展示、**1 个**（`ops-flow`）迁到演示帮助。
+
+## 4. 合并 / 拆分决策
+
+| 决策 | 旧路由/页面 | 新归属与理由 |
+|---|---|---|
+| 合并 | m2-customer / m2-opportunity / m2-requirement / ops-tenant | 客户与商机同一入口，4 个 Tab 承接差异功能（客户主数据、商机要素、需求标准化、企业客户准入）；不丢任一功能 |
+| 合并 | m2-quote / m2-contract / m2-project | 销售链路同一入口（报价→合同开通→项目权益），保持字段/动作权限独立过滤 |
+| 合并 | goods-list / m3-package / goods-package | 商品与套餐同一入口；m3-package（套餐与额度）与 goods-package（商品套餐）保留为两个 Tab，避免重名且功能不丢失 |
+| 合并 | m2-price / goods-price / m3-price-publish / m3-discount | 价格基础与发布/折扣同属定价业务，4 个 Tab 保留完整定价能力 |
+| 合并 | res-cluster / res-node | 资源接入同一入口（集群/资源池、节点监控） |
+| 合并 | model-list / model-eval | 模型仓库与评测同属模型管理，2 个 Tab 保留 |
+| 合并 | m1-line / model-deploy / model-endpoint | 产线管理入口统一承接新产线与旧模型部署/推理服务，3 个 Tab 保留 |
+| 合并 | m2-plan / m2-lowhit | 生产计划与缓存压力测试同入口；低命中压力改名“缓存压力测试” |
+| 合并 | m2-capacity / m2-reservation / m1-capacity / prod-capacity | 产能管理入口承接台账/锁定/容量快照/旧产能总览 4 个 Tab；旧 prod-capacity 标签改“产能总览”避免重名 |
+| 合并 | prod-realtime / m3-trace | 在线生产与请求追踪同一入口 |
+| 合并 | m3-batch / prod-batch | 新批量任务与旧批量 Token 生产同一入口（批量任务主 Tab + 批量 Token 生产 Tab） |
+| 合并 | prod-route / m3-policy / m3-replay | 智能调度、策略版本、路由回放合并为调度入口 3 个 Tab |
+| 合并 | m3-usage / m3-charge / m3-export | 用量与费用入口 3 个 Tab；费用行改名“费用明细” |
+| 合并 | m4-bill / m3-reconcile / m4-reconcile | 账单与对账入口 3 个 Tab，按权限分别控制账单/渠道对账/底座对账 |
+| 合并 | identity-factory / identity-departments / identity-members / identity-roles | 组织与权限入口 4 个 Tab，保留各自动作权限（factory.read / department.manage / member.manage / grant.manage） |
+| 合并 | identity-audit / ops-audit | 系统管理“审计日志”入口双 Tab（授权审计 / 运营审计），权限分别为 identity `audit.read` 与 isOps，入口任一可达即展示 |
+| 合并 | ent-usage / m3-ent-account | 企业控制台“用量与账户”入口双 Tab |
+| 合并 | ent-bill / m4-ent-bill | 企业控制台“账单与结算”入口双 Tab |
+| 拆分/保留独立 Tab | 所有原页面内部 Tab（如供应报价/需求/交付、配方/测试/基线、商品/套餐、定价版本历史、账单详情等） | 原页面组件与内部交互不重写，作为入口内对应页面组件原样挂载，内部 Tab 保持不变 |
+| 保留单页 | ops-overview、m1-supply、m1-quality、m3-account、m4-cost、m4-profit、ent-market、ent-order、ent-key、ops-alert 等 | 无新旧重叠业务，直接作为单 Tab 入口 |
+| 迁出 | ops-flow | 流程演示迁至演示环境帮助入口，旧路由兼容跳转 `/help/flow` |
+
+## 5. 术语表与全局清理清单
+
+### 5.1 术语/标签对照（旧 → 新）
+
+| 旧文案/术语 | 新文案/术语 | 覆盖位置 |
+|---|---|---|
+| 费用行（菜单/页面标题/查询标题/空态/导出选项/企业入口） | 费用明细 | `nav.ts`、`m3/SettlementPages.tsx`、`m3/EnterprisePages.tsx`、`m3/common.tsx` 注释与导出选项 |
+| 低命中压力（菜单/标题/Toast/空态） | 缓存压力测试 | `nav.ts`、`m2/PlanningPages.tsx` |
+| 生产批次 M1 / 经营批次 M2 / 交付批次 M3 · xxx / 核算批次 M4 · xxx | 去除分组后缀与批次名；改为 11 个业务分组（经营概览…系统管理） | `nav.ts`、`App.tsx` 面包屑/导航、`m1~m4/index.ts` 注释 |
+| M0–M5 编号、M1/M2/M3/M4 徽章（🟦/bd） | 全部移除徽章与编号；页面内开发批次说明移除 | `nav.ts`、`App.tsx`、各页面 `M*Head` 描述 |
+| S01 算力资源接入系统 / S02 模型工厂 / S03 核心 / S04 商品化基础 / S06 / S07 / S08 安全审计 | 删除编号前缀，改写业务描述 | `pages/ComputeModelPages.tsx`、`ProdCatalogPages.tsx`、`EnterprisePages.tsx`、`OpsPages.tsx`、`nav.ts` FLOW |
+| P01 收集项 / T01 标准化规则 / T08 命中偏差 / T11 未知用量挂账 / T18 定时发布 / R6 §3.2.1 / T11·T13·T19·R5 | 删除测试/契约编号，改为业务文案（需求要素、命中偏差、未知用量挂账、定时发布等） | `m2/CustomerSalesPages.tsx`、`m2/PlanningPages.tsx`、`m3/*`、`m4/*` |
+| 契约冻结项 / 契约约定 / 冻结面 / grants / role_grant / admin 无隐式财务权 / 越权折扣 | 改为“必填校验项/默认规则/按授权展示/超出授权范围的折扣”等业务表述；权限动作标识（如 `customer.read`）仅保留在系统管理授权维护表格真实数据中 | `m1/QualityPages.tsx`、`m3/RoutingPages.tsx`、`m3/PricingPages.tsx`、`m3/SettlementPages.tsx`、`m3/common.tsx`、`m4/*`、`identity/IdentityPages.tsx` |
+| 后端未接线 / 端点未接线 / 不伪造 / 不伪造数据 | 改为“暂未接入/暂无数据/可稍后重试或调整筛选条件” | `m2/*`、`m3/*`、`m4/*` |
+| 闭环流程演示 / 业务闭环 / 闭环引导 / 业务闭环流程演示 | 迁到演示帮助“流程演示”；顶栏移除“闭环引导”与 flowbar | `App.tsx`、`pages/OpsPages.tsx`、`nav.ts` |
+| 真实 Go 后端 / Go 后端已连接 · SSE 实时 / SSE 已暂停/重连中 / 暂停 SSE / 开启 SSE | 改为“实时数据已连接 / 实时连接已暂停，重连中 / 暂停实时更新 / 开启实时更新”等业务文案 | `App.tsx` 顶栏与侧栏底部 |
+| 切换真实 JWT 演示身份 / 已切换真实 JWT 会话 | 改为“切换演示身份 / 已切换演示身份” | `App.tsx` |
+| 重置测试数据 / 平台内存与持久化快照已重置为初始基线 | 改为“重置演示数据 / 演示数据已重置为初始状态” | `App.tsx` |
+| 正在连接 Token 工厂 Go 服务… | 正在连接平台服务… | `App.tsx` 登录前加载 |
+| Mock 算力底座 / 内置 Mock 模拟 / Mock 模拟 | 模拟算力底座 / 内置模拟 / 模拟模式 | `pages/ComputeModelPages.tsx`、`ProdCatalogPages.tsx` |
+| 幂等计量与账务入账 / 幂等 Usage / 幂等 UsageEvent / 幂等 usageKey/businessKey | 保留业务含义但文案改为计量入账、用量记录、同一请求重放不重复扣费等；技术字段名仍可在数据表中展示 | `ProdCatalogPages.tsx`、`EnterprisePages.tsx`、`m3/EnterprisePages.tsx` |
+| 实时对账中心 desc=自动比对 Gateway 请求日志、幂等 UsageEvent 与计费明细 | 自动比对推理网关请求日志、用量记录与计费明细 | `pages/EnterprisePages.tsx` |
+| 企业控制台（账户/用量/费用） | 企业账户与用量 | `m3/EnterprisePages.tsx`、`nav.ts` |
+| 企业月结账单视图（企业财务角色） | 企业月结账单（页面标题）/ 企业月结账单 Tab | `m4/EnterpriseConsolePages.tsx`、`nav.ts` |
+| 套餐管理（m3） | 套餐与额度（保留 goods-package 为“商品套餐”） | `m3/PricingPages.tsx`、`nav.ts` |
+| 产能管理（旧 prod-capacity） | 产能总览（新入口“产能管理”下 Tab） | `nav.ts` |
+| 固定成交价（contractFixed） / 缺口 shortfall / 输入输出比 | 去除括号内英文契约字段名，保留业务中文（固定成交价、缺口） | `m2/CustomerSalesPages.tsx`、`m2/common.tsx` |
+| 成本导入/成本期间/分摊（sourceId 去重, deduplicated, provisional, abnormal, internalEliminated, totals, unallocated, drill.cacheDeviations） | 改为单据号去重、暂估/未知不填零、内部收入抵消、守恒核对、未归属/未分配、缓存偏差等业务文案 | `m4/CostProfitPages.tsx`、`m4/ReconciliationPages.tsx`、`m4/SettlementBillPages.tsx` |
+| 账单明细 itemKey / refLineId / offset / billPeriodId / businessKey 等表格标题 | 改为明细键、引用原行、核销记录、出账周期等；字段键仍作为数据展示（mono 列） | `m4/SettlementBillPages.tsx`、`m4/ReconciliationPages.tsx` |
+
+### 5.2 全局清理范围（逐文件）
+
+- `web/src/nav.ts`：重写导航注册表（11 组固定顺序、企业控制台独立、Tabs、旧路由/规范路径映射、流程演示 FLOW 去除 S01–S08/内部术语）；无任何 M/S 编号徽章。
+- `web/src/App.tsx`：分组可折叠（`button` + `aria-expanded/aria-controls`，当前组自动展开，空组不渲染）；合并入口 Tabs 与面包屑（组/入口/Tab）；路径路由（`pushState/popstate/replaceState`，旧路径重定向保留 query/hash）；角色落首页；演示帮助入口；SSE 文案/连接状态/登录加载/重置数据/身份切换文案清理；移除 flowbar/闭环引导。
+- `web/src/pages/OpsPages.tsx`：经营总览移除“闭环流程演示”入口按钮；流程演示页改名为帮助内“流程演示”，删除 SOW 第十八章/七大架构约束与 S06/S07/S08 标题；审计描述去编号。
+- `web/src/pages/ComputeModelPages.tsx`：S01/S02 标题改业务描述；Mock 文案改“模拟”；方案/接口描述保留真实 OpenAI 兼容协议。
+- `web/src/pages/ProdCatalogPages.tsx`：S03/S04 标题、实时计量/模拟底座/SSE 文案清理。
+- `web/src/pages/EnterprisePages.tsx`：S06 注释清理；三口径/对账/Usage/Gateway/哈希说明业务化。
+- `web/src/identity/IdentityPages.tsx`：工厂/角色/审计页描述去除 M0 与 role_grant/接口路径话术；授权数据列保留动作名（真实权限数据）。
+- `web/src/m1/**`：页面描述去掉 API/权限后缀；“契约冻结项”改“压测必填参数”；“M1 子集”改基础口径；保留真实「交付批次/交付验收/联合验收/验收投产/试租」标识与模拟数据标签。
+- `web/src/m2/**`：客户/商机/需求/报价/合同/项目/计划/产能描述去掉 API/权限/编号；低命中压力全部改缓存压力测试；M2 批次注释清理；保留模拟/只读模拟标签。
+- `web/src/m3/**`：费用行全部改费用明细；页面描述去掉 GET 接口/权限/编号；企业页去 M3/M4 边界与“不伪造”；Pricing 去 T18/越权审批话术；路由/批量回放去测试编号/契约话术；common 的 M4 边界提示、审批/财务权提示业务化。
+- `web/src/m4/**`：账单/对账/成本/利润/企业月结描述去除 M4/M4-C/接口/契约字段名话术；空态“后端未接线/不伪造”清理；保留财务金额显示授权守卫（默认隐藏 + “显示金额”开关）。
+- `web/src/styles.css`：新增可折叠分组 header、聚焦可见样式、帮助下拉、窄屏（≤900px）抽屉导航/遮罩与移动端布局；保留原视觉风格与组件。
+- 说明：组件/函数内部标识符（如 `M1Tag`、`M1Head`、`M2Head`、`M3Status`、`M4Head`、`useM1Write`）未重命名以避免跨文件大范围重写；它们不出现在界面文案中。
+
+## 6. 兼容 / 授权 / 字段边界
+
+1. **旧路由兼容**：61 条旧路径 `/{旧路由ID}` 在启动、刷新、直接深链、浏览器前进/后退（`popstate`）时均可解析；命中后重定向到对应规范 Tab 路径并保留 `?query`/`#hash`；未命中路径不扩权，按“当前权限无法访问此页面”展示。
+2. **参数/详情/刷新保持**：查询参数在旧→新重定向中保留（冒烟验证 `/m3-charge?requestId=nav-smoke&x=1` → `/settlement/fees?requestId=nav-smoke&x=1`）；刷新规范路径 `/settlement/fees` 保持页面与 Tab；页面内详情仍是原组件状态/抽屉，不丢功能。
+3. **面包屑**：显示 `分组 / 入口 / 标签页`（多 Tab 入口）或 `分组 / 入口`（单 Tab），流程演示显示 `帮助 / 流程演示`。
+4. **角色与首页**：
+   - 演示环境 `platform_admin` 自动登录后落 `/overview`；企业角色（`tid` 或 `enterprise_admin/developer/tenant_admin/tenant_finance`）仅渲染“企业控制台”并落首个可达入口（如 `/console/market`）；内部角色（如 finance/planner）落其首个可达 Tab（冒烟实测 finance → `/sales/contracts`，planner → `/customers/requirements`），无任何可达菜单时显示既有提示。
+   - 无权限显式深链（如 admin 访问 `/m2-customer`）：保留既有“当前权限无法访问此页面”提示，不自动跳转绕过。
+5. **权限不变**：入口/Tab 可见性仍由原 `identityActions/m1Actions/m2Actions/m3Actions/m4Actions/actionReadable/factoryAccess` 判定，无新增 action、无放宽；合并入口只显示当前用户可达的 Tab（例如 finance 的“用量与费用”显示 3 个 Tab；admin 无 `billing.read` 时不显示费用明细 Tab）。企业控制台对内部非运营角色直接深链也拒绝（不扩权/不泄露）。
+6. **字段白名单/敏感字段**：金额/成本/利润仍通过 `MoneyCell`、`GuardedAmount`、`canSeeFinance`、`显示金额（已获财务分授）` 默认隐藏控制；请求追踪/用量/账单/对账字段按后端返回与既有前端守卫展示，未因合并新增字段或放宽导出。
+
+## 7. 验证记录
+
+### 7.1 构建
+
+```bash
+cd web && npm run build
+# tsc -b && vite build：PASS（70 modules，dist/assets JS 671.62KB / gzip 172.81KB；chunk 体积 warning 为既有）
+```
+
+复用了现有 `web/node_modules`，未执行 `npm install` 变更锁定依赖；未改写 `backend/**` 或 `data/`。
+
+### 7.2 真实浏览器冒烟（临时 DATA_DIR + 临时二进制）
+
+启动（未读写仓库 `data/`）：
+
+```bash
+cd backend && go build -o /tmp/tf-nav-smoke-bin/token-factory ./cmd/server
+rm -rf /tmp/tf-nav-smoke-data && mkdir -p /tmp/tf-nav-smoke-data
+DATA_FILE=/tmp/tf-nav-smoke-data/state.json OBJECT_DIR=/tmp/tf-nav-smoke-data/objects \
+  WEB_DIST_DIR=$PWD/../web/dist PORT=18181 APP_ENV=development ENABLE_DEMO=true \
+  /tmp/tf-nav-smoke-bin/token-factory &
+```
+
+使用临时 CDP 脚本（未修改 QA 脚本，复用 `web/tests/browser/cdp.mjs` 的 headless Chrome 驱动，临时用户/授权只写入临时库）执行 **30 项断言，30/30 PASS**：
+
+- admin 自动登录落 `/overview`；11 组按固定顺序渲染；导航/经营总览无 M0–M5/S01–S08/批次/契约/闭环/费用行/低命中压力等开发期文案；
+- 分组折叠/展开（含键盘 Space 激活 `button` 与 `aria-expanded`）、空分组不渲染；窄屏 390px 无横向溢出且抽屉导航可打开；
+- `/ops-flow` → `/help/flow`，流程演示不在主菜单，仅演示帮助菜单项可见；面包屑 `帮助 / 流程演示`；
+- `/m3-charge?requestId=nav-smoke&x=1` → `/settlement/fees?requestId=nav-smoke&x=1`，finance 下渲染“费用明细”，用量与费用入口 Tabs 为 `用量查询/费用明细/导出`，切换 Tab 更新 URL 与页面；
+- `/m4-bill` → `/settlement/bills`，账单与对账入口 3 个 Tab，财务金额显示开关存在；内部非运营角色直接深链企业控制台被拒绝；
+- planner 落有权页面，`/m2-lowhit` → `/planning/cache-stress`（页面显示“缓存压力测试”），`/m1-supply` → `/supply/supply` 且保留真实「交付批次」；
+- 企业视角切换后仅“企业控制台”一组，隐藏工厂内部组，落 `/console/market`；`/ent-bill` → `/console/bills` 合并 Tab；
+- **全部 61 条旧路由** 经 `pushState + popstate` 验证均重定向到规范 Tab 路径；分组别名 `/customers` → `/customers/clients`；admin 未授权旧路由 `/m2-customer` 显示既有拒绝提示。
+
+## 8. 遗留风险 / 未覆盖项 / 需后端与 QA 注意
+
+### 需 QA 注意（既有脚本断言需更新）
+
+1. **导航标签/结构变化**：旧脚本 `clickNav('费用行')` 需改 `clickNav('费用明细')`（或先点入口“用量与费用”再点 Tab）；`低命中压力/成本导入与分摊/账单与保底月结/底座/渠道对账` 等现在是合并入口内 Tab，需先点击分组入口（如“账单与对账”“成本导入与分摊”本身仍是入口可直接点）或通过新路径深链；`经营批次 M2`/`M1` 等断言应改为业务分组与入口；`客户/商机/需求/报价/合同与开通/项目与权益/产能台账/产能锁定/价格基础/价格发布` 等标签从左侧移到 Tab；`供应与试租`、`配方与 QA`、`产线管理`、`容量管理`、`企业月结账单视图`（现标题“企业月结账单”）等需按新映射核对。
+2. **角色切换按钮文案已兼容保留** `运营视角 (admin)` / `企业视角 (国信证券)`；企业视角高亮按角色类型判定。
+3. **样式类名保留**：`.nav-item`、`.tabs`、`.page-head`、`.card` 等保持，新增 `.entry-tabs`、`.gt-btn`、`.help-menu`、`.side-mask`、`.mobile-only`；旧测试 `clickNav` 搜索 `.nav-item, .fs, .tabs button...` 仍可用（`.fs`/flowbar 已移除）。
+4. **仍存在真实技术/业务标识**：系统管理授权维护表格中的动作码（`customer.read`、`bill.close` 等）、接口协议文档中的 `/v1/models`、`/v1/chat/completions` 等为管理员/开发者必需的真实标识；算力供应页的 `交付批次 ID`、`交付验收`、`验收投产`、`联合验收`，商品/生产/模拟标签（`模拟数据`、`只读模拟/回放`）、财务 `冻结金额` 为必须保留的真实业务词。
+5. **需后端/QA 关注（本次未改 backend）**：
+   - 本次合并入口/Tab 纯前端路由层实现，未新增后端端点；若后续需要把新规范路径服务端直接重定向或支持 `/help/flow` 后端直达，需要部署层 SPA fallback（现状已对非 `/api/`、`/v1/` 返回 `index.html`，无需改后端）。
+   - M5 报告登记的后端缺口仍在（`/bill-periods`、`/bills/{id}/lines|payments|invoices`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations` 独立 GET 缺失、`GET /api/v2/bills` 无 `enterpriseId` 过滤），本次未新增依赖；合并后的账单/成本/利润页继续沿用现有容错空态。
+   - 企业控制台入口按角色互斥展示（企业/租户只看控制台，内部非运营角色直链控制台拒绝），若后续需要平台运营代客查看企业页，已保留 `isOps` 直链访问；前端未改可授动作表。
+   - 原 `web/tests/`/QA 专用脚本未修改（按任务约束）；QA 复验请按 §7.2 新路径/新文案更新选择器，并可用新规范路径直接深链做刷新与权限断言。
+
+### 未覆盖项/已知风险
+
+- 旧浏览器脚本中依赖旧标题/旧标签的断言（如 `费用行`、`低命中压力`、按旧 M1/M2 分组文本定位）未在本次修改（任务禁止改 QA 脚本），预计需 QA 按本清单更新；这不是产品功能回归。
+- 本次未逐一进行 61 页的写操作按钮级回归（仅做构建、路由重定向、各组合并 Tab/代表页面渲染、权限/字段开关、响应式与键盘冒烟）；既有 M0–M5 业务逻辑/组件未重写，写链沿用原实现。
+- 规范路径/旧路径的重定向基于浏览器 History API，依赖部署层 SPA fallback（已验证本地 Go 服务 `WEB_DIST_DIR` 支持；若采用其他静态服务器，需同样配置 fallback 到 `index.html`）。
+- 未修改 `web/index.html` 标题/静态资源文案（已是“Token 工厂管理平台”）；未修改 `backend/**`、未推送远端、未删除 worktree、未读写仓库 `data/`。

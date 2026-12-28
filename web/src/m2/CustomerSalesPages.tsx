@@ -1,4 +1,4 @@
-// M2 经营与商务：客户、商机、需求录入与标准化、报价模拟与草稿、价格基础。
+// 客户与销售：客户、商机、需求、报价模拟、价格基础。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card, Field, KpiCard, Modal, StatusTag } from '../components/ui';
@@ -43,7 +43,7 @@ export function CustomerPage({ notify }: PageProps) {
 
   return (
     <>
-      <M2Head title="客户" desc="客户渠道、归属与销售本人过滤 · /api/v2/customers · customer.read" />
+      <M2Head title="客户" desc="客户渠道、归属与销售本人过滤" />
       <Card title="新建客户" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 180 }} placeholder="客户名称" onChange={e => setF({ name: e.target.value })} />
@@ -102,7 +102,7 @@ export function OpportunityPage({ notify }: PageProps) {
         growthHint: f.growthHint, isolation: f.isolation, ttft: f.ttft, outputSpeed: f.outputSpeed,
         probability: f.probability || undefined, reason: f.reason,
       }, { idempotencyKey: keyRef.current || (keyRef.current = genIdempotencyKey()) });
-      keyRef.current = ''; notify('已创建商机（P01 收集完成）', 'ok'); setOpen(false); load();
+      keyRef.current = ''; notify('已创建商机', 'ok'); setOpen(false); load();
     } catch (e) { notify(errText(e) + (isConflict(e) ? '（可重试）' : ''), isConflict(e) ? 'warn' : 'err'); }
     finally { setBusy(false); }
   };
@@ -110,7 +110,7 @@ export function OpportunityPage({ notify }: PageProps) {
 
   return (
     <>
-      <M2Head title="商机" desc="P01 收集：并发/上下文/峰值/时窗/隔离/模型/TTFT/输出速度/增长 · /api/v2/opportunities · opportunity.read" actions={<button className="btn pri" onClick={() => setOpen(true)}>＋ 新建商机</button>} />
+      <M2Head title="商机" desc="商机要素：并发/上下文/峰值/时窗/隔离/模型/TTFT/输出速度/增长" actions={<button className="btn pri" onClick={() => setOpen(true)}>＋ 新建商机</button>} />
       <Card title="商机列表" desc="按状态筛选" noPad>
         <div className="flex gap8 wrap" style={{ padding: '10px 14px' }}>
           <select className="inp" value={status} onChange={e => setStatus(e.target.value)}>
@@ -119,7 +119,7 @@ export function OpportunityPage({ notify }: PageProps) {
           </select>
         </div>
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="🎯" title="暂无商机" desc="点击「新建商机」录入 P01 收集项" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="🎯" title="暂无商机" desc="点击「新建商机」录入需求要素" />}
         {items && items.length > 0 && (
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>客户</th><th>模型</th><th className="num">峰值</th><th>时窗</th><th>隔离</th><th>TTFT/输出速度</th><th>概率</th><th>状态</th></tr></thead>
@@ -129,7 +129,7 @@ export function OpportunityPage({ notify }: PageProps) {
           </table></div>
         )}
       </Card>
-      <Modal open={open} title="新建商机（P01 收集项）" size="lg" onClose={() => setOpen(false)} footer={<><button className="btn" onClick={() => setOpen(false)}>取消</button><button className="btn pri" disabled={busy} onClick={create}>创建</button></>}>
+      <Modal open={open} title="新建商机" size="lg" onClose={() => setOpen(false)} footer={<><button className="btn" onClick={() => setOpen(false)}>取消</button><button className="btn pri" disabled={busy} onClick={create}>创建</button></>}>
         <div className="grid2">
           <Field label="客户 customerId" req><input className="inp w-full" value={f.customerId} onChange={e => P({ customerId: e.target.value })} /></Field>
           <Field label="归属销售 salesId"><input className="inp w-full" value={f.salesId} onChange={e => P({ salesId: e.target.value })} /></Field>
@@ -153,7 +153,7 @@ export function OpportunityPage({ notify }: PageProps) {
 
 /* ---------- 需求录入与标准化 ---------- */
 
-/** T01 标准化规则：三种输入 → 相同双维。derivation 记录来源，ruleVersion 记录规则版本。 */
+/** 需求标准化：三种输入统一为双维；记录折算来源与规则版本。 */
 function normalize(src: RequirementInput): ServiceSpec {
   let inputTps = 0, outputTps = 0;
   if (src.kind === 'independent') { inputTps = src.inputTps || 0; outputTps = src.outputTps || 0; }
@@ -165,7 +165,7 @@ function normalize(src: RequirementInput): ServiceSpec {
     inputTps = (src.units || 0) * (src.unitInputTps || 0);
     outputTps = (src.units || 0) * (src.unitOutputTps || 0);
   }
-  return { inputTps, outputTps, derivation: src.kind, ruleVersion: 'M2-T01-v1' };
+  return { inputTps, outputTps, derivation: src.kind, ruleVersion: 'v1' };
 }
 
 export function RequirementPage({ notify, go }: PageProps) {
@@ -200,7 +200,7 @@ export function RequirementPage({ notify, go }: PageProps) {
   const preview = () => {
     const s = normalize(src);
     setSpec(s);
-    // 尝试后端标准化（只读模拟），未接线时回退本地折算预览。
+    // 尝试读取标准化结果（只读模拟），不可用时回退本地折算预览。
     m2Simulate<ServiceSpec>('/api/v2/requirements/normalize', { source: src })
       .then(remote => { setSpec(remote || s); setSaveSim(false); })
       .catch(() => { setSpec(s); setSaveSim(true); });
@@ -219,7 +219,7 @@ export function RequirementPage({ notify, go }: PageProps) {
 
   return (
     <>
-      <M2Head title="需求录入与标准化" desc="三种商务规格 → 相同双维（独立 50k/10k · 比例 5:1 · 10×5k/1k），保留原始规格与折算来源/规则版本 · /api/v2/requirements · requirement.read" />
+      <M2Head title="需求录入与标准化" desc="三种商务规格 → 相同双维（独立 50k/10k · 比例 5:1 · 10×5k/1k），保留原始规格与折算来源/规则版本" />
       <Card title="需求录入（三规格其一）" className="mb16">
         <div className="flex-c gap8" style={{ marginBottom: 12 }}>
           <button className={`btn sm ${kind === 'independent' ? 'pri' : ''}`} onClick={() => setS({ kind: 'independent' })}>独立吞吐</button>
@@ -248,7 +248,7 @@ export function RequirementPage({ notify, go }: PageProps) {
         </div>
       </Card>
 
-      {saveSim && <div className="alert warn"><span className="ai">⚠️</span><div>后端未接线，以下为<b>本地折算预览</b>（规则 vM2-T01-v1），仅用于交互演示，不落库。</div></div>}
+      {saveSim && <div className="alert warn"><span className="ai">⚠️</span><div>当前为<b>模拟折算预览</b>，仅用于核对折算结果，保存后才会正式生效。</div></div>}
 
       {spec && (
         <Card title="标准化预览（双维）" className="mb16">
@@ -322,7 +322,7 @@ export function QuotePage({ notify }: PageProps) {
 
   return (
     <>
-      <M2Head title="报价模拟与草稿" desc={`三种缓存情景（交期/成本/毛利/假设/缺口/有效期）· ${SIM_NOTE} · /api/v2/quotes · quote.read（成本/毛利单独授权）`}
+      <M2Head title="报价模拟与草稿" desc={`三种缓存情景（交期/成本/毛利/假设/缺口/有效期）· ${SIM_NOTE}`}
         actions={<label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示成本/毛利（已获财务分授）</label>} />
       <Card title="报价模拟" desc="输入需求与价格版本，输出三种缓存情景；只读模拟不占用产能、不落业务态" className="mb16">
         <div className="flex gap8 wrap">
@@ -337,7 +337,7 @@ export function QuotePage({ notify }: PageProps) {
       <ErrorBox err={err} />
       {sim && scenarios && <div className="alert info"><span className="ai">ℹ️</span><div><SimTag /> 以下报价为<b>缓存情景投影</b>，未占用产能、未落业务态。</div></div>}
 
-      {scenarios && scenarios.length === 0 && <EmptyBox icon="🧮" title="无可行情景" desc="三种缓存情景均无解（可查看缺口 shortfall）" />}
+      {scenarios && scenarios.length === 0 && <EmptyBox icon="🧮" title="无可行情景" desc="三种缓存情景均无解（可查看缺口）" />}
 
       {scenarios && scenarios.length > 0 && (
         <div className="grid3">
@@ -374,7 +374,7 @@ export function QuotePage({ notify }: PageProps) {
 
 /* ---------- 价格基础 ---------- */
 
-const RULE_KIND: Record<string, string> = { standard: '标准价', contractFixed: '固定成交价', agreement: '协议价', discount: '折扣', timeOfUse: '分时价(留M3)', tier: '阶梯价(留M3)' };
+const RULE_KIND: Record<string, string> = { standard: '标准价', contractFixed: '固定成交价', agreement: '协议价', discount: '折扣', timeOfUse: '分时价', tier: '阶梯价' };
 
 export function PricePage({ notify }: PageProps) {
   const [items, setItems] = useState<PriceBase[] | null>(null);
@@ -404,19 +404,19 @@ export function PricePage({ notify }: PageProps) {
 
   return (
     <>
-      <M2Head title="价格基础" desc="SKU 价格基础版本与 rules（固定价关闭额外折扣）· 定时生效/阶梯执行留 M3 · /api/v2/prices · price.read" actions={<button className="btn pri" onClick={() => setOpen(true)}>＋ 新建价格基础</button>} />
+      <M2Head title="价格基础" desc="SKU 价格基础版本与规则（固定成交价关闭额外折扣）" actions={<button className="btn pri" onClick={() => setOpen(true)}>＋ 新建价格基础</button>} />
       <Card title="价格基础列表" noPad>
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="💰" title="暂无价格基础" desc="创建 SKU 价格版本（price.read 授权）" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="💰" title="暂无价格基础" desc="创建 SKU 价格版本" />}
         {items && items.length > 0 && (
           <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>SKU</th><th>版本</th><th>规则</th><th className="num">输入价</th><th className="num">命中价</th><th className="num">输出价</th><th>待定(M3)</th><th>状态</th></tr></thead>
+            <thead><tr><th>SKU</th><th>版本</th><th>规则</th><th className="num">输入价</th><th className="num">命中价</th><th className="num">输出价</th><th>执行方式</th><th>状态</th></tr></thead>
             <tbody>{items.map(p => (
               <tr key={p.id}>
                 <td className="cell-main">{p.skuCode}</td><td className="mono">{p.version}</td>
                 <td className="sub">{p.rules.map(r => RULE_KIND[r.kind] || r.kind).join('、')}</td>
                 <td className="num">{p.rules[0]?.inputRate || '-'}</td><td className="num">{p.rules[0]?.hitRate || '-'}</td><td className="num">{p.rules[0]?.outputRate || '-'}</td>
-                <td className="sub">{p.rules.some(r => r.kind === 'timeOfUse' || r.kind === 'tier' || r.effectiveAt || r.stepFrom) ? (<span className="tag warn">留 M3</span>) : '-'}</td>
+                <td className="sub">{p.rules.some(r => r.kind === 'timeOfUse' || r.kind === 'tier' || r.effectiveAt || r.stepFrom) ? (<span className="tag warn">待发布</span>) : '-'}</td>
                 <td><StatusTag status={p.status} /></td>
               </tr>
             ))}</tbody>
@@ -439,8 +439,8 @@ export function PricePage({ notify }: PageProps) {
           <Field label="折扣 discount" hint={isFixed ? '固定成交价关闭额外折扣' : undefined}><input className="inp w-full" disabled={isFixed} value={f.discount} onChange={e => P({ discount: e.target.value })} /></Field>
           <Field label="原因 reason" req><input className="inp w-full" value={f.reason} onChange={e => P({ reason: e.target.value })} /></Field>
         </div>
-        {isFixed && <div className="alert warn"><span className="ai">⚠️</span><div>固定成交价（contractFixed）将<b>关闭额外折扣</b>。</div></div>}
-        <div className="sub mt8">定时生效（effectiveAt）、分时（timeOfUse）、阶梯执行（stepFrom）字段已预留，执行留 M3；M2 仅做报价/合同价格基础与权限动作底座。</div>
+        {isFixed && <div className="alert warn"><span className="ai">⚠️</span><div>固定成交价将<b>关闭额外折扣</b>。</div></div>}
+        <div className="sub mt8">定时生效、分时与阶梯价请在「价格发布」中配置与发布。</div>
       </Modal>
     </>
   );

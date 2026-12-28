@@ -1,5 +1,5 @@
-// M3 页面共享 UI：复用 m1/common（分页/幂等/空态/错误态/风险确认）与 m2/common（财务守卫/只读模拟标签）。
-// 新增 M3 专属：用量来源标签、账户渠道标签、尝试结果标签、费用行状态、流式部分交付/中断提示。
+// 页面共享 UI：分页、空态/错误态、风险确认、财务守卫与只读模拟标签。
+// 专属组件：用量来源标签、账户渠道标签、尝试结果标签、费用明细状态、流式部分交付/中断提示。
 import React from 'react';
 import { fmt } from '../api';
 import {
@@ -62,7 +62,7 @@ export function OutcomeTag({ outcome, partial }: { outcome: string; partial?: bo
   );
 }
 
-/* ---------------- 费用行状态（pending/posted/reversed + 冲正引用） ---------------- */
+/* ---------------- 费用明细状态（待入账/已入账/已冲正 + 冲正引用） ---------------- */
 
 const CHARGE_STATUS: Record<string, { tone: string; label: string }> = {
   pending: { tone: 'warn', label: '待入账' },
@@ -143,21 +143,21 @@ export function CoverageNote({ hits, total }: { hits?: number; total?: number })
 
 /* ---------------- 越权/无审批任务提示 ---------------- */
 
-export function NoApprovalNote({ text = '授权变更留痕，无审批任务；越权折扣拒绝且不产生审批任务。' }: { text?: string }) {
+export function NoApprovalNote({ text = '授权变更全程留痕；超出授权范围的折扣将被拒绝。' }: { text?: string }) {
   return <div className="sub">📋 {text}</div>;
 }
 
-/* ---------------- M4 边界提示（月结账单/成本分摊留 M4） ---------------- */
+/* ---------------- 跨模块入口提示 ---------------- */
 
 export function M4BoundaryNote() {
-  return <div className="alert info"><span className="ai">ℹ️</span><div>企业月结账单生成、保底补差、成本分摊与利润在 M4 交付；此处仅展示 M3 已交付的账户/用量/费用/流水可核对数据，不伪造账单。</div></div>;
+  return <div className="alert info"><span className="ai">ℹ️</span><div>企业月结账单与保底补差请前往「账单与对账」查看，成本分摊与利润请前往「成本与利润」查看；此处展示当前可核对的账户、用量、费用与流水。</div></div>;
 }
 
 /* ---------------- 金额列守卫（财务分授） ---------------- */
 
 /** 十进制金额展示：授权展示，未授权隐藏。 */
 export function MoneyCell({ canSee, value, currency = 'CNY' }: { canSee: boolean; value?: string; currency?: string }) {
-  if (!canSee) return <span className="sub" title="需成本/金额单独授权（admin 无隐式财务权）">🔒 已隐藏</span>;
+  if (!canSee) return <span className="sub" title="需成本/金额单独授权">🔒 已隐藏</span>;
   if (value === undefined || value === null || value === '') return <span className="mono">-</span>;
   return <span className="mono">{currency === 'CNY' ? '¥' : currency + ' '}{fmt(value)}</span>;
 }

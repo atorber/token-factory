@@ -1,4 +1,4 @@
-// M2 合同与开通：合同列表/创建/详情、版本追加、签署、开通（分片/锁定/冲突）、续约、变更、终止；项目开通与权益/额度。
+// 合同与开通：合同列表/创建/详情、版本追加、签署、开通（分片/锁定/冲突）、续约、变更、终止；项目开通与权益/额度。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card, Field, Modal, StatusTag } from '../components/ui';
@@ -42,7 +42,7 @@ export function ContractPage({ notify }: PageProps) {
     try {
       const c = await m2Get<Contract>(`/api/v2/contracts/${id}`);
       setDetail({ contract: c });
-      // 服务项与版本后端未挂独立 GET 时静默空态；由详情页兜底。
+      // 服务项与版本无数据时静默空态，由详情页兜底。
       m2List<ServiceItem>(`/api/v2/contracts/${id}/service-items`).then(r => setDetail(d => ({ ...(d || {}), serviceItems: r.items }))).catch(() => {});
       m2List<ContractVersion>(`/api/v2/contracts/${id}/versions`).then(r => setDetail(d => ({ ...(d || {}), versions: r.items }))).catch(() => {});
     } catch (e) { notify(errText(e), 'err'); }
@@ -131,7 +131,7 @@ export function ContractPage({ notify }: PageProps) {
 
   return (
     <>
-      <M2Head title="合同与开通" desc="合同全生命周期：版本追加/签署/开通/续约/变更/终止 · /api/v2/contracts · contract.read（金额/成本单独授权）"
+      <M2Head title="合同与开通" desc="合同全生命周期：版本追加/签署/开通/续约/变更/终止"
         actions={<button className="btn pri" onClick={() => setOpen(true)}>＋ 新建合同</button>} />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 12 }}>
@@ -273,7 +273,7 @@ export function ProjectPage({ notify }: PageProps) {
 
   return (
     <>
-      <M2Head title="项目与权益" desc="项目开通、权益与额度查看 · /api/v2/projects · entitlement.read（本租户授权项目）" actions={<button className="btn pri" onClick={() => setOpen(true)}>＋ 开通项目</button>} />
+      <M2Head title="项目与权益" desc="项目开通、权益与额度查看" actions={<button className="btn pri" onClick={() => setOpen(true)}>＋ 开通项目</button>} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 12 }}>
         <Card title="项目列表" noPad>
           <ErrorBox err={err} />

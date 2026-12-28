@@ -149,7 +149,7 @@ export function QualityPage({ notify }: PageProps) {
 
   return (
     <>
-      <M1Head title="配方与 QA 基线" desc="配方版本、测试运行与报告、基线矩阵与发布/停用 · /api/v2/recipes · /api/v2/baseline-runs · /api/v2/baselines" />
+      <M1Head title="配方与 QA 基线" desc="配方版本、测试运行与报告、基线矩阵与发布/停用" />
       <div className="tabs">
         {([['recipes', '配方版本'], ['tests', '测试运行'], ['baselines', '基线矩阵']] as [Tab, string][]).map(([k, t]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t}</button>
@@ -252,7 +252,7 @@ export function QualityPage({ notify }: PageProps) {
               )}
             </div>
             <div>
-              <Card title="发起压测" desc="必填字段为契约冻结项">
+              <Card title="发起压测" desc="以下为压测必填参数">
                 <input className="inp w-full mb8" placeholder="配方版本 ID recipeVersionId" value={recipeId} onChange={e => setRecipeId(e.target.value)} />
                 <input className="inp w-full mb8" placeholder="报告 ID（已有则直接查询）" value={runId} onChange={e => setRunId(e.target.value)} />
                 <div className="flex gap8">

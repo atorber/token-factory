@@ -1,5 +1,4 @@
-// M4 核算批次领域类型 · 与 docs/v2/contracts/M4-CONTRACTS.md §2.1 及
-// backend/internal/domain/m4.go 冻结字段一致。
+// 账单、成本与利润领域类型（字段与后端接口一致）。
 // 金额/系数以十进制字符串交换；Token/吞吐/次数为非负整数（int64）；时间窗左闭右开。
 // 禁止裸 input/output/key/token 键（敏感字段守卫 §2.4）——用量一律复合名
 // inputTokens/hitTokens/missTokens/outputTokens，键一律 businessKey/itemKey。
@@ -13,7 +12,7 @@ export interface M4Metadata {
   actorId: string;
 }
 
-/* ==================== M4-B 账单/保底/核销/开票 ==================== */
+/* ==================== 账单/保底/核销/开票 ==================== */
 
 export interface SettlementBill extends M4Metadata {
   billPeriodId: string;
@@ -40,7 +39,7 @@ export interface BillLine extends M4Metadata {
   itemKey: string;              // 行唯一键（幂等）
   contractId?: string;
   serviceItemId?: string;
-  floorGroupId?: string;        // 复用 M2 FloorGroup.ID
+  floorGroupId?: string;        // 合同保底组 ID
   refLineId?: string;           // 冲正引用原行（不改历史）
   amount: string;
   currency: string;
@@ -127,11 +126,11 @@ export interface BillDetail {
   adjustments: BillAdjustment[];
 }
 
-/* ==================== M4-B 底座/渠道对账 ==================== */
+/* ==================== 底座/渠道对账 ==================== */
 
 export interface CostReconciliationItem {
   kind: string;                 // charge | cost | internal | provisional | unknown
-  itemKey: string;              // 批次/资源行/费用行引用
+  itemKey: string;              // 批次/资源行/费用明细引用
   expectedAmount?: string;      // 底座费用
   actualAmount: string;         // 导入费用
   diff?: string;                // 差异（缺成本 "unknown"，不填零）
@@ -144,11 +143,11 @@ export interface CostReconciliation extends M4Metadata {
   periodStart: string;
   periodEnd: string;
   items?: CostReconciliationItem[];
-  internalEliminated?: string;  // 内部收入抵消合计
+  internalEliminated?: string;
   status: string;               // running | balanced | unbalanced
 }
 
-/* ==================== M4-C 成本：导入/分摊/期间 ==================== */
+/* ==================== 成本：导入/分摊/期间 ==================== */
 
 export interface CostSource extends M4Metadata {
   sourceKind: string;           // lease | resource | internal
@@ -229,7 +228,7 @@ export interface CostPeriod extends M4Metadata {
   status: string;               // estimated → imported → allocated → verified → closed
 }
 
-/* ==================== M4-C 分析：利润/下钻/末期调整/缓存偏差 ==================== */
+/* ==================== 分析：利润/下钻/末期调整/缓存偏差 ==================== */
 
 export interface ProfitView extends M4Metadata {
   period: string;
@@ -241,7 +240,7 @@ export interface ProfitView extends M4Metadata {
   l3Cost: string;               // L2 + 授权/研发/运维/销售/管理
   grossProfit: string;          // 收入 − L2
   fullCostProfit: string;       // 收入 − L3
-  internalEliminated?: string;  // 内部交易抵消
+  internalEliminated?: string;
   status: string;               // open | closed
 }
 
@@ -302,7 +301,7 @@ export interface CacheDeviation extends M4Metadata {
 }
 
 /* ==================== 后端 analytics 实际响应形状（已实现面） ====================
- * 与 M4-CONTRACTS §4.1 冻结面不同：GET /api/v2/profits 与 /api/v2/profits/drill 均
+ * GET /api/v2/profits 与 /api/v2/profits/drill 均
  * 返回**单对象**（非 {items,nextCursor} 分页）。前端按此实际形状解析。
  */
 

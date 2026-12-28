@@ -12,7 +12,7 @@ const BOTTLENECK: Record<string, { tone: 'info' | 'brand' | 'warn' | 'err'; labe
   mixed: { tone: 'err', label: '联合瓶颈 (min P/D/KV)' },
 };
 
-// 仅用于【模拟数据】预览，后端未接线时的可交互示例，明确标注，不落库、不对外。
+// 仅用于【模拟数据】预览的可交互示例，明确标注，不落库、不对外。
 const SIM_SNAPSHOT: CapacitySnapshot = {
   id: 'sim-snapshot', factoryId: 'factory-default', revision: 1,
   createdAt: '', updatedAt: '', actorId: '',
@@ -46,7 +46,7 @@ export function CapacityPage({ notify }: PageProps) {
 
   return (
     <>
-      <M1Head title="容量管理" desc="产线容量快照：输入/输出 Token/s、联合瓶颈、可售净额与场景切换 · /api/v2/capacity" />
+      <M1Head title="容量管理" desc="产线容量快照：输入/输出 Token/s、联合瓶颈、可售净额与场景切换" />
       <Card title="读取容量快照" desc="按产线 ID 读取（lineId, scenario, start, end）联合瓶颈与可售净额" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 280 }} placeholder="产线 ID" value={lineId} onChange={e => setLineId(e.target.value)} />
@@ -58,7 +58,7 @@ export function CapacityPage({ notify }: PageProps) {
         </div>
       </Card>
 
-      {sim && <div className="alert warn"><span className="ai">⚠️</span><div><M1Tag kind="mock" /> 以下为<b>模拟数据</b>，仅用于预览页面布局与交互，不代表真实底座；未接后端时不会发起计费或占用产能。</div></div>}
+      {sim && <div className="alert warn"><span className="ai">⚠️</span><div><M1Tag kind="mock" /> 以下为<b>模拟数据</b>，仅用于预览页面布局与交互，不代表真实底座；不会发起计费或占用产能。</div></div>}
 
       <ErrorBox err={err || null} />
       {!err && !cur && !loading && (
@@ -71,7 +71,7 @@ export function CapacityPage({ notify }: PageProps) {
             <KpiCard label="输入吞吐" value={cur.inputTps.toLocaleString()} unit="Token/s" />
             <KpiCard label="输出吞吐" value={cur.outputTps.toLocaleString()} unit="Token/s" />
             <KpiCard label="可售净额·输入" value={cur.sellableInputTps.toLocaleString()} unit="Token/s"
-              extra={<span>基础供给净额 = 可承诺 − 相交锁定量（M1 子集）</span>} />
+              extra={<span>基础供给净额 = 可承诺 − 相交锁定量</span>} />
             <KpiCard label="可售净额·输出" value={cur.sellableOutputTps.toLocaleString()} unit="Token/s" />
           </div>
 

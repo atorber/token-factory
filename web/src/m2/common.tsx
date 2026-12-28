@@ -1,4 +1,4 @@
-// M2 页面共享 UI：仅薄封装 + M2 专属组件；通用分页/幂等/空态/错误态复用 m1/common。
+// 页面共享 UI：薄封装 + 专属组件；通用分页/空态/错误态复用公共组件。
 import React from 'react';
 import { fmt } from '../api';
 import {
@@ -60,13 +60,13 @@ export function ConflictBox({ c }: { c: CapacityConflict }) {
     <div className="alert err">
       <span className="ai">⛔</span>
       <div>
-        <b>产能冲突 CAPACITY_CONFLICT</b>
+        <b>产能冲突</b>
         <div className="sub mt8">
           最早不足时段：{c.start ? new Date(c.start).toLocaleString('zh-CN') : '-'} ~ {c.end ? new Date(c.end).toLocaleString('zh-CN') : '-'}
         </div>
         <div className="mt8">
           <table className="tbl">
-            <thead><tr><th>维度</th><th className="num">需要 required</th><th className="num">可用 available</th><th className="num">缺口 shortfall</th></tr></thead>
+            <thead><tr><th>维度</th><th className="num">需求量</th><th className="num">可用量</th><th className="num">缺口</th></tr></thead>
             <tbody>
               <tr><td>输入 Token/s</td><td className="num">{fmt(c.required.inputTps)}</td><td className="num">{fmt(c.available.inputTps)}</td><td className="num" style={{ color: 'var(--err)' }}>{fmt(c.shortfall.inputTps)}</td></tr>
               <tr><td>输出 Token/s</td><td className="num">{fmt(c.required.outputTps)}</td><td className="num">{fmt(c.available.outputTps)}</td><td className="num" style={{ color: 'var(--err)' }}>{fmt(c.shortfall.outputTps)}</td></tr>
@@ -92,12 +92,12 @@ export function GuardedAmount({ canSee, value, unit }: { canSee: boolean; value?
 export const RISK_TEMPLATES: Record<string, { action: string; impacts: string[]; confirmLabel: string }> = {
   terminate: {
     action: '终止合同并释放全部锁定产能',
-    impacts: ['释放该合同名下所有产能锁定（分片回 idle）', '服务项/权益随之失效（不可恢复）', '写审计，需操作人确认与原因'],
+    impacts: ['释放该合同名下所有产能锁定（分片回 idle）', '服务项/权益随之失效（不可恢复）', '操作留痕，需操作人确认与原因'],
     confirmLabel: '确认终止并释放',
   },
   release: {
     action: '释放产能锁定（分片回 idle）',
-    impacts: ['释放锁定分片回空闲状态并解除合同保障占用', '解除后该时段产能可被其他合同抢占', '写审计，需操作人确认与原因'],
+    impacts: ['释放锁定分片回空闲状态并解除合同保障占用', '解除后该时段产能可被其他合同抢占', '操作留痕，需操作人确认与原因'],
     confirmLabel: '确认释放',
   },
   change: {

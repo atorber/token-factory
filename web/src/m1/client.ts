@@ -1,4 +1,4 @@
-// M1 API 客户端 · 按 §4 冻结面封装 JSON / Bearer / 分页 cursor~limit / Idempotency-Key / If-Match。
+// API 客户端：JSON / Bearer / 分页 cursor~limit / Idempotency-Key / If-Match。
 // 底层复用 api.ts 的 apiV2（已带 Bearer、Content-Type、Idempotency-Key、If-Match:"revision" 引号格式与 403 回调）。
 import { apiV2, apiFetch, genIdempotencyKey, ApiError, type Paged } from '../api';
 

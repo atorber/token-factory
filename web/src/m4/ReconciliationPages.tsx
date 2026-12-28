@@ -1,4 +1,4 @@
-// M4-B 底座/渠道对账：对账列表/发起、差异项（暂估 provisional/缺成本未知不填零）、
+// 底座/渠道对账：对账列表/发起、差异项（暂估 provisional/缺成本未知不填零）、
 // 底座费用 vs 导入费用、内部收入合并抵消数据、差异明细与追踪。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
@@ -43,7 +43,7 @@ export function ReconciliationPage({ notify }: PageProps) {
 
   return (
     <>
-      <M4Head title="底座/渠道对账" desc="对账列表/发起、差异项（暂估 provisional/缺成本未知不填零）、底座费用 vs 导入费用、内部收入合并抵消 · /api/v2/cost-reconciliations · reconciliation.*" />
+      <M4Head title="底座/渠道对账" desc="对账列表/发起、差异项（暂估、缺成本未知不填零）、底座费用与导入费用核对、内部收入合并抵消" />
       <Card title="查询/发起对账" className="mb16" actions={<label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示金额（已获财务分授）</label>}>
         <div className="flex gap8 wrap">
           <select className="inp" value={channel} onChange={e => setChannel(e.target.value)}>
@@ -56,9 +56,9 @@ export function ReconciliationPage({ notify }: PageProps) {
           <button className="btn pri" onClick={load}>查询</button>
           <button className="btn" onClick={() => setCreateOpen(true)}>发起对账</button>
         </div>
-        <div className="sub mt8">底座费用（M1 交付/试租/分配）与费用导入按批次核对；缺费用显示「暂估」（provisional），缺成本显示「未知」且不填零（diff="unknown"）；内部收入合并抵消数据（internalEliminated）。</div>
+        <div className="sub mt8">底座费用（算力交付、试租与分配）与费用导入按批次核对；缺费用显示「暂估」，缺成本显示「未知」且不填零；内部收入合并抵消数据单列。</div>
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="⚖️" title="暂无底座/渠道对账" desc="后端未接线或不存在对账（/api/v2/cost-reconciliations 未接线或空态）。" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="⚖️" title="暂无底座/渠道对账" desc="暂无对账数据，可稍后重试或调整筛选条件。" />}
         {items && items.length > 0 && items.map(r => (
           <Card title={`${r.channel} · ${r.periodStart.slice(0, 10)} ~ ${r.periodEnd.slice(0, 10)}`} key={r.id} className="mt8" noPad>
             <div className="flex-c gap8" style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
@@ -68,7 +68,7 @@ export function ReconciliationPage({ notify }: PageProps) {
             </div>
             {r.items && r.items.length > 0 && (
               <div className="tbl-wrap"><table className="tbl">
-                <thead><tr><th>类型</th><th>差异项 itemKey</th><th className="num">底座费用 expected</th><th className="num">导入费用 actual</th><th className="num">差异 diff</th><th>备注</th></tr></thead>
+                <thead><tr><th>类型</th><th>差异项</th><th className="num">底座费用</th><th className="num">导入费用</th><th className="num">差异</th><th>备注</th></tr></thead>
                 <tbody>{r.items.map((it, i) => (
                   <tr key={i}>
                     <td><span className="tag ghost">{it.kind}</span></td>
@@ -87,7 +87,7 @@ export function ReconciliationPage({ notify }: PageProps) {
 
       <RiskModal
         open={createOpen}
-        risk={{ action: `发起底座/渠道对账（${cf.channel}）`, impacts: ['按批次核对底座费用与导入费用', '差异项：缺费用暂估、缺成本未知不填零', '写审计，需操作人确认与原因'], confirmLabel: '确认发起' }}
+        risk={{ action: `发起底座/渠道对账（${cf.channel}）`, impacts: ['按批次核对底座费用与导入费用', '差异项：缺费用暂估、缺成本未知不填零', '操作留痕，需操作人确认与原因'], confirmLabel: '确认发起' }}
         reason={cf.reason}
         busy={busy}
         onReason={v => setCf({ ...cf, reason: v })}

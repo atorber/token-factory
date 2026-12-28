@@ -1,9 +1,9 @@
-// M4-C 成本与利润（对齐后端已实现面）：
+// 成本与利润：
 // - 成本页：费用导入（POST /api/v2/costs/import，sourceId 去重/重复导入返回 status=deduplicated）、
 //   成本期间（GET /api/v2/cost-periods，预估→已导入→已分摊→已核对→已关账）、费用桶与 L1/L2/L3
-//   （GET /api/v2/costs）。（分摊规则/分摊结果后端无独立 GET 列表端点，此处明确标注，不伪造。）
+//   （费用条目与成本期间）。分摊规则与分摊结果按汇总展示。
 // - 利润/下钻页：GET /api/v2/profits 与 GET /api/v2/profits/drill 均为**单对象**（非 {items} 分页），
-//   缓存偏差内嵌于 drill.cacheDeviations；末期调整后端无独立端点（明确空态/缺口），不伪造数据。
+//   缓存偏差内嵌于下钻结果；末期调整无独立清单时显示空态。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card, Field, Modal } from '../components/ui';
@@ -18,8 +18,8 @@ import type {
 } from './types';
 
 // 后端 analytics.dimensionKey 实际支持：bucket | resourceBatch | resourceGroup。
-// 其余契约维度（time/customer/contract/sales/channel/product/model/machine/line/policy/peakValley）
-// 后端尚未实现，默认回退为按 bucket 聚合（归 M4-C 缺口，不在此伪造）。
+// 其余分析维度（时间/客户/合同/销售/渠道/商品/模型/机型/产线/策略/峰谷）
+// 暂未提供时默认回退为按费用桶聚合。
 const DRILL_DIMENSIONS = [
   { v: '', label: '默认（bucket 费用桶）' },
   { v: 'bucket', label: 'bucket 费用桶' },
@@ -71,7 +71,7 @@ export function CostPage({ notify }: PageProps) {
       }, { slot }, notify);
       if (res) {
         keyRef.current = '';
-        notify(res.status === 'deduplicated' ? '重复单据：sourceId 已存在，未新增（deduplicated）' : '费用导入成功', res.status === 'deduplicated' ? 'warn' : 'ok');
+        notify(res.status === 'deduplicated' ? '重复单据：该单据已导入，未新增记录' : '费用导入成功', res.status === 'deduplicated' ? 'warn' : 'ok');
         setImpOpen(false); setImpF({ ...impF, reason: '' }); load();
       }
     } finally { setBusy(false); }
@@ -88,12 +88,12 @@ export function CostPage({ notify }: PageProps) {
 
   return (
     <>
-      <M4Head title="成本导入 / 成本期间 / 分摊" desc="费用导入（sourceId 去重/重复导入标记 deduplicated）、成本期间（预估→已导入→已分摊→已核对→已关账、零产量单位成本空/闲置保留/未归属异常池）、费用桶与 L1/L2/L3 · GET /api/v2/costs · cost.*" />
-      <Card title="费用导入（sourceId 去重）" className="mb16" actions={<>
+      <M4Head title="成本导入 / 成本期间 / 分摊" desc="费用导入（单据去重）、成本期间（预估→已导入→已分摊→已核对→已关账、零产量单位成本空/闲置保留/未归属异常池）、费用桶与 L1/L2/L3" />
+      <Card title="费用导入（单据去重）" className="mb16" actions={<>
         <label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示成本（已获财务分授）</label>
         <button className="btn pri" onClick={() => setImpOpen(true)}>导入费用</button>
       </>}>
-        <div className="sub mb8">同单据 sourceId 重复导入不新增（响应 status=deduplicated 计数不加）；缺费用「暂估」（provisional，不填零）、缺成本「未知不填零」。</div>
+        <div className="sub mb8">同一单据号重复导入不会新增记录；缺费用按「暂估」展示，缺成本显示「未知」且不填零。</div>
         <ErrorBox err={err} />
       </Card>
 
@@ -109,8 +109,8 @@ export function CostPage({ notify }: PageProps) {
           </select>
           <button className="btn" onClick={load}>查询</button>
         </div>
-        <div className="sub mb8">每个资源时间份额只归一个桶（未归属进异常池 abnormal）；L1/L2/L3 累计展示、禁止跨层相加（R6 §3.2.1）。</div>
-        {entries && entries.length === 0 && !err && <EmptyBox icon="🧮" title="暂无费用条目" desc="费用条目端点未接线或空态；导入费用后按批次/资源组/重叠时间拆分归集。" />}
+        <div className="sub mb8">每个资源时间份额只归一个桶（未归属进异常池）；L1/L2/L3 累计展示，禁止跨层相加。</div>
+        {entries && entries.length === 0 && !err && <EmptyBox icon="🧮" title="暂无费用条目" desc="暂无费用条目；导入费用后按批次/资源组/重叠时间拆分归集。" />}
         {entries && entries.length > 0 && (
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>层级</th><th>费用桶</th><th>单据</th><th className="num">金额</th><th>资源批次/组</th><th>状态</th></tr></thead>
@@ -125,7 +125,7 @@ export function CostPage({ notify }: PageProps) {
         <div className="flex gap8 wrap mb8">
           <span className="sub">零产量单位成本为空（unitCost 空）、整笔费用仍归属（闲置保留 idle）；关账后差额入调整期（末期调整，不改历史关账）。</span>
         </div>
-        {periods && periods.length === 0 && <div className="sub">暂无成本期间（端点未接线或空态）。</div>}
+        {periods && periods.length === 0 && <div className="sub">暂无成本期间数据。</div>}
         {periods && periods.length > 0 && (
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>期间</th><th className="num">开始</th><th className="num">结束</th><th className="num">单位成本</th><th>状态机</th><th></th></tr></thead>
@@ -149,12 +149,12 @@ export function CostPage({ notify }: PageProps) {
             ))}</tbody>
           </table></div>
         )}
-        <div className="sub mt8">请求权重分摊 w = U×a + H×b + O×c（U=missTokens, H=hitTokens, O=outputTokens），同池分摊 = 可分费用 × w/Σw；分摊结果由 POST /api/v2/costs/allocate 响应返回，后端无独立 GET 列表端点（规则版本/分摊结果详单归 M4-C，此处不伪造）。</div>
+        <div className="sub mt8">请求权重分摊 w = U×a + H×b + O×c（U=未命中、H=命中、O=输出 Token），同池分摊 = 可分费用 × w/Σw；分摊结果按批次与期间汇总展示。</div>
       </Card>
 
       <RiskModal
         open={!!op}
-        risk={{ action: `成本期间关账（${opF.costPeriodId}）`, impacts: ['关账后差额入调整期（末期调整，不改历史关账）', '重关按已存在分摊结果幂等', '写审计，需操作人确认与原因'], confirmLabel: '确认关账' }}
+        risk={{ action: `成本期间关账（${opF.costPeriodId}）`, impacts: ['关账后差额入调整期（末期调整，不改历史关账）', '重关按已存在分摊结果幂等', '操作留痕，需操作人确认与原因'], confirmLabel: '确认关账' }}
         reason={opF.reason}
         busy={busy}
         onReason={v => setOpF({ ...opF, reason: v })}
@@ -162,21 +162,21 @@ export function CostPage({ notify }: PageProps) {
         onConfirm={(r) => doClose(r)}
       />
 
-      <Modal open={impOpen} title="导入费用 · sourceId 去重" size="sm" onClose={() => setImpOpen(false)} footer={<>
+      <Modal open={impOpen} title="导入费用 · 单据去重" size="sm" onClose={() => setImpOpen(false)} footer={<>
         <button className="btn" onClick={() => setImpOpen(false)}>取消</button>
         <button className="btn pri" disabled={busy || !impF.sourceId.trim()} onClick={() => doImport(impF.reason || '用户导入')}>导入</button>
       </>}>
-        <Field label="单据号 sourceId（去重锚点）" req hint="同一 sourceId 重复导入不新增（deduplicated 标记）">
+        <Field label="单据号（去重锚点）" req hint="同一单据号重复导入不会新增记录">
           <input className="inp w-full" value={impF.sourceId} onChange={e => setImpF({ ...impF, sourceId: e.target.value })} placeholder="如 INV-2026-12001" />
         </Field>
-        <Field label="总额（十进制字符串，空=缺费用暂估）" req><input className="inp w-full" value={impF.amount} onChange={e => setImpF({ ...impF, amount: e.target.value })} placeholder="300" /></Field>
+        <Field label="总额（留空表示暂估）" req><input className="inp w-full" value={impF.amount} onChange={e => setImpF({ ...impF, amount: e.target.value })} placeholder="300" /></Field>
         <Field label="费用期间（左闭右开，可选）">
           <div className="flex gap8">
             <input className="inp" style={{ width: 180 }} type="datetime-local" value={impF.periodStart} onChange={e => setImpF({ ...impF, periodStart: e.target.value })} />
             <input className="inp" style={{ width: 180 }} type="datetime-local" value={impF.periodEnd} onChange={e => setImpF({ ...impF, periodEnd: e.target.value })} />
           </div>
         </Field>
-        <Field label="操作原因（审计必填）"><textarea className="inp w-full" rows={2} value={impF.reason} onChange={e => setImpF({ ...impF, reason: e.target.value })} /></Field>
+        <Field label="操作原因"><textarea className="inp w-full" rows={2} value={impF.reason} onChange={e => setImpF({ ...impF, reason: e.target.value })} /></Field>
       </Modal>
     </>
   );
@@ -219,8 +219,8 @@ export function ProfitPage({ notify }: PageProps) {
 
   return (
     <>
-      <M4Head title="利润 L2/L3 / 多维下钻 / 缓存偏差" desc="收入/L1/L2/L3/生产毛利/完全成本利润（收入为零利润率空）· 多维分析（未归属/未分配明示、含非请求项回到总额）· 缓存偏差仅分析（内嵌 drill）· GET /api/v2/profits 与 /api/v2/profits/drill（单对象，非分页）· profit.read/analytics.read" />
-      <Card title="经营视图（GET /api/v2/profits · 单对象）" className="mb16" actions={<label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示成本/利润（已获财务分授）</label>}>
+      <M4Head title="利润 L2/L3 / 多维下钻 / 缓存偏差" desc="收入/L1/L2/L3/生产毛利/完全成本利润（收入为零利润率空）· 多维分析（未归属/未分配明示，含非请求项回到总额）· 缓存偏差仅分析" />
+      <Card title="经营视图" className="mb16" actions={<label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示成本/利润（已获财务分授）</label>}>
         <div className="flex gap8 wrap mb8">
           <input className="inp" style={{ width: 140 }} placeholder="期间 period" value={period} onChange={e => setPeriod(e.target.value)} />
           <button className="btn pri" onClick={load}>查询</button>
@@ -236,25 +236,25 @@ export function ProfitPage({ notify }: PageProps) {
               <div className="kpi"><div className="kl">完全成本利润率</div><div className="kv">{marginPct(prof.fullCostMargin)}</div></div>
             </div>
             <div className="mt12"><div className="sub mb8">成本层级（L1/L2/L3 累计展示，禁止跨层相加）</div>{layerValues && <LayerBar l1={layerValues[0]} l2={layerValues[1]} l3={layerValues[2]} />}</div>
-            {prof.internalEliminated !== '' && Number(prof.internalEliminated) !== 0 && <div className="sub mt8">内部收入抵消 internalEliminated：<MoneyCell canSee={canSeeFinance} value={prof.internalEliminated} /></div>}
+            {prof.internalEliminated !== '' && Number(prof.internalEliminated) !== 0 && <div className="sub mt8">内部收入抵消：<MoneyCell canSee={canSeeFinance} value={prof.internalEliminated} /></div>}
           </>
-        ) : !err && <EmptyBox icon="📊" title="暂无利润视图" desc="后端未接线或不存在利润数据（零样本/无数据）。" />}
+        ) : !err && <EmptyBox icon="📊" title="暂无利润视图" desc="暂无利润数据（零样本/无数据）。" />}
       </Card>
 
-      <Card title="多维下钻（GET /api/v2/profits/drill · 单对象）" className="mb16">
+      <Card title="多维下钻" className="mb16">
         <div className="flex gap8 wrap mb8">
           <select className="inp" value={dimension} onChange={e => setDimension(e.target.value)}>
             {DRILL_DIMENSIONS.map(d => <option key={d.v} value={d.v}>{d.label}</option>)}
           </select>
           <button className="btn" onClick={load}>下钻</button>
-          <span className="sub">每维含非请求项后须回到工厂总额（totals 守恒）；未归属/未分配明示（unallocated）。</span>
+          <span className="sub">每维含非请求项后须回到工厂总额（守恒核对）；未归属/未分配单独标注。</span>
         </div>
         {totals && (
           <div className="alert info mb8"><span className="ai">🧮</span>
             <div>守恒核对（工厂总额）：收入 <MoneyCell canSee={canSeeFinance} value={totals.revenue} /> · L1 <MoneyCell canSee={canSeeFinance} value={totals.l1Cost} /> · L2 <MoneyCell canSee={canSeeFinance} value={totals.l2Cost} /> · L3 <MoneyCell canSee={canSeeFinance} value={totals.l3Cost} />{Number(totals.internalEliminated) !== 0 && <> · 内部抵消 <MoneyCell canSee={canSeeFinance} value={totals.internalEliminated} /></>}</div>
           </div>
         )}
-        {rows.length === 0 && !err && <EmptyBox icon="📐" title="暂无多维下钻数据" desc="/api/v2/profits/drill 已接线但无数据（rows=[]）；导入费用后按维度聚合。" />}
+        {rows.length === 0 && !err && <EmptyBox icon="📐" title="暂无多维下钻数据" desc="暂无可下钻数据；导入费用后按维度聚合。" />}
         {rows.length > 0 && (
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>维度</th><th>值</th><th className="num">收入</th><th className="num">L1</th><th className="num">L2</th><th className="num">L3</th><th className="num">生产毛利</th><th className="num">完全成本利润</th><th>未归属</th></tr></thead>
@@ -278,7 +278,7 @@ export function ProfitPage({ notify }: PageProps) {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
         <Card title="缓存偏差（仅分析指标、不入账 · 内嵌 drill）">
           <AnalysisOnlyNote />
-          {deviations.length === 0 && <div className="sub">暂无缓存偏差（同流量/同机型/同租价计划 vs 实际；由 drill.cacheDeviations 返回）。</div>}
+          {deviations.length === 0 && <div className="sub">暂无缓存偏差（同流量/同机型/同租价计划与实际对比）。</div>}
           {deviations.length > 0 && (
             <div className="tbl-wrap"><table className="tbl">
               <thead><tr><th>机型</th><th className="num">计划成本</th><th className="num">实际成本</th><th className="num">偏差</th><th>状态</th></tr></thead>
@@ -289,8 +289,8 @@ export function ProfitPage({ notify }: PageProps) {
           )}
         </Card>
         <Card title="末期调整 / 亏损保留（引用原行、不改历史关账）">
-          <div className="sub">末期调整（FinalPeriodAdjustment）后端无独立清单端点；调整单/迟到用量/退款在「账单与保底月结」详情内（引用原行 refLineId、不改历史关账）。此缺口归 M4-C。</div>
-          <div className="sub mt8">下钻口径：请求/非请求分录、分摊来源（POST /costs/allocate 响应）、成本层级（L1/L2/L3）、缓存偏差（drill.cacheDeviations）、闲置（idle）、末期调整（不改历史关账）。</div>
+          <div className="sub">末期调整、迟到用量与退款请在「账单与对账 · 账单与保底月结」详情内处理（引用原行，不改历史关账）。</div>
+          <div className="sub mt8">下钻口径：请求/非请求分录、分摊来源、成本层级（L1/L2/L3）、缓存偏差、闲置、末期调整（不改历史关账）。</div>
         </Card>
       </div>
     </>

@@ -1,4 +1,4 @@
-// M1 页面共享 UI：分页列表 hook、幂等写 hook、高风险确认、演示标签、命中率零分母约定。
+// 页面共享 UI：分页列表 hook、幂等写 hook、高风险确认、模拟/暂估标签、命中率零分母约定。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { genIdempotencyKey } from '../api';
 import { m1List, m1Write, errText } from './client';

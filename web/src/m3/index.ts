@@ -1,4 +1,4 @@
-// M3（交付批次）页面出口，由 App.tsx 挂载路由。
+// 生产调度与计量结算页面出口，由 App.tsx 挂载路由。
 export { TracePage, BatchPage, PolicyPage, ReplayPage } from './RoutingPages';
 export { PricePublishPage, DiscountPage, PackagePage } from './PricingPages';
 export { UsagePage, ChargePage, AccountPage, ReconciliationPage, ExportPage } from './SettlementPages';

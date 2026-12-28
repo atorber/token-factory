@@ -112,7 +112,7 @@ export function LinePage({ notify }: PageProps) {
 
   return (
     <>
-      <M1Head title="产线管理" desc="混合/分离建设向导、产线列表与详情、独立扩缩容与高风险运维 · /api/v2/lines" />
+      <M1Head title="产线管理" desc="混合/分离建设向导、产线列表与详情、独立扩缩容与高风险运维" />
       <div className="tabs">
         {([['build', '建设向导'], ['lines', '产线列表']] as [Tab, string][]).map(([k, t]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t}</button>

@@ -4,7 +4,7 @@ import { AlertBar, Card, Drawer, Field, HBarList, KpiCard, Modal, ProgressBar, S
 import { BarChart, DonutChart, LineChart, Sparkline } from '../components/Charts';
 import type { PageProps } from './ComputeModelPages';
 
-/* ==================== S06 商品市场 ==================== */
+/* ==================== 商品市场 ==================== */
 export function EntMarketPage({ go, notify }: PageProps) {
   const [data, setData] = useState<any>(null);
   const [kw, setKw] = useState('');
@@ -176,7 +176,7 @@ export function EntMarketPage({ go, notify }: PageProps) {
   );
 }
 
-/* ==================== S06 我的订单 ==================== */
+/* ==================== 我的订单 ==================== */
 export function EntOrderPage({ go, notify }: PageProps) {
   const [data, setData] = useState<any>(null);
   const [status, setStatus] = useState('all');
@@ -276,7 +276,7 @@ export function EntOrderPage({ go, notify }: PageProps) {
   );
 }
 
-/* ==================== S06 API Key 管理 ==================== */
+/* ==================== API Key 管理 ==================== */
 export function EntKeyPage({ notify }: PageProps) {
   const [keys, setKeys] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
@@ -333,7 +333,7 @@ export function EntKeyPage({ notify }: PageProps) {
       <div className="page-head">
         <div>
           <div className="ph-t">API Key 管理</div>
-          <div className="ph-d">完整密钥仅创建/重置时展示一次，后端仅保存 SHA-256 不可逆哈希；支持商品级授权、IP 白名单与 RPM/TPM 限流</div>
+          <div className="ph-d">完整密钥仅创建/重置时展示一次，平台仅保存不可逆摘要，不保存明文密钥；支持商品级授权、IP 白名单与 RPM/TPM 限流</div>
         </div>
         <div className="ph-a">
           <button className="btn" onClick={() => setDocOpen(true)}>📖 API 接入文档</button>
@@ -439,7 +439,7 @@ for chunk in resp:
 
       <Modal open={!!revealedKey} title="请立即保存您的完整 API Key" size="sm" onClose={() => setRevealedKey('')}
         footer={<button className="btn pri" onClick={() => setRevealedKey('')}>我已妥善保存</button>}>
-        <AlertBar type="ok">关闭弹窗后将无法再次查看明文密钥，平台仅保存 SHA-256 哈希。</AlertBar>
+        <AlertBar type="ok">关闭弹窗后将无法再次查看明文密钥，平台仅保存不可逆摘要。</AlertBar>
         <div className="flex-c gap8">
           <input className="inp f1 mono" readOnly value={revealedKey} />
           <button className="btn pri" onClick={() => copyToClipboard(revealedKey, notify)}>复制</button>
@@ -468,7 +468,7 @@ for chunk in resp:
   );
 }
 
-/* ==================== S06 用量分析 ==================== */
+/* ==================== 用量分析 ==================== */
 export function EntUsagePage({ go, notify, liveTick }: PageProps) {
   const [dim, setDim] = useState('model');
   const [data, setData] = useState<any>(null);
@@ -557,7 +557,7 @@ export function EntUsagePage({ go, notify, liveTick }: PageProps) {
   );
 }
 
-/* ==================== S06 账单与充值 ==================== */
+/* ==================== 账单与充值 ==================== */
 export function EntBillPage({ notify, liveTick }: PageProps) {
   const [data, setData] = useState<any>(null);
   const [tab, setTab] = useState<'bill' | 'detail' | 'recon' | 'invoice' | 'flow'>('bill');
@@ -669,13 +669,13 @@ export function EntBillPage({ notify, liveTick }: PageProps) {
       )}
 
       {tab === 'recon' && reconciliation && (
-        <Card title="三方实时对账中心" desc="自动比对 Gateway 请求日志、幂等 UsageEvent 与计费明细">
+        <Card title="三方实时对账中心" desc="自动比对推理网关请求日志、用量记录与计费明细">
           <AlertBar type={reconciliation.consistent ? 'ok' : 'err'}>
-            <b>实时对账结论：{reconciliation.consistent ? '三方完全一致' : '发现差异'}</b> · 请求日志 {reconciliation.requestCount} 条 · Usage 记录 {reconciliation.usageCount} 条 · 差异 {reconciliation.diffCount} 条
+            <b>实时对账结论：{reconciliation.consistent ? '三方完全一致' : '发现差异'}</b> · 请求日志 {reconciliation.requestCount} 条 · 用量记录 {reconciliation.usageCount} 条 · 差异 {reconciliation.diffCount} 条
           </AlertBar>
           <div className="tbl-wrap">
             <table className="tbl">
-              <thead><tr><th>核对项</th><th className="num">请求日志</th><th className="num">Usage 流水</th><th className="num">账单计费</th><th className="num">差异</th><th>结论</th></tr></thead>
+              <thead><tr><th>核对项</th><th className="num">请求日志</th><th className="num">用量流水</th><th className="num">账单计费</th><th className="num">差异</th><th>结论</th></tr></thead>
               <tbody>
                 {(reconciliation.rows || []).map((row: any) => (
                   <tr key={row.item}>

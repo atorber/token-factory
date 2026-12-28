@@ -1,14 +1,14 @@
-// M4 API 客户端 · 按 M4-CONTRACTS §4 冻结面封装。
+// API 客户端：统一请求、错误分级与任务查询。
 // 复用 api.ts 的 apiV2（Bearer/Content-Type/Idempotency-Key/If-Match:"revision"/403 回调）与
 // m1/client.ts 的 m1List/m1Get/m1Write/buildQuery/errText/newIdemSlot + 统一错误分级。
-// M4 补充：任务状态 /api/v2/operations/{id}、只读分析/下钻不触发业务写、
+// 补充：任务状态查询、只读分析/下钻不触发业务写、
 // 409 保留草稿人工重试、财务字段白名单守卫。
 import { apiV2, apiFetch, ApiError, type Paged } from '../api';
 import { m1List, m1Get, m1Write, buildQuery, errText, newIdemSlot } from '../m1/client';
 
 export { buildQuery, errText, newIdemSlot };
 
-/** M4 列表 / 单对象 / 写别名（与 M1–M3 一致，复用同一年语法）。 */
+/** 列表 / 单对象 / 写别名。 */
 export const m4List = m1List;
 export const m4Get = m1Get;
 export const m4Write = m1Write;
@@ -32,7 +32,7 @@ export const isUnavailable = (e: unknown): boolean => e instanceof ApiError && e
 export const isRetryableM4 = (e: unknown): boolean =>
   e instanceof ApiError && (e.retryable === true || e.status === 429 || e.status === 503);
 
-/** 金额/成本/利润字段守卫：未授权返回隐藏占位（admin 无隐式财务权）。 */
+/** 金额/成本/利润字段守卫：未授权返回隐藏占位。 */
 export function financeGuard(canSeeFinance: boolean, value: string | number | undefined | null): string {
   if (!canSeeFinance) return '已隐藏（需成本/金额分授）';
   if (value === undefined || value === null || value === '') return '-';
@@ -42,7 +42,7 @@ export function financeGuard(canSeeFinance: boolean, value: string | number | un
 /* ---------------- 高风险写操作统一入口 ---------------- */
 
 /**
- * M4 写操作：自动 Idempotency-Key（重试复用）+ 可选 If-Match，分类处理冲突。
+ * 写操作：自动 Idempotency-Key（重试复用）+ 可选 If-Match，分类处理冲突。
  * 409 保留草稿人工重试（原 key 保留，内容变化需调用方 reset 新键）；业务写必须带 reason。
  */
 export async function m4WriteRouted<T>(

@@ -1,4 +1,4 @@
-// M2（经营批次）页面出口，由 App.tsx 挂载路由。
+// 客户与销售页面出口，由 App.tsx 挂载路由。
 export { CustomerPage, OpportunityPage, RequirementPage, QuotePage, PricePage } from './CustomerSalesPages';
 export { ContractPage, ProjectPage } from './ContractPages';
 export { PlanPage, LowHitPage } from './PlanningPages';

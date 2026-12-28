@@ -9,7 +9,7 @@ export interface PageProps {
   liveTick: number;
 }
 
-/* ==================== S01 集群与资源池 ==================== */
+/* ==================== 集群与资源池 ==================== */
 export function ResClusterPage({ go, notify, liveTick }: PageProps) {
   const [data, setData] = useState<any>(null);
   const [tab, setTab] = useState<'cluster' | 'pool' | 'adapter'>('cluster');
@@ -67,7 +67,7 @@ export function ResClusterPage({ go, notify, liveTick }: PageProps) {
       <div className="page-head">
         <div>
           <div className="ph-t">集群与资源池</div>
-          <div className="ph-d">S01 算力资源接入系统 · 通过 ComputeProvider 适配器对接 Mock 算力底座（可无缝替换为真实底座 API / K8s）</div>
+          <div className="ph-d">通过算力适配器对接算力底座，统一管理集群、资源池与节点</div>
         </div>
         <div className="ph-a">
           <button className="btn" onClick={doSync}>🔄 同步资源</button>
@@ -76,7 +76,7 @@ export function ResClusterPage({ go, notify, liveTick }: PageProps) {
       </div>
 
       <AlertBar type="info">
-        <b>适配器模式：</b>当前运行在 <b>Mock 算力底座</b>（<span className="mono">ComputeProvider</span> 接口），支持真实的算力申请、副本扩缩、节点隔离与指标采集，后续接入真实异构算力底座只需新增 Adapter 实现。
+        <b>底座接入：</b>当前连接 <b>模拟算力底座</b>，支持算力申请、副本扩缩、节点隔离与指标采集，可平滑切换至真实算力底座。
       </AlertBar>
 
       <div className="kpi-grid mb16">
@@ -230,7 +230,7 @@ export function ResClusterPage({ go, notify, liveTick }: PageProps) {
         <div className="form-grid">
           <Field label="驱动模式" req>
             <select className="sel w-full" value={adapterForm.providerType || 'mock'} onChange={e => setAdapterForm({ ...adapterForm, providerType: e.target.value })}>
-              <option value="mock">Mock 算力底座（当前单机推荐）</option>
+              <option value="mock">模拟算力底座（当前单机推荐）</option>
               <option value="kubernetes">Kubernetes GPU Operator（预留）</option>
               <option value="resource_hub">异构资源底座 OpenAPI（预留）</option>
             </select>
@@ -263,7 +263,7 @@ export function ResClusterPage({ go, notify, liveTick }: PageProps) {
   );
 }
 
-/* ==================== S01 节点监控 ==================== */
+/* ==================== 节点监控 ==================== */
 export function ResNodePage({ go, notify, liveTick }: PageProps) {
   const [data, setData] = useState<any>(null);
   const [filter, setFilter] = useState('all');
@@ -369,7 +369,7 @@ export function ResNodePage({ go, notify, liveTick }: PageProps) {
   );
 }
 
-/* ==================== S02 模型仓库 ==================== */
+/* ==================== 模型仓库 ==================== */
 export function ModelListPage({ go, notify }: PageProps) {
   const [models, setModels] = useState<any[]>([]);
   const [tokenizers, setTokenizers] = useState<any[]>([]);
@@ -421,7 +421,7 @@ export function ModelListPage({ go, notify }: PageProps) {
       <div className="page-head">
         <div>
           <div className="ph-t">模型仓库</div>
-          <div className="ph-d">S02 模型工厂 · 统一管理模型资源、版本、授权与 Tokenizer（模型 ≠ Token 商品）</div>
+          <div className="ph-d">统一管理模型资源、版本、授权与 Tokenizer（模型 ≠ Token 商品）</div>
         </div>
         <div className="ph-a">
           <button className="btn" onClick={() => setCalcOpen(true)}>🔤 Token 计算器</button>
@@ -573,7 +573,7 @@ export function ModelListPage({ go, notify }: PageProps) {
   );
 }
 
-/* ==================== S02 模型部署 ==================== */
+/* ==================== 模型部署 ==================== */
 export function ModelDeployPage({ go, notify, liveTick }: PageProps) {
   const [deploys, setDeploys] = useState<any[]>([]);
   const [models, setModels] = useState<any[]>([]);
@@ -723,7 +723,7 @@ export function ModelDeployPage({ go, notify, liveTick }: PageProps) {
   );
 }
 
-/* ==================== S02 推理服务 Endpoint（核心：支持配置真实 OpenAI-compatible 上游） ==================== */
+/* ==================== 推理服务 Endpoint（核心：支持配置真实 OpenAI-compatible 上游） ==================== */
 export function ModelEndpointPage({ go, notify }: PageProps) {
   const [endpoints, setEndpoints] = useState<any[]>([]);
   const [deploys, setDeploys] = useState<any[]>([]);
@@ -836,7 +836,7 @@ export function ModelEndpointPage({ go, notify }: PageProps) {
       <div className="page-head">
         <div>
           <div className="ph-t">推理服务 Endpoint</div>
-          <div className="ph-d">每个 Endpoint 支持在「内置 Mock 模拟」与「真实 OpenAI-compatible 上游端点（vLLM / DeepSeek / 通义千问 / OpenAI）」间实时切换</div>
+          <div className="ph-d">每个 Endpoint 支持在「内置模拟」与「真实 OpenAI-compatible 上游端点（vLLM / DeepSeek / 通义千问 / OpenAI）」间实时切换</div>
         </div>
         <div className="ph-a">
           <button className="btn" onClick={() => { if (endpoints[0]) { setTestTarget(endpoints[0]); setTestOut(''); setTestMeta(null); } }}>🧪 在线测试</button>
@@ -845,7 +845,7 @@ export function ModelEndpointPage({ go, notify }: PageProps) {
       </div>
 
       <AlertBar type="info">
-        <b>可配置上游：</b>点击任意 Endpoint 的 <b>「上游配置」</b> 即可填入真实 OpenAI-compatible <span className="mono">Base URL</span>、<span className="mono">API Key</span> 与 <span className="mono">上游模型名</span>，Gateway 将以原生流式 SSE 透传代理并自动提取 Usage 计费。
+        <b>可配置上游：</b>点击任意 Endpoint 的 <b>「上游配置」</b> 即可填入真实 OpenAI-compatible <span className="mono">Base URL</span>、<span className="mono">API Key</span> 与 <span className="mono">上游模型名</span>，Gateway 将以原生流式透传代理并自动提取用量计费。
       </AlertBar>
 
       <div className="kpi-grid mb16">
@@ -879,7 +879,7 @@ export function ModelEndpointPage({ go, notify }: PageProps) {
                         </div>
                       ) : (
                         <div>
-                          <span className="tag brand">内置 Mock 模拟</span>
+                          <span className="tag brand">内置模拟</span>
                           <div className="cell-sub">零密钥开箱即用</div>
                         </div>
                       )}
@@ -903,7 +903,7 @@ export function ModelEndpointPage({ go, notify }: PageProps) {
       )}
 
       {tab === 'protocol' && (
-        <Card title="OpenAI-Compatible 开放网关协议" desc="本机直接访问 /v1/* 即可使用任意 OpenAI SDK 调用">
+        <Card title="OpenAI-Compatible 开放网关协议" desc="通过 OpenAI 兼容接口即可使用任意 OpenAI SDK 调用">
           <div className="tbl-wrap">
             <table className="tbl">
               <thead><tr><th>接口</th><th>用途</th><th>鉴权</th><th>状态</th></tr></thead>
@@ -950,7 +950,7 @@ export function ModelEndpointPage({ go, notify }: PageProps) {
         <div className="form-grid">
           <Field label="推理模式" req>
             <div className="radio-row">
-              <label><input type="radio" checked={upForm.mode === 'mock'} onChange={() => setUpForm({ ...upForm, mode: 'mock' })} />内置 Mock 模拟（支持流式 SSE）</label>
+              <label><input type="radio" checked={upForm.mode === 'mock'} onChange={() => setUpForm({ ...upForm, mode: 'mock' })} />内置模拟（支持流式 SSE）</label>
               <label><input type="radio" checked={upForm.mode === 'openai_compat'} onChange={() => setUpForm({ ...upForm, mode: 'openai_compat' })} />真实 OpenAI-compatible 上游端点</label>
             </div>
           </Field>
@@ -983,7 +983,7 @@ export function ModelEndpointPage({ go, notify }: PageProps) {
           <Field label="Endpoint 名称" req><input className="inp w-full mono" placeholder="如 qwen3-vl-gx" value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} /></Field>
           <Field label="上游模式">
             <select className="sel w-full" value={createForm.mode} onChange={e => setCreateForm({ ...createForm, mode: e.target.value })}>
-              <option value="mock">Mock 模拟</option>
+              <option value="mock">模拟模式</option>
               <option value="openai_compat">真实 OpenAI-compatible 上游</option>
             </select>
           </Field>
@@ -1024,7 +1024,7 @@ export function ModelEndpointPage({ go, notify }: PageProps) {
   );
 }
 
-/* ==================== S02 模型评测 ==================== */
+/* ==================== 模型评测 ==================== */
 export function ModelEvalPage({ notify }: PageProps) {
   const [evals, setEvals] = useState<any[]>([]);
   const [models, setModels] = useState<any[]>([]);

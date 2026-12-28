@@ -1,6 +1,6 @@
-// M4 企业控制台入口（企业财务角色，tenant_finance）：月结账单/保底进度/应付/
-// 支付与开票/对账下载/调整明细。金额/成本/利润字段按 grants 隐藏（admin 无隐式财务权），
-// 企业财务角色字段与权限按 grants 严格渲染——不展示内部机型成本。
+// 企业月结账单视图（企业财务角色）：月结账单/保底进度/应付/
+// 支付与开票/对账下载/调整明细。金额/成本/利润字段按授权隐藏，
+// 企业财务角色字段与权限按授权严格渲染，不展示内部机型成本。
 import React, { useCallback, useEffect, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card } from '../components/ui';
@@ -36,7 +36,7 @@ export function EntConsolePage({ notify }: PageProps) {
 
   return (
     <>
-      <M4Head title="企业月结账单视图（企业财务角色）" desc="月结账单/保底进度/应付/支付与开票/对账下载/调整明细 · 企业财务角色字段与权限按 grants 严格渲染（不展示内部机型成本）· /api/v2/bills · bill.read/profit.read" />
+      <M4Head title="企业月结账单视图（企业财务角色）" desc="月结账单/保底进度/应付/支付与开票/对账下载/调整明细；按企业财务角色授权展示，不展示内部机型成本" />
       <FloorPeriodNote />
       <Card title="月结账单 / 保底进度 / 应付" className="mb16" actions={<label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示金额（已获财务分授）</label>}>
         <div className="flex gap8 wrap mb8">
@@ -44,7 +44,7 @@ export function EntConsolePage({ notify }: PageProps) {
           <button className="btn pri" onClick={load}>查询</button>
         </div>
         <ErrorBox err={err} />
-        {bills && bills.length === 0 && !err && <EmptyBox icon="🏢" title="暂无月结账单" desc="后端未接线或不存在账单（企业月结账单视图端点未接线或空态）。" />}
+        {bills && bills.length === 0 && !err && <EmptyBox icon="🏢" title="暂无月结账单" desc="暂无月结账单数据，可稍后重试或调整筛选条件。" />}
         {bills && bills.length > 0 && (
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>渠道</th><th>周期</th><th>合同/企业</th><th>保底进度</th><th className="num">应付</th><th>状态</th><th></th></tr></thead>
@@ -92,7 +92,7 @@ export function EntConsolePage({ notify }: PageProps) {
 
       <Card title="对账下载 / 调整明细" className="mb16">
         <div className="sub">
-          企业财务角色可在「底座/渠道对账」（reconciliation.read）查看对账与内部收入抵消、下载对账清单；
+          企业财务角色可在「底座/渠道对账」查看对账与内部收入抵消、下载对账清单；
           调整明细在「账单与保底月结」详情内查看（调整单/末期调整/迟到用量/退款，引用原行、不改历史关账）。
           本视图不展示内部机型成本（企业控制台边界：不展示内部成本细节）。
         </div>

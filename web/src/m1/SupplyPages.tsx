@@ -129,7 +129,7 @@ export function SupplyPage({ notify }: PageProps) {
     <>
       <M1Head
         title="供应与试租"
-        desc="报价查询、需求提交、逐批交付验收与试租成本 · /api/v2/supply · /api/v2/compute-demands · /api/v2/deliveries"
+        desc="报价查询、需求提交、逐批交付验收与试租成本"
       />
       <div className="alert info">
         <span className="ai">ℹ️</span>
@@ -261,7 +261,7 @@ export function SupplyPage({ notify }: PageProps) {
           )}
           <Card title="试租 / 租金 / 释放费用" desc="ListCharges 只读投影，末笔费用随释放回执提示">
             <ErrorBox err={chargesErr} />
-            {charges && charges.length === 0 && <EmptyBox icon="🧾" title="暂无费用记录" desc="待验收、计费或释放后生成费用行" />}
+            {charges && charges.length === 0 && <EmptyBox icon="🧾" title="暂无费用记录" desc="待验收、计费或释放后生成费用记录" />}
             {charges && charges.length > 0 && (
               <div className="tbl-wrap">
                 <table className="tbl">

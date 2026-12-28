@@ -1,4 +1,4 @@
-// M2 产能台账/锁定：产能台账（按线/时窗）、锁定列表/详情/移动/释放、维护窗口（缺口不可锁定）。
+// 产能台账与锁定：产能台账（按线/时窗）、锁定列表/详情/移动/释放、维护窗口（缺口不可锁定）。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card, Field, KpiCard, Modal, StatusTag } from '../components/ui';
@@ -34,7 +34,7 @@ export function CapacityLedgerPage({ notify }: PageProps) {
 
   return (
     <>
-      <M2Head title="产能台账（按线/时窗）" desc="核定/冗余/承诺/占用/余缺 · 维护窗口（缺口不可锁定）· 分片状态见「产能锁定」详情 · 输入输出并列 Token/s 与时区 · /api/v2/capacity · capacity.read" />
+      <M2Head title="产能台账（按线/时窗）" desc="核定/冗余/承诺/占用/余缺 · 维护窗口（缺口不可锁定）· 分片状态见「产能锁定」详情 · 输入输出并列 Token/s 与时区" />
       <Card title="查询台账" desc="按产线/时窗；维护窗口（缺口不可锁定）" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 240 }} placeholder="产线 lineId" value={lineId} onChange={e => setLineId(e.target.value)} />
@@ -134,7 +134,7 @@ export function ReservationPage({ notify }: PageProps) {
 
   return (
     <>
-      <M2Head title="产能锁定" desc="锁定列表/详情/移动/释放（Reserve 唯一产能写入口；Move/Release 校验版本 If-Match）· /api/v2/reservations · reservation.read（隐藏成本/利润）" />
+      <M2Head title="产能锁定" desc="锁定列表/详情/移动/释放；迁移与释放校验版本，受限成本/利润字段按授权展示" />
       <Card title="锁定列表" desc="按状态筛选" noPad>
         <div className="flex gap8 wrap" style={{ padding: '10px 14px' }}>
           <select className="inp" value={status} onChange={e => setStatus(e.target.value)}>

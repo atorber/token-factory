@@ -20,6 +20,7 @@
 | [M5 延迟优化复核](evidence/M5-latency-opt.md) | 写路径/序列化/fsync 下界优化（合并后 main 复测数字；50ms 仍未达标，原口径保留） |
 | [M5-T16 收口证据](evidence/M5-T16-closure.md) / [契约补充](contracts/M5-T16-AMENDMENTS.md) | 受理归属快照、P/D/传输/混合分池分摊、历史归属、守恒（D1/D2 完成；D3 未落库登记） |
 | [M5 浏览器证据](acceptance/browser/M5-browser.md) | B1–B8 补齐（三渠道/终止/并发/月结/成本利润）、截图入库 `acceptance/browser/screenshots/` |
+| [产品导航与文案整改映射](Navigation-Mapping.md) | 11 个业务分组、企业控制台独立导航、61 条旧路由→新入口/Tab 与重定向路径、合并决策、术语表与清理清单、兼容/授权/字段边界 |
 
 ## 当前实施状态（本地 main）
 

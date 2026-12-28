@@ -1,13 +1,13 @@
-// M3 API 客户端 · 按 M3-CONTRACTS §4 冻结面封装。
+// API 客户端：统一请求、错误分级与下载。
 // 复用 api.ts 的 apiV2（Bearer/Content-Type/Idempotency-Key/If-Match:"revision"/403 回调）与
 // m1/client.ts 的 m1List/m1Get/m1Write/buildQuery/errText + 统一错误分级。
-// 补充 M3 特有：402 额度不足、504 网关超时、只读模拟/回放（无 Idempotency-Key 不产写）、导出无正文。
+// 补充：402 额度不足、504 网关超时、只读模拟/回放、导出无正文。
 import { apiV2, getToken, ApiError, type Paged } from '../api';
 import { m1List, m1Get, m1Write, buildQuery, errText, newIdemSlot, isForbidden } from '../m1/client';
 
 export { buildQuery, errText, newIdemSlot, m1List, m1Get, m1Write, isForbidden };
 
-/** M3 列表 / 单对象 / 写别名（与 M1/M2 一致）。 */
+/** 列表 / 单对象 / 写别名。 */
 export const m3List = m1List;
 export const m3Get = m1Get;
 export const m3Write = m1Write;
@@ -97,7 +97,7 @@ export const EXPORT_NOTE = '导出仅含明细与金额聚合，不含 API Key �
 
 /**
  * 财务字段可见性守卫：成本/金额字段仅在有财务分授时展示。
- * 前端无法可靠判断后端字段白名单，由传入的 canSeeFinance 决定；false 时隐藏并提示 admin 无隐式财务权。
+ * 前端无法可靠判断后端字段白名单，由传入的 canSeeFinance 决定；false 时隐藏并提示需单独授权。
  */
 export function financeGuard(canSeeFinance: boolean, value: string | number | undefined | null): string {
   if (!canSeeFinance) return '已隐藏（需成本/金额分授）';
