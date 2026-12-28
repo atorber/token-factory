@@ -38,7 +38,7 @@ type createAccountReq struct {
 }
 
 func (s *Service) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "account.manage", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "account.manage", requestScope(r))
 	if !ok {
 		return
 	}
@@ -54,6 +54,13 @@ func (s *Service) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
 	if !validChannel(req.Channel) || req.Reason == "" {
 		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "channel 无效或 reason 缺失", newTrace(), false, nil)
 		return
+	}
+	if tenant := requestTenant(r); tenant != "" {
+		if strings.TrimSpace(req.TenantID) != "" && req.TenantID != tenant {
+			writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+			return
+		}
+		req.TenantID = tenant
 	}
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
@@ -109,7 +116,7 @@ type moneyReq struct {
 }
 
 func (s *Service) handleRecharge(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "account.recharge", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "account.recharge", requestScope(r))
 	if !ok {
 		return
 	}
@@ -129,11 +136,15 @@ func (s *Service) handleRecharge(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
+	tenant := requestTenant(r)
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM3(r.Context(), platform.Operation{Scope: "recharge", Key: idem, PayloadDigest: digest}, func(st *domain.M3State, tx platform.Tx) (platform.Result, error) {
 		acc := findAccount(st.Accounts, id)
 		if acc == nil {
 			return platform.Result{Status: http.StatusNotFound, Body: marshalBody(map[string]any{"code": CodeNotFound, "message": "账户不存在"})}, nil
+		}
+		if tenant != "" && acc.TenantID != tenant {
+			return forbiddenResult(), nil
 		}
 		for _, e := range st.AccountLedgers {
 			if e.BusinessKey == bkey(kindRecharge, idem) {
@@ -182,13 +193,20 @@ type holdReq struct {
 }
 
 func (s *Service) handleHold(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "account.write", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "account.write", requestScope(r)); !ok {
 		return
 	}
 	var req holdReq
 	if err := decodeStrict(r, &req); err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "请求体非法或含未知字段", newTrace(), false, nil)
 		return
+	}
+	if tenant := requestTenant(r); tenant != "" {
+		acc := s.getAccount(r.PathValue("id"))
+		if acc == nil || acc.TenantID != tenant {
+			writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+			return
+		}
 	}
 	if _, err := s.db.CommitM3(r.Context(), platform.Operation{}, func(st *domain.M3State, tx platform.Tx) (platform.Result, error) {
 		return platform.Result{}, s.applyHold(st, platform.HoldInput{AccountID: r.PathValue("id"), Amount: req.Amount, RequestID: req.RequestID})
@@ -209,7 +227,7 @@ type debitReq struct {
 }
 
 func (s *Service) handleDebit(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "account.write", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "account.write", requestScope(r))
 	if !ok {
 		return
 	}
@@ -228,11 +246,15 @@ func (s *Service) handleDebit(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
+	tenant := requestTenant(r)
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM3(r.Context(), platform.Operation{Scope: "debit", Key: idem, PayloadDigest: digest}, func(st *domain.M3State, tx platform.Tx) (platform.Result, error) {
 		acc := findAccount(st.Accounts, r.PathValue("id"))
 		if acc == nil {
 			return platform.Result{Status: http.StatusNotFound, Body: marshalBody(map[string]any{"code": CodeNotFound, "message": "账户不存在"})}, nil
+		}
+		if tenant != "" && acc.TenantID != tenant {
+			return forbiddenResult(), nil
 		}
 		if err := s.applyDebit(st, platform.DebitInput{AccountID: acc.ID, ChargeID: req.ChargeID, Amount: req.Amount, RequestID: req.RequestID}); err != nil {
 			return platform.Result{Status: mapDataErr(err), Body: marshalBody(map[string]any{"code": dataErrCode(err), "message": err.Error()})}, nil
@@ -254,7 +276,7 @@ type releaseReq struct {
 }
 
 func (s *Service) handleRelease(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "account.reverse", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "account.reverse", requestScope(r))
 	if !ok {
 		return
 	}
@@ -269,11 +291,15 @@ func (s *Service) handleRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
+	tenant := requestTenant(r)
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM3(r.Context(), platform.Operation{Scope: "release", Key: idem, PayloadDigest: digest}, func(st *domain.M3State, tx platform.Tx) (platform.Result, error) {
 		acc := findAccount(st.Accounts, r.PathValue("id"))
 		if acc == nil {
 			return platform.Result{Status: http.StatusNotFound, Body: marshalBody(map[string]any{"code": CodeNotFound, "message": "账户不存在"})}, nil
+		}
+		if tenant != "" && acc.TenantID != tenant {
+			return forbiddenResult(), nil
 		}
 		// find original hold entry id for the ref (冲正引用原行).
 		var refID string
@@ -303,14 +329,27 @@ func (s *Service) getAccount(id string) *domain.Account {
 // ---- GET /api/v2/accounts (list; §4.1 未显式列出，UI 依赖) ----
 
 func (s *Service) handleListAccounts(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "account.read", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "account.read", requestScope(r)); !ok {
 		return
 	}
 	channel := r.URL.Query().Get("channel")
+	tenant := requestTenant(r)
+	if q := strings.TrimSpace(r.URL.Query().Get("tenantId")); q != "" {
+		if tenant != "" && q != tenant {
+			writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+			return
+		}
+		if tenant == "" {
+			tenant = q
+		}
+	}
 	items := []domain.Account{}
 	s.db.ReadM3(func(st domain.M3State) {
 		for _, a := range st.Accounts {
 			if channel != "" && a.Channel != channel {
+				continue
+			}
+			if tenant != "" && a.TenantID != tenant {
 				continue
 			}
 			items = append(items, a)
@@ -322,34 +361,63 @@ func (s *Service) handleListAccounts(w http.ResponseWriter, r *http.Request) {
 // ---- GET ledger / usage / charges / reconciliations / export ----
 
 func (s *Service) handleLedger(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "account.read", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "account.read", requestScope(r)); !ok {
 		return
 	}
+	tenant := requestTenant(r)
 	id := r.PathValue("id")
-	items := []domain.AccountLedgerEntry{}
+	var (
+		acc   *domain.Account
+		items []domain.AccountLedgerEntry
+	)
 	s.db.ReadM3(func(st domain.M3State) {
+		acc = findAccount(st.Accounts, id)
 		for _, e := range st.AccountLedgers {
 			if e.AccountID == id {
 				items = append(items, e)
 			}
 		}
 	})
+	if tenant != "" {
+		if acc == nil {
+			writeAPIError(w, http.StatusNotFound, CodeNotFound, "账户不存在", newTrace(), false, nil)
+			return
+		}
+		if acc.TenantID != tenant {
+			writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "nextCursor": ""})
 }
 
 func (s *Service) handleUsage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "usage.read", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "usage.read", requestScope(r)); !ok {
 		return
 	}
 	requestID := r.URL.Query().Get("requestId")
 	source := r.URL.Query().Get("source")
+	tenant := requestTenant(r)
+	if q := strings.TrimSpace(r.URL.Query().Get("tenantId")); q != "" {
+		if tenant != "" && q != tenant {
+			writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+			return
+		}
+		if tenant == "" {
+			tenant = q
+		}
+	}
 	items := []domain.Usage{}
 	s.db.ReadM3(func(st domain.M3State) {
+		reqTenant := requestTenantMap(st.Requests)
 		for _, u := range st.Usages {
 			if requestID != "" && u.RequestID != requestID {
 				continue
 			}
 			if source != "" && u.Source != source {
+				continue
+			}
+			if tenant != "" && reqTenant[u.RequestID] != tenant {
 				continue
 			}
 			items = append(items, u)
@@ -358,19 +426,42 @@ func (s *Service) handleUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "nextCursor": ""})
 }
 
+// requestTenantMap maps M3 request identifiers to their owning tenant so
+// usage/charge rows (which carry only requestId) are tenant-filtered.
+func requestTenantMap(requests []domain.Request) map[string]string {
+	out := make(map[string]string, len(requests)*2)
+	for _, req := range requests {
+		if req.TenantID == "" {
+			continue
+		}
+		if req.ID != "" {
+			out[req.ID] = req.TenantID
+		}
+		if req.RequestID != "" {
+			out[req.RequestID] = req.TenantID
+		}
+	}
+	return out
+}
+
 func (s *Service) handleCharges(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "billing.read", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "billing.read", requestScope(r)); !ok {
 		return
 	}
 	requestID := r.URL.Query().Get("requestId")
 	stt := r.URL.Query().Get("status")
+	tenant := requestTenant(r)
 	items := []domain.Charge{}
 	s.db.ReadM3(func(st domain.M3State) {
+		reqTenant := requestTenantMap(st.Requests)
 		for _, c := range st.Charges {
 			if requestID != "" && c.RequestID != requestID {
 				continue
 			}
 			if stt != "" && c.Status != stt {
+				continue
+			}
+			if tenant != "" && reqTenant[c.RequestID] != tenant {
 				continue
 			}
 			items = append(items, c)
@@ -383,7 +474,7 @@ func (s *Service) handleCharges(w http.ResponseWriter, r *http.Request) {
 // missing charge-vs-usage and ledger-vs-charge rows surface as items, and the
 // internal channel's revenue is netted (内部收入合并抵消数据).
 func (s *Service) handleReconciliations(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "billing.read", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "billing.read", requestScope(r)); !ok {
 		return
 	}
 	channel := r.URL.Query().Get("channel")
@@ -396,27 +487,43 @@ func (s *Service) handleReconciliations(w http.ResponseWriter, r *http.Request) 
 // handleExport exports usage/charges/ledger rows with no secret or prompt
 // content (无密钥/正文). Sensitive fields are never part of these aggregates.
 func (s *Service) handleExport(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "export", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "export", requestScope(r)); !ok {
 		return
 	}
 	kind := r.URL.Query().Get("kind")
 	channel := r.URL.Query().Get("channel")
+	tenant := requestTenant(r)
 	var rows []any
 	s.db.ReadM3(func(st domain.M3State) {
+		reqTenant := requestTenantMap(st.Requests)
+		acctTenant := map[string]string{}
+		for _, a := range st.Accounts {
+			acctTenant[a.ID] = a.TenantID
+		}
 		switch kind {
 		case "usage":
 			for _, u := range st.Usages {
+				if tenant != "" && reqTenant[u.RequestID] != tenant {
+					continue
+				}
 				rows = append(rows, u)
 			}
 		case "charges":
 			for _, c := range st.Charges {
+				if tenant != "" && reqTenant[c.RequestID] != tenant {
+					continue
+				}
 				rows = append(rows, c)
 			}
 		case "ledger":
 			for _, e := range st.AccountLedgers {
-				if channel == "" || e.Channel == channel {
-					rows = append(rows, e)
+				if channel != "" && e.Channel != channel {
+					continue
 				}
+				if tenant != "" && acctTenant[e.AccountID] != tenant {
+					continue
+				}
+				rows = append(rows, e)
 			}
 		default:
 			rows = []any{}

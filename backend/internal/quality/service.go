@@ -88,6 +88,7 @@ func (s *Service) subjectFromRequest(r *http.Request) (string, bool) {
 	if err != nil || claims.UserID == "" {
 		return "", false
 	}
+	*r = *r.WithContext(auth.WithClaims(r.Context(), claims))
 	return claims.UserID, true
 }
 

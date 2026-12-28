@@ -20,7 +20,7 @@ import (
 type Service struct {
 	db      platform.M2Store
 	authz   platform.Authorizer
-	m1      platform.M1Store       // read-only M1 baselines/offers for quote cost
+	m1      platform.M1Store        // read-only M1 baselines/offers for quote cost
 	locker  platform.CapacityLocker // capacity lock write entrypoint (planning)
 	subject func(*http.Request) (string, bool)
 	clock   func() time.Time
@@ -43,6 +43,7 @@ func WithAuthenticator(mgr *auth.Manager) Option {
 		if err != nil || claims.UserID == "" {
 			return "", false
 		}
+		*r = *r.WithContext(auth.WithClaims(r.Context(), claims))
 		return claims.UserID, true
 	})
 }

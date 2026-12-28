@@ -35,6 +35,13 @@ func (s *Service) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "reason 必填", newTrace(), false, nil)
 		return
 	}
+	if tenant := auth.TenantScope(r.Context()); tenant != "" {
+		if strings.TrimSpace(req.TenantID) != "" && strings.TrimSpace(req.TenantID) != tenant {
+			writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+			return
+		}
+		req.TenantID = tenant
+	}
 	idemKey, _, ok := writeParams(w, r, false)
 	if !ok {
 		return
@@ -101,18 +108,21 @@ func (s *Service) handleListEntitlements(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var (
-		ents  []domain.Entitlement
-		quotas []domain.Quota
-		found bool
+		ents           []domain.Entitlement
+		quotas         []domain.Quota
+		found          bool
+		tenantMismatch bool
 	)
+	tenant := auth.TenantScope(r.Context())
 	s.db.ReadM2(func(st domain.M2State) {
 		for _, p := range st.Projects {
 			if p.ID == id {
 				found = true
+				tenantMismatch = tenant != "" && p.TenantID != tenant
 				break
 			}
 		}
-		if !found {
+		if !found || tenantMismatch {
 			return
 		}
 		ents = make([]domain.Entitlement, 0)
@@ -132,13 +142,17 @@ func (s *Service) handleListEntitlements(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusNotFound, CodeNotFound, "项目不存在", newTrace(), false, nil)
 		return
 	}
+	if tenantMismatch {
+		writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+		return
+	}
 	ePage, eNext := paginate(ents, r.URL.Query().Get("cursor"), limit,
 		func(e domain.Entitlement) string { return e.CreatedAt },
 		func(e domain.Entitlement) string { return e.ID })
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items":       nonNilEntitlements(ePage),
-		"quotas":      nonNilQuotas(quotas),
-		"nextCursor":  eNext,
+		"items":      nonNilEntitlements(ePage),
+		"quotas":     nonNilQuotas(quotas),
+		"nextCursor": eNext,
 	})
 }
 

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"token-factory/internal/accounts"
+	"token-factory/internal/auth"
 	"token-factory/internal/batch"
 	"token-factory/internal/commerce"
 	"token-factory/internal/domain"
@@ -349,11 +350,19 @@ func RegisterQuotaGrants(mux *http.ServeMux, raw *store.Store, authz platform.Au
 			writeAPIError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "未登录或登录已过期")
 			return
 		}
-		if authz == nil || authz.Authorize(r.Context(), sub, "entitlement.read", domain.Scope{FactoryID: domain.DefaultFactoryID}, nil) != nil {
+		scopeTenant := auth.TenantScope(r.Context())
+		if authz == nil || authz.Authorize(r.Context(), sub, "entitlement.read", domain.Scope{FactoryID: domain.DefaultFactoryID, TenantID: scopeTenant}, nil) != nil {
 			writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "越权访问")
 			return
 		}
 		tenantID := strings.TrimSpace(r.URL.Query().Get("tenantId"))
+		if tenantID != "" && scopeTenant != "" && tenantID != scopeTenant {
+			writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "越权访问")
+			return
+		}
+		if tenantID == "" {
+			tenantID = scopeTenant
+		}
 		items := []domain.Quota{}
 		if raw != nil {
 			raw.ReadM2(func(m2 domain.M2State) {
