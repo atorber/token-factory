@@ -385,9 +385,11 @@ type bindingViewJSON struct {
 }
 
 func (s *Service) bindingView(items []v21.ServiceBinding, b v21.ServiceBinding) bindingViewJSON {
+	es := s.resolveEndpointSupply(b)
 	return bindingViewJSON{
 		ServiceBinding: b,
-		SupplyID:       s.resolveSupplyID(b),
+		SupplyID:       es.SupplyID,
+		BottleneckID:   es.BottleneckID,
 		PublishedCount: s.publishedCount(items, b.ServiceID, b.EndpointID),
 		TotalWeight:    s.publishedWeight(items, b.ServiceID),
 	}
@@ -399,8 +401,11 @@ func (s *Service) bindingViewWithReason(items []v21.ServiceBinding, b v21.Servic
 	return v
 }
 
-func (s *Service) resolveSupplyID(b v21.ServiceBinding) string {
-	return s.bindingSupply(toPureBinding(b)).SupplyID
+// resolveEndpointSupply resolves one binding through the injected D closure
+// (binding → endpoint → lineRevision → placement). The zero EndpointSupply (empty
+// SupplyID) means "identity not established; never counted sellable" (C3).
+func (s *Service) resolveEndpointSupply(b v21.ServiceBinding) EndpointSupply {
+	return s.bindingSupply(toPureBinding(b))
 }
 
 func (s *Service) publishedCount(items []v21.ServiceBinding, serviceID, endpointID string) int {
