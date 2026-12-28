@@ -18,6 +18,7 @@ type State struct {
 	M1               domain.M1State               `json:"m1"`
 	M2               domain.M2State               `json:"m2"`
 	M3               domain.M3State               `json:"m3"`
+	M4               domain.M4State               `json:"m4"`
 	Users            []domain.User                `json:"users"`
 	AdapterConfig    domain.AdapterConfig         `json:"adapterConfig"`
 	SyncTasks        []domain.SyncTask            `json:"syncTasks"`
@@ -147,6 +148,7 @@ var _ platform.Transactions = (*Store)(nil)
 var _ platform.M1Store = (*Store)(nil)
 var _ platform.M2Store = (*Store)(nil)
 var _ platform.M3Store = (*Store)(nil)
+var _ platform.M4Store = (*Store)(nil)
 
 func New(path string) (*Store, error) { return Open(path, nil) }
 func (s *Store) Fresh() bool          { return s.fresh }
@@ -166,6 +168,7 @@ func (s *Store) ReadIdentity(fn func(domain.IdentityState)) { fn(s.current().Ide
 func (s *Store) ReadM1(fn func(domain.M1State))             { fn(s.current().M1) }
 func (s *Store) ReadM2(fn func(domain.M2State))             { fn(s.current().M2) }
 func (s *Store) ReadM3(fn func(domain.M3State))             { fn(s.current().M3) }
+func (s *Store) ReadM4(fn func(domain.M4State))             { fn(s.current().M4) }
 
 // rebuildReceiptIndex re-derives the idempotency hash index from the committed
 // receipt image. Called at open/recover; subsequent keyed commits maintain it
