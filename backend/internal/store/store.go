@@ -134,8 +134,14 @@ type Store struct {
 	hook          platform.FaultHook
 	stopped       error
 	fresh         bool
-	pending       int64 // journal bytes appended since the last compaction
+	pending       int64                       // journal bytes appended since the last compaction
+	receiptIndex  map[string]platform.Receipt // scope+NUL+key -> receipt, hot-path alias of image.Receipts
 }
+
+// receiptKey is the collision-free idempotency key: receipts are unique by
+// (scope,key), and the NUL separator cannot appear in either for HTTP-derived
+// values, unlike a plain concatenation.
+func receiptKey(scope, key string) string { return scope + "\x00" + key }
 
 var _ platform.Transactions = (*Store)(nil)
 var _ platform.M1Store = (*Store)(nil)
@@ -160,6 +166,16 @@ func (s *Store) ReadIdentity(fn func(domain.IdentityState)) { fn(s.current().Ide
 func (s *Store) ReadM1(fn func(domain.M1State))             { fn(s.current().M1) }
 func (s *Store) ReadM2(fn func(domain.M2State))             { fn(s.current().M2) }
 func (s *Store) ReadM3(fn func(domain.M3State))             { fn(s.current().M3) }
+
+// rebuildReceiptIndex re-derives the idempotency hash index from the committed
+// receipt image. Called at open/recover; subsequent keyed commits maintain it
+// incrementally in CommitState.
+func (s *Store) rebuildReceiptIndex() {
+	s.receiptIndex = make(map[string]platform.Receipt, len(s.image.Receipts))
+	for _, r := range s.image.Receipts {
+		s.receiptIndex[receiptKey(r.Operation.Scope, r.Operation.Key)] = r
+	}
+}
 
 var ErrUnavailable = errors.New("store unavailable")
 
@@ -235,7 +251,10 @@ func (s *Store) Close() error {
 	}
 	var err error
 	if s.journal != nil {
-		err = s.journal.Close()
+		if s.dir != "" {
+			err = s.mark(s.image.Checkpoint)
+		}
+		err = errors.Join(err, s.journal.Close())
 	}
 	return errors.Join(err, s.lock.Close())
 }
@@ -298,7 +317,7 @@ func (s *Store) publish(st *State, next platform.Snapshot, events []platform.Eve
 	if next.Receipts == nil {
 		next.Receipts = []platform.Receipt{}
 	}
-	record := platform.Commit{SchemaVersion: next.SchemaVersion, Sequence: next.Checkpoint, State: next.State, Events: events, Receipts: next.Receipts, Outbox: next.Outbox, Inbox: next.Inbox}
+	record := s.buildCommit(next, events)
 	if err = s.appendRecord(record); err != nil {
 		return err
 	}
@@ -308,4 +327,62 @@ func (s *Store) publish(st *State, next platform.Snapshot, events []platform.Eve
 	s.mu.Unlock()
 	s.maybeCompact()
 	return nil
+}
+
+// buildCommit emits a delta commit (Base+Delta over a combined state+receipts+
+// outbox+inbox document, State=null) when a smaller diff exists, otherwise a
+// full-image commit. The first commit (seed) and any fallback are full-image so
+// a delta chain always has a recoverable full anchor.
+func (s *Store) buildCommit(next platform.Snapshot, events []platform.Event) platform.Commit {
+	full := platform.Commit{
+		SchemaVersion: next.SchemaVersion,
+		Sequence:      next.Checkpoint,
+		State:         next.State,
+		Events:        events,
+		Receipts:      next.Receipts,
+		Outbox:        next.Outbox,
+		Inbox:         next.Inbox,
+	}
+	if s.image.Checkpoint == 0 || len(s.image.State) == 0 {
+		return full
+	}
+	delta := computeDelta(docOf(s.image), docOf(next))
+	if delta == nil {
+		delta = map[string]any{}
+	}
+	db, err := json.Marshal(delta)
+	if err != nil || len(db) >= len(next.State) {
+		return full
+	}
+	return platform.Commit{
+		SchemaVersion: next.SchemaVersion,
+		Sequence:      next.Checkpoint,
+		Base:          s.image.Checkpoint,
+		Delta:         db,
+		State:         json.RawMessage("null"),
+		Events:        events,
+		Receipts:      []platform.Receipt{},
+		Outbox:        []platform.Outbox{},
+		Inbox:         []platform.Inbox{},
+	}
+}
+
+// docOf materializes the snapshot's combined recoverable document (business
+// state plus the receipt/outbox/inbox indexes) as a decoded value tree so the
+// generic diff/apply can express appends and in-place Delivered mutations lossily
+// efficiently (append-tail) without losing the Ack flag.
+func docOf(s platform.Snapshot) map[string]any {
+	state, _ := decodeAny(s.State)
+	return map[string]any{
+		"state":    state,
+		"receipts": toAnySlice(s.Receipts),
+		"outbox":   toAnySlice(s.Outbox),
+		"inbox":    toAnySlice(s.Inbox),
+	}
+}
+
+func toAnySlice[T any](s []T) any {
+	b, _ := json.Marshal(s)
+	v, _ := decodeAny(b)
+	return v
 }

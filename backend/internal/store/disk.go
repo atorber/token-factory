@@ -87,6 +87,7 @@ func OpenWithSeed(path string, hook platform.FaultHook, seed func() *State) (ope
 	}
 	s.fresh = true
 	s.hook = hook
+	s.rebuildReceiptIndex()
 	return s, nil
 }
 
@@ -177,9 +178,6 @@ func (s *Store) appendRecord(c platform.Commit) error {
 		return err
 	}
 	if err = s.journal.Sync(); err == nil {
-		err = s.mark(c.Sequence)
-	}
-	if err == nil {
 		err = s.fault(platform.AfterSync)
 	}
 	if err != nil {
@@ -238,5 +236,10 @@ func (s *Store) checkpoint() error {
 	if err = os.Rename(tmp, current); err != nil {
 		return err
 	}
-	return syncDir(s.dir)
+	if err = syncDir(s.dir); err != nil {
+		return err
+	}
+	// Checkpoints refresh the durable sequence lower bound in the deferred-head
+	// scheme so a later journal truncation below this checkpoint is still caught.
+	return s.mark(s.image.Checkpoint)
 }

@@ -135,13 +135,14 @@ func (s *Store) recover() error {
 		lower = max(lower, snap.Checkpoint)
 	}
 	reader := bufio.NewReader(s.journal)
-	var image platform.Snapshot
+	var doc map[string]any
+	var checkpoint uint64
 	var offset int64
 	var previous string
 	for {
 		line, err := reader.ReadBytes('\n')
 		if err == io.EOF {
-			if image.Checkpoint == 0 || image.Checkpoint < lower {
+			if checkpoint == 0 || checkpoint < lower {
 				return s.corrupt("missing committed records")
 			}
 			if len(line) > 0 {
@@ -168,45 +169,88 @@ func (s *Store) recover() error {
 		if err != nil || actual != sum {
 			return s.corrupt("journal checksum mismatch")
 		}
-		if image.Checkpoint == c.Sequence && previous == sum {
+		if checkpoint == c.Sequence && previous == sum {
 			continue
 		}
 		// A compacted journal may start at a baseline sequence > 1 instead of
 		// replaying from 1. That is only provable when a snapshot at the same
 		// checkpoint exists and matches the baseline record byte-for-byte, so a
 		// partial or tampered skip still refuses to restore.
-		if image.Checkpoint == 0 && c.Sequence > 1 {
+		if checkpoint == 0 && c.Sequence > 1 {
 			if snap, ok := snapshotAt(candidates, c.Sequence); ok {
 				expected := afterImage(c)
 				if a, _ := digest(snap); a != "" && a == mustDigest(expected) {
 					previous = sum
-					image = snap
+					doc = docOf(snap)
+					checkpoint = snap.Checkpoint
 					continue
 				}
 			}
 			return s.corrupt("journal starts beyond a verifiable snapshot checkpoint")
 		}
-		if c.Sequence != image.Checkpoint+1 {
+		if c.Sequence != checkpoint+1 {
 			return s.corrupt("conflicting or non-contiguous journal sequence")
 		}
 		previous = sum
-		image = afterImage(c)
-		// The full prefix must still be verified. At each matching checkpoint
-		// use the snapshot, then replay subsequent full images without callbacks.
-		for name, snap := range candidates {
-			if snap.Checkpoint != c.Sequence {
-				continue
+		if c.Base != 0 || len(c.Delta) > 0 {
+			if c.Base != checkpoint || doc == nil {
+				return s.corrupt("delta base mismatch")
 			}
-			a, _ := digest(snap)
-			b, _ := digest(image)
-			if a != b {
-				if err = s.isolate(name); err != nil {
-					return err
+			dl, err := decodeAny(c.Delta)
+			if err != nil {
+				return s.corrupt("invalid delta payload")
+			}
+			nd, ok := applyDelta(doc, dl).(map[string]any)
+			if !ok {
+				return s.corrupt("delta application failed")
+			}
+			doc = nd
+			checkpoint = c.Sequence
+		} else {
+			img := afterImage(c)
+			doc = docOf(img)
+			checkpoint = c.Sequence
+			// Full-image records are the only byte-exact anchors: verify against a
+			// candidate snapshot at the same checkpoint, and isolate a mismatch.
+			for name, snap := range candidates {
+				if snap.Checkpoint != c.Sequence {
+					continue
 				}
-			} else {
-				image = snap
+				a, _ := digest(snap)
+				b, _ := digest(img)
+				if a != b {
+					if err = s.isolate(name); err != nil {
+						return err
+					}
+				} else {
+					doc = docOf(snap)
+				}
 			}
 		}
+	}
+	stateBytes, err := marshalAny(doc["state"])
+	if err != nil {
+		return s.corrupt("state reconstruction failed")
+	}
+	receipts, err := fromAnySlice[platform.Receipt](doc["receipts"])
+	if err != nil {
+		return s.corrupt("receipt reconstruction failed")
+	}
+	outbox, err := fromAnySlice[platform.Outbox](doc["outbox"])
+	if err != nil {
+		return s.corrupt("outbox reconstruction failed")
+	}
+	inbox, err := fromAnySlice[platform.Inbox](doc["inbox"])
+	if err != nil {
+		return s.corrupt("inbox reconstruction failed")
+	}
+	image := platform.Snapshot{
+		SchemaVersion: platform.SchemaVersion,
+		Checkpoint:    checkpoint,
+		State:         stateBytes,
+		Receipts:      receipts,
+		Outbox:        outbox,
+		Inbox:         inbox,
 	}
 	if _, err = decode(image.State); err != nil {
 		return s.corrupt("invalid state image")
@@ -219,6 +263,7 @@ func (s *Store) recover() error {
 	}
 	s.image = image
 	s.live = image.State
+	s.rebuildReceiptIndex()
 	if info, err := s.journal.Stat(); err == nil {
 		s.pending = info.Size()
 	}

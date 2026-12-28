@@ -175,14 +175,12 @@ func (s *Store) CommitState(ctx context.Context, op platform.Operation, fn func(
 		if op.Scope == "" || op.Key == "" || op.PayloadDigest == "" {
 			return empty, errors.New("incomplete operation")
 		}
-		for _, r := range s.image.Receipts {
-			if r.Operation.Scope == op.Scope && r.Operation.Key == op.Key {
-				if op.PayloadDigest != r.Operation.PayloadDigest {
-					return empty, ErrIdempotencyConflict
-				}
-				r.Result.Body = bytes.Clone(r.Result.Body)
-				return r.Result, nil
+		if r, ok := s.receiptIndex[receiptKey(op.Scope, op.Key)]; ok {
+			if op.PayloadDigest != r.Operation.PayloadDigest {
+				return empty, ErrIdempotencyConflict
 			}
+			r.Result.Body = bytes.Clone(r.Result.Body)
+			return r.Result, nil
 		}
 	}
 	tx := &transaction{st: s.current(), image: s.image}
@@ -199,8 +197,9 @@ func (s *Store) CommitState(ctx context.Context, op platform.Operation, fn func(
 	if err = ctx.Err(); err != nil {
 		return empty, err
 	}
+	var receipt platform.Receipt
 	if keyed {
-		receipt := platform.Receipt{Operation: op, Result: result}
+		receipt = platform.Receipt{Operation: op, Result: result}
 		if err = guard(receipt.Result); err != nil {
 			return empty, err
 		}
@@ -211,6 +210,9 @@ func (s *Store) CommitState(ctx context.Context, op platform.Operation, fn func(
 	next.Outbox = slices.Clone(next.Outbox)
 	if err = s.publish(tx.st, next, tx.events); err != nil {
 		return empty, err
+	}
+	if keyed {
+		s.receiptIndex[receiptKey(op.Scope, op.Key)] = receipt
 	}
 	return result, nil
 }
