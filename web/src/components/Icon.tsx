@@ -41,6 +41,7 @@ const PATHS: Record<string, React.ReactNode> = {
   chevronDown: <><path d="m5 9 7 7 7-7" /></>,
   x: <><path d="M6 6l12 12M18 6 6 18" /></>,
   check: <><path d="m4 12 5 5L20 6" /></>,
+  plus: <><path d="M12 5v14M5 12h14" /></>,
   logo: <><path d="m12 2 9 5-9 5-9-5z" /><path d="m3 12 9 5 9-5" /><path d="m3 17 9 5 9-5" /></>,
 };
 
