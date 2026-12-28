@@ -149,7 +149,7 @@ export function QualityPage({ notify }: PageProps) {
 
   return (
     <>
-      <M1Head title="配方与 QA 基线" desc="配方版本、测试运行与报告、基线矩阵与发布/停用" />
+      <M1Head title="配方与评测" desc="配方版本、测试运行与报告、基线矩阵与发布/停用" />
       <div className="tabs">
         {([['recipes', '配方版本'], ['tests', '测试运行'], ['baselines', '基线矩阵']] as [Tab, string][]).map(([k, t]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t}</button>

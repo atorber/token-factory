@@ -3,6 +3,7 @@ package commerce
 import (
 	"net/http"
 
+	"token-factory/internal/auth"
 	"token-factory/internal/domain"
 )
 
@@ -371,13 +372,21 @@ func (s *Service) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "limit 须在 1–100", newTrace(), false, nil)
 		return
 	}
-	tenantID := r.URL.Query().Get("tenantId")
+	tenant := auth.TenantScope(r.Context())
+	queryTenantID := r.URL.Query().Get("tenantId")
+	if tenant != "" {
+		if queryTenantID != "" && queryTenantID != tenant {
+			writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+			return
+		}
+		queryTenantID = tenant
+	}
 	customerID := r.URL.Query().Get("customerId")
 	var all []domain.Project
 	s.db.ReadM2(func(st domain.M2State) {
 		all = make([]domain.Project, 0, len(st.Projects))
 		for _, p := range st.Projects {
-			if tenantID != "" && p.TenantID != tenantID {
+			if queryTenantID != "" && p.TenantID != queryTenantID {
 				continue
 			}
 			if customerID != "" && p.CustomerID != customerID {
@@ -414,6 +423,10 @@ func (s *Service) handleGetProject(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, CodeNotFound, "项目不存在", newTrace(), false, nil)
 		return
 	}
+	if tenant := auth.TenantScope(r.Context()); tenant != "" && p.TenantID != tenant {
+		writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+		return
+	}
 	writeJSON(w, http.StatusOK, p)
 }
 
@@ -430,17 +443,20 @@ func (s *Service) handleListProjectQuotas(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var (
-		found bool
-		all   []domain.Quota
+		found          bool
+		tenantMismatch bool
+		all            []domain.Quota
 	)
+	tenant := auth.TenantScope(r.Context())
 	s.db.ReadM2(func(st domain.M2State) {
 		for _, p := range st.Projects {
 			if p.ID == id {
 				found = true
+				tenantMismatch = tenant != "" && p.TenantID != tenant
 				break
 			}
 		}
-		if !found {
+		if !found || tenantMismatch {
 			return
 		}
 		all = make([]domain.Quota, 0)
@@ -452,6 +468,10 @@ func (s *Service) handleListProjectQuotas(w http.ResponseWriter, r *http.Request
 	})
 	if !found {
 		writeAPIError(w, http.StatusNotFound, CodeNotFound, "项目不存在", newTrace(), false, nil)
+		return
+	}
+	if tenantMismatch {
+		writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
 		return
 	}
 	page, next := paginate(all, r.URL.Query().Get("cursor"), limit,

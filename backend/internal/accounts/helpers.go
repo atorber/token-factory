@@ -33,6 +33,21 @@ const (
 
 var factoryID = domain.DefaultFactoryID
 
+// requestScope resolves the authorization scope for an accounts request: a
+// tenant-bound caller (token tid) is evaluated inside its own tenant so
+// tenant-scoped grants match (M0-CONTRACTS: 企业必须指定租户).
+func requestScope(r *http.Request) domain.Scope {
+	return domain.Scope{FactoryID: factoryID, TenantID: auth.TenantScope(r.Context())}
+}
+
+// requestTenant returns the tenant boundary of the caller, or "" for
+// factory-level callers (platform ops / no tid).
+func requestTenant(r *http.Request) string { return auth.TenantScope(r.Context()) }
+
+func forbiddenResult() platform.Result {
+	return platform.Result{Status: http.StatusForbidden, Body: marshalBody(map[string]any{"code": CodeForbidden, "message": "越权访问"})}
+}
+
 func newTrace() string { return auth.RandomID("trace") }
 
 func traceFromRequest(r *http.Request) string {

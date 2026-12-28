@@ -98,6 +98,10 @@ func (s *Service) subjectFromRequest(r *http.Request) (string, bool) {
 	if err != nil || claims.UserID == "" {
 		return "", false
 	}
+	// Expose verified claims to downstream Authorize calls (tenant scope
+	// resolution) on the same request. Drop any client-supplied claims first by
+	// overwriting the context value with the server-verified token.
+	*r = *r.WithContext(auth.WithClaims(r.Context(), claims))
 	return claims.UserID, true
 }
 
@@ -149,6 +153,16 @@ func (s *Service) Register(mux *http.ServeMux) {
 func (s *Service) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
+
+		// Attach the server-verified bearer claims to the request context so
+		// /api/v2 handlers and the policy engine can resolve the caller's
+		// tenant boundary without re-parsing the token. Invalid/missing tokens
+		// stay unauthenticated and are rejected by the target handler.
+		if token := extractBearerToken(r); token != "" {
+			if claims, err := s.authMgr.Verify(token); err == nil && claims != nil && claims.UserID != "" {
+				r = r.WithContext(auth.WithClaims(r.Context(), claims))
+			}
+		}
 
 		// Production never performs demo identity switching; strip the demo-key
 		// echo from /me so demo secrets cannot leak into the console.

@@ -21,7 +21,8 @@ interface PriceVersion {
 
 /* ==================== 价格发布（价格基础/版本列表/定时发布） ==================== */
 
-export function PricePublishPage({ notify }: PageProps) {
+export function PricePublishPage({ notify, can }: PageProps) {
+  const canPublish = !can || can('price.publish');
   const [skuCode, setSkuCode] = useState('');
   const [items, setItems] = useState<PriceVersion[] | null>(null);
   const [err, setErr] = useState('');
@@ -57,9 +58,9 @@ export function PricePublishPage({ notify }: PageProps) {
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 220 }} placeholder="商品代码 skuCode" value={skuCode} onChange={e => setSkuCode(e.target.value)} />
           <button className="btn" onClick={load}>查询</button>
-          <button className="btn pri" onClick={() => setOpen(true)}>定时发布</button>
+          {canPublish ? <button className="btn pri" onClick={() => setOpen(true)}>定时发布</button> : <span className="tag ghost">只读视图</span>}
         </div>
-        <div className="sub mt8">价格版本追加不可变；回滚产生新版本、不改旧版。日历按特殊日期 &gt; 节假日 &gt; 周模板匹配；同优先级冲突或空档阻止发布。受理时间锁价（跨时段沿用受理快照）。</div>
+        <div className="sub mt8">价格版本追加不可变；回滚产生新版本、不改旧版。日历按特殊日期 &gt; 节假日 &gt; 周模板匹配；同优先级冲突或空档阻止发布。受理时间锁价（跨时段沿用受理快照）。{!canPublish ? ' 当前角色可查看价格版本，定时发布需价格发布授权。' : ''}</div>
         <ErrorBox err={err} />
         {items && items.length === 0 && !err && <EmptyBox icon="💰" title="暂无价格版本" desc="输入 SKU 编码查询价格版本列表。" />}
         {items && items.length > 0 && (
@@ -145,9 +146,11 @@ export function DiscountPage({ notify }: PageProps) {
 
 /* ==================== 套餐管理（套餐抵扣查看 + 创建） ==================== */
 
-export function PackagePage({ notify }: PageProps) {
+export function PackagePage({ notify, can }: PageProps) {
+  const canManage = !can || can('package.manage');
   const [items, setItems] = useState<UsagePackage[] | null>(null);
   const [quota, setQuota] = useState<any[] | null>(null);
+  const [quotaDenied, setQuotaDenied] = useState(false);
   const [tenantId, setTenantId] = useState('');
   const [err, setErr] = useState('');
   const [open, setOpen] = useState(false);
@@ -157,9 +160,12 @@ export function PackagePage({ notify }: PageProps) {
 
   const load = useCallback(() => {
     setErr('');
-    // 套餐抵扣顺序写入合同：缺省先套餐后阶梯；额度抵扣查看复用权益数据。
-    m3List<UsagePackage>('/api/v2/packages').then(r => setItems(r.items)).catch(() => setItems(null));
-    m3List<any>('/api/v2/quota-grants' + buildQuery({ tenantId: tenantId || undefined, limit: 50 })).then(r => setQuota(r.items)).catch(() => setQuota(null));
+    // 套餐抵扣顺序写入合同：缺省先套餐后阶梯；额度抵扣查看为可选数据（403 本地隐藏区块）。
+    setQuotaDenied(false);
+    m3List<UsagePackage>('/api/v2/packages').then(r => setItems(Array.isArray(r?.items) ? r.items : [])).catch(e => { setItems(null); setErr(errText(e)); });
+    m3List<any>('/api/v2/quota-grants' + buildQuery({ tenantId: tenantId || undefined, limit: 50 }), undefined, { allowForbidden: true })
+      .then(r => setQuota(Array.isArray(r?.items) ? r.items : []))
+      .catch(() => { setQuota(null); setQuotaDenied(true); });
   }, [tenantId]);
   useEffect(() => { load(); }, [load]);
 
@@ -185,9 +191,10 @@ export function PackagePage({ notify }: PageProps) {
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 220 }} placeholder="租户 tenantId" value={tenantId} onChange={e => setTenantId(e.target.value)} />
           <button className="btn" onClick={load}>查询</button>
-          <button className="btn pri" onClick={() => setOpen(true)}>创建套餐</button>
+          {canManage && <button className="btn pri" onClick={() => setOpen(true)}>创建套餐</button>}
         </div>
         <ErrorBox err={err} />
+        {quotaDenied && <div className="sub mt8">当前角色无额度/权益查看权限，已隐藏额度抵扣区块；套餐列表按授权正常展示。</div>}
         {quota && quota.length === 0 && items && items.length === 0 && !err && <EmptyBox icon="🎁" title="暂无额度/套餐" desc="输入租户查询额度抵扣，或创建新套餐。" />}
         {quota && quota.length > 0 && (
           <div className="tbl-wrap mt8"><table className="tbl">

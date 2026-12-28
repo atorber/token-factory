@@ -7,6 +7,8 @@ export interface PageProps {
   go: (route: string, opts?: { flowStep?: boolean }) => void;
   notify: (msg: string, type?: 'ok' | 'err' | 'warn') => void;
   liveTick: number;
+  can?: (action: string) => boolean;
+  canAccess?: (route: string) => boolean;
 }
 
 /* ==================== 集群与资源池 ==================== */

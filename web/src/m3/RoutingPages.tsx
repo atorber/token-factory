@@ -12,18 +12,18 @@ import type { RequestTrace, BatchTask, BatchRow, PolicyVersion, ReplayInput, Rep
 
 /* ==================== 请求追踪（实时/请求 ID/尝试/延迟/用量/价格/成本） ==================== */
 
-export function TracePage({ notify }: PageProps) {
+export function TracePage({ notify, can }: PageProps) {
   const [requestId, setRequestId] = useState('');
   const [trace, setTrace] = useState<RequestTrace | null>(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
-  const [canSeeFinance, setCanSeeFinance] = useState(false);
+  const canSeeFinance = !!(can && (can('billing.read') || can('usage.read')));
 
   const load = useCallback(async (id: string) => {
     if (!id.trim()) { notify('请输入请求 ID', 'warn'); return; }
     setLoading(true); setErr(''); setTrace(null);
     try {
-      const r = await m3List<RequestTrace>(`/api/v2/requests/${encodeURIComponent(id)}/trace`, { depth: 'attempts' });
+      const r = await m3List<RequestTrace>(`/api/v2/requests/${encodeURIComponent(id)}/trace`, { depth: 'attempts' }, { allowForbidden: true });
       // 追踪接口可能返回单对象或含 items 的列表信封，向下兼容。
       const t: any = (r as any).request ? r : (r as any).items?.[0];
       setTrace(t || null);
@@ -33,12 +33,13 @@ export function TracePage({ notify }: PageProps) {
   }, [notify]);
 
   useEffect(() => {
-    // 最近实时请求：以用量列表首条为入口。
-    m3List<any>('/api/v2/usage', { limit: 1 }).then(r => {
-      const key = r.items?.[0]?.requestId;
+    // 最近实时请求：仅在具备 usage.read 时探测（可选背景请求 403 不触发整页无权限）。
+    if (can && !can('usage.read')) return;
+    m3List<any>('/api/v2/usage', { limit: 1 }, { allowForbidden: true }).then(r => {
+      const key = r?.items?.[0]?.requestId;
       if (key) setRequestId(key);
     }).catch(() => {});
-  }, []);
+  }, [can]);
 
   const r = trace?.request;
   const attempts = trace?.attempts || [];

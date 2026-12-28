@@ -83,6 +83,7 @@ func WithAuthenticator(mgr *auth.Manager) Option {
 		if err != nil || claims.UserID == "" {
 			return "", false
 		}
+		*r = *r.WithContext(auth.WithClaims(r.Context(), claims))
 		return claims.UserID, true
 	})
 }

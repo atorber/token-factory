@@ -53,8 +53,11 @@ export function EntMarketPage({ go, notify }: PageProps) {
   };
 
   if (!data) return <div className="empty">加载商品市场…</div>;
-  const { tenant, products = [], packages = [], quotaGrants = [] } = data;
-  const list = products.filter((p: any) => (cat === 'all' || p.cat === cat) && (!kw || p.name.includes(kw) || p.desc.includes(kw)));
+  const tenant = data.tenant || {};
+  const products: any[] = Array.isArray(data.products) ? data.products : [];
+  const packages: any[] = Array.isArray(data.packages) ? data.packages : [];
+  const quotaGrants: any[] = Array.isArray(data.quotaGrants) ? data.quotaGrants : [];
+  const list = products.filter((p: any) => (cat === 'all' || p.cat === cat) && (!kw || (p.name || '').includes(kw) || (p.desc || '').includes(kw)));
   const availPkgs = buyTarget ? packages.filter((x: any) => x.productId === buyTarget.id && x.status === 'on') : [];
 
   return (
@@ -201,7 +204,7 @@ export function EntOrderPage({ go, notify }: PageProps) {
     catch (e: any) { notify(e.message, 'err'); }
   };
 
-  const orders = data?.orders || [];
+  const orders: any[] = Array.isArray(data?.orders) ? data.orders : [];
 
   return (
     <>
@@ -290,12 +293,12 @@ export function EntKeyPage({ notify }: PageProps) {
     try {
       const [k, p, me] = await Promise.all([
         apiFetch('/api/v1/enterprise/keys'),
-        apiFetch('/api/v1/catalog/products'),
+        apiFetch('/api/v1/catalog/products', { allowForbidden: true }),
         apiFetch('/api/v1/auth/me'),
       ]);
-      setKeys(k.keys || []);
-      setProducts(p.products || []);
-      setDemoKeys(me.demoApiKeys || {});
+      setKeys(Array.isArray(k?.keys) ? k.keys : []);
+      setProducts(Array.isArray(p?.products) ? p.products : []);
+      setDemoKeys(me?.demoApiKeys || {});
     } catch (e: any) { notify(e.message, 'err'); }
   }, [notify]);
 
@@ -480,8 +483,11 @@ export function EntUsagePage({ go, notify, liveTick }: PageProps) {
   useEffect(() => { load(); }, [load, liveTick]);
 
   if (!data) return <div className="empty">加载用量分析…</div>;
-  const { summary, breakdown = [], quotaGrants = [], tenant } = data;
-  const budgetPct = tenant?.monthlyBudget ? summary.monthAmount / tenant.monthlyBudget : 0;
+  const summary = data.summary || {};
+  const breakdown: any[] = Array.isArray(data.breakdown) ? data.breakdown : [];
+  const quotaGrants: any[] = Array.isArray(data.quotaGrants) ? data.quotaGrants : [];
+  const tenant = data.tenant || {};
+  const budgetPct = tenant?.monthlyBudget ? (Number(summary.monthAmount) || 0) / tenant.monthlyBudget : 0;
 
   return (
     <>
@@ -594,7 +600,13 @@ export function EntBillPage({ notify, liveTick }: PageProps) {
   };
 
   if (!data) return <div className="empty">加载账单与账本…</div>;
-  const { tenant, remainingQuotaToken, bills = [], usageDetails = [], reconciliation, invoices = [], ledger = [] } = data;
+  const tenant = data.tenant || {};
+  const remainingQuotaToken = data.remainingQuotaToken;
+  const bills: any[] = Array.isArray(data.bills) ? data.bills : [];
+  const usageDetails: any[] = Array.isArray(data.usageDetails) ? data.usageDetails : [];
+  const reconciliation = data.reconciliation || null;
+  const invoices: any[] = Array.isArray(data.invoices) ? data.invoices : [];
+  const ledger: any[] = Array.isArray(data.ledger) ? data.ledger : [];
 
   return (
     <>

@@ -13,7 +13,7 @@ import (
 // ---- POST /api/v2/bills/close ----
 
 func (s *Service) handleBillsClose(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "bill.close", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "bill.close", requestScope(r))
 	if !ok {
 		return
 	}
@@ -32,10 +32,14 @@ func (s *Service) handleBillsClose(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
+	tenant := auth.TenantScope(r.Context())
 	m2 := s.readM2()
 	m3 := s.readM3()
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM4(r.Context(), platform.Operation{Scope: "bill-close", Key: idem, PayloadDigest: digest}, func(st *domain.M4State, tx platform.Tx) (platform.Result, error) {
+		if !periodAllowedByTenant(m2, *st, req.BillPeriodID, tenant) {
+			return billForbiddenResult(), nil
+		}
 		bill, transitioned, err := s.applyClose(st, m2, m3, req, actor, traceID, now)
 		if err != nil {
 			return failResult(err), nil
@@ -60,7 +64,7 @@ type feedConsumptionReq struct {
 }
 
 func (s *Service) handleFeedConsumption(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "bill.close", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "bill.close", requestScope(r))
 	if !ok {
 		return
 	}
@@ -78,10 +82,14 @@ func (s *Service) handleFeedConsumption(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	traceID := traceFromRequest(r)
+	tenant := auth.TenantScope(r.Context())
 	m2 := s.readM2()
 	m3 := s.readM3()
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM4(r.Context(), platform.Operation{Scope: "bill-feed-consumption", Key: idem, PayloadDigest: digest}, func(st *domain.M4State, tx platform.Tx) (platform.Result, error) {
+		if !periodAllowedByTenant(m2, *st, req.BillPeriodID, tenant) {
+			return billForbiddenResult(), nil
+		}
 		out, err := s.applyFeedWithTx(st, tx, m2, m3, req.BillPeriodID, actor, req.Reason, traceID)
 		if err != nil {
 			return failResult(err), nil
@@ -94,15 +102,20 @@ func (s *Service) handleFeedConsumption(w http.ResponseWriter, r *http.Request) 
 // ---- GET /api/v2/bills ----
 
 func (s *Service) handleListBills(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "bill.read", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "bill.read", requestScope(r)); !ok {
 		return
 	}
+	tenant := auth.TenantScope(r.Context())
+	m2 := s.readM2()
 	period := r.URL.Query().Get("period")
 	contractID := r.URL.Query().Get("contractId")
 	status := r.URL.Query().Get("status")
 	items := []domain.SettlementBill{}
 	s.db.ReadM4(func(st domain.M4State) {
 		for _, b := range st.Bills {
+			if !billAllowedByTenant(m2, b, tenant) {
+				continue
+			}
 			if period != "" && b.BillPeriodID != "" && !billPeriodMatches(st, b.BillPeriodID, period) {
 				continue
 			}
@@ -134,9 +147,11 @@ func billPeriodMatches(st domain.M4State, periodID, period string) bool {
 // ---- GET /api/v2/bills/{id} ----
 
 func (s *Service) handleGetBill(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "bill.read", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "bill.read", requestScope(r)); !ok {
 		return
 	}
+	tenant := auth.TenantScope(r.Context())
+	m2 := s.readM2()
 	id := r.PathValue("id")
 	var bill *domain.SettlementBill
 	var lines, offsets, payments, invoices, adjustments []any
@@ -172,6 +187,10 @@ func (s *Service) handleGetBill(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, CodeNotFound, "账单不存在", newTrace(), false, nil)
 		return
 	}
+	if !billAllowedByTenant(m2, *bill, tenant) {
+		writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"bill":        *bill,
 		"lines":       ensureSlice(lines),
@@ -192,7 +211,7 @@ type adjustmentReq struct {
 }
 
 func (s *Service) handleAdjustment(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "bill.adjust", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "bill.adjust", requestScope(r))
 	if !ok {
 		return
 	}
@@ -217,11 +236,16 @@ func (s *Service) handleAdjustment(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
+	tenant := auth.TenantScope(r.Context())
+	m2 := s.readM2()
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM4(r.Context(), platform.Operation{Scope: "bill-adjust", Key: idem, PayloadDigest: digest}, func(st *domain.M4State, tx platform.Tx) (platform.Result, error) {
 		bill := findBillByID(st.Bills, id)
 		if bill == nil {
 			return platform.Result{Status: http.StatusNotFound, Body: marshalBody(map[string]any{"code": CodeNotFound, "message": "账单不存在"})}, nil
+		}
+		if !billAllowedByTenant(m2, *bill, tenant) {
+			return billForbiddenResult(), nil
 		}
 		adj := domain.BillAdjustment{
 			Metadata:       metadataOf(auth.RandomID("adj"), 1, actor, now),
@@ -279,7 +303,7 @@ type paymentReq struct {
 }
 
 func (s *Service) handlePayment(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "bill.pay", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "bill.pay", requestScope(r))
 	if !ok {
 		return
 	}
@@ -303,11 +327,16 @@ func (s *Service) handlePayment(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
+	tenant := auth.TenantScope(r.Context())
+	m2 := s.readM2()
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM4(r.Context(), platform.Operation{Scope: "bill-pay", Key: idem, PayloadDigest: digest}, func(st *domain.M4State, tx platform.Tx) (platform.Result, error) {
 		bill := findBillByID(st.Bills, id)
 		if bill == nil {
 			return platform.Result{Status: http.StatusNotFound, Body: marshalBody(map[string]any{"code": CodeNotFound, "message": "账单不存在"})}, nil
+		}
+		if !billAllowedByTenant(m2, *bill, tenant) {
+			return billForbiddenResult(), nil
 		}
 		for _, p := range st.BillPayments {
 			if p.BusinessKey == req.BusinessKey {
@@ -392,7 +421,7 @@ type invoiceReq struct {
 }
 
 func (s *Service) handleInvoice(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "bill.invoice", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "bill.invoice", requestScope(r))
 	if !ok {
 		return
 	}
@@ -418,11 +447,16 @@ func (s *Service) handleInvoice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
+	tenant := auth.TenantScope(r.Context())
+	m2 := s.readM2()
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM4(r.Context(), platform.Operation{Scope: "bill-invoice", Key: idem, PayloadDigest: digest}, func(st *domain.M4State, tx platform.Tx) (platform.Result, error) {
 		bill := findBillByID(st.Bills, id)
 		if bill == nil {
 			return platform.Result{Status: http.StatusNotFound, Body: marshalBody(map[string]any{"code": CodeNotFound, "message": "账单不存在"})}, nil
+		}
+		if !billAllowedByTenant(m2, *bill, tenant) {
+			return billForbiddenResult(), nil
 		}
 		invNo := req.InvoiceNo
 		if invNo == "" {
@@ -461,7 +495,7 @@ type lateAdjustmentReq struct {
 }
 
 func (s *Service) handleLateAdjustment(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "bill.adjust", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "bill.adjust", requestScope(r))
 	if !ok {
 		return
 	}
@@ -486,11 +520,16 @@ func (s *Service) handleLateAdjustment(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
+	tenant := auth.TenantScope(r.Context())
+	m2 := s.readM2()
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM4(r.Context(), platform.Operation{Scope: "bill-late-adjust", Key: idem, PayloadDigest: digest}, func(st *domain.M4State, tx platform.Tx) (platform.Result, error) {
 		bill := findBillByID(st.Bills, id)
 		if bill == nil {
 			return platform.Result{Status: http.StatusNotFound, Body: marshalBody(map[string]any{"code": CodeNotFound, "message": "账单不存在"})}, nil
+		}
+		if !billAllowedByTenant(m2, *bill, tenant) {
+			return billForbiddenResult(), nil
 		}
 		la := domain.LateAdjustment{
 			Metadata:     metadataOf(auth.RandomID("late"), 1, actor, now),
@@ -536,19 +575,41 @@ func (s *Service) handleLateAdjustment(w http.ResponseWriter, r *http.Request) {
 // ---- GET /api/v2/payments ----
 
 func (s *Service) handleListPayments(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "bill.read", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "bill.read", requestScope(r)); !ok {
 		return
 	}
+	tenant := auth.TenantScope(r.Context())
+	m2 := s.readM2()
 	billID := r.URL.Query().Get("billId")
+	var crossTenant bool
 	items := []domain.BillPayment{}
 	s.db.ReadM4(func(st domain.M4State) {
+		billsByID := map[string]domain.SettlementBill{}
+		for _, b := range st.Bills {
+			billsByID[b.ID] = b
+		}
+		if billID != "" && tenant != "" {
+			if b, ok := billsByID[billID]; ok && !billAllowedByTenant(m2, b, tenant) {
+				crossTenant = true
+			}
+		}
 		for _, p := range st.BillPayments {
 			if billID != "" && p.BillID != billID {
 				continue
 			}
+			if tenant != "" {
+				b, ok := billsByID[p.BillID]
+				if !ok || !billAllowedByTenant(m2, b, tenant) {
+					continue
+				}
+			}
 			items = append(items, p)
 		}
 	})
+	if crossTenant {
+		writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+		return
+	}
 	if items == nil {
 		items = []domain.BillPayment{}
 	}
@@ -558,19 +619,41 @@ func (s *Service) handleListPayments(w http.ResponseWriter, r *http.Request) {
 // ---- GET /api/v2/invoices ----
 
 func (s *Service) handleListInvoices(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "bill.invoice", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "bill.invoice", requestScope(r)); !ok {
 		return
 	}
+	tenant := auth.TenantScope(r.Context())
+	m2 := s.readM2()
 	billID := r.URL.Query().Get("billId")
+	var crossTenant bool
 	items := []domain.BillInvoice{}
 	s.db.ReadM4(func(st domain.M4State) {
+		billsByID := map[string]domain.SettlementBill{}
+		for _, b := range st.Bills {
+			billsByID[b.ID] = b
+		}
+		if billID != "" && tenant != "" {
+			if b, ok := billsByID[billID]; ok && !billAllowedByTenant(m2, b, tenant) {
+				crossTenant = true
+			}
+		}
 		for _, iv := range st.BillInvoices {
 			if billID != "" && iv.BillID != billID {
 				continue
 			}
+			if tenant != "" {
+				b, ok := billsByID[iv.BillID]
+				if !ok || !billAllowedByTenant(m2, b, tenant) {
+					continue
+				}
+			}
 			items = append(items, iv)
 		}
 	})
+	if crossTenant {
+		writeAPIError(w, http.StatusForbidden, CodeForbidden, "越权访问", newTrace(), false, nil)
+		return
+	}
 	if items == nil {
 		items = []domain.BillInvoice{}
 	}
@@ -580,7 +663,7 @@ func (s *Service) handleListInvoices(w http.ResponseWriter, r *http.Request) {
 // ---- GET /api/v2/reconciliations ----
 
 func (s *Service) handleListReconciliations(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.require(w, r, "reconciliation.read", domain.Scope{FactoryID: factoryID}); !ok {
+	if _, ok := s.require(w, r, "reconciliation.read", requestScope(r)); !ok {
 		return
 	}
 	channel := r.URL.Query().Get("channel")
@@ -617,7 +700,7 @@ type reconciliationReq struct {
 }
 
 func (s *Service) handlePostReconciliation(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.require(w, r, "reconciliation.write", domain.Scope{FactoryID: factoryID})
+	actor, ok := s.require(w, r, "reconciliation.write", requestScope(r))
 	if !ok {
 		return
 	}
