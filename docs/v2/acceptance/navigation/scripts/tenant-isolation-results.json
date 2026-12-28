@@ -1,0 +1,72 @@
+{
+  "base": "http://localhost:18085",
+  "generatedAt": "2026-12-28T10:13:09.804Z",
+  "checks": [
+    {
+      "id": "ISO-1 guosen-bills-200",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "id": "ISO-2 finance-close-bp-2026-01-200",
+      "pass": true,
+      "detail": "status=200 bill=bill-746f56ad trace="
+    },
+    {
+      "id": "ISO-3 finance-list-contains",
+      "pass": true,
+      "detail": "status=200 count=1"
+    },
+    {
+      "id": "ISO-4 guosen-list-own-tenant",
+      "pass": true,
+      "detail": "status=200 count=1 ids=bill-746f56ad"
+    },
+    {
+      "id": "ISO-5 cmb-list-excludes-gx-bill",
+      "pass": true,
+      "detail": "status=200 count=0"
+    },
+    {
+      "id": "ISO-6 guosen-detail-200",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "id": "ISO-7 cmb-detail-403",
+      "pass": true,
+      "detail": "status=403 trace=trace-f45070d3"
+    },
+    {
+      "id": "ISO-8 factory-tf-list-contains",
+      "pass": true,
+      "detail": "status=200 count=1"
+    },
+    {
+      "id": "ISO-9 guosen-close-403",
+      "pass": true,
+      "detail": "status=403 trace=trace-7ee4b490"
+    },
+    {
+      "id": "ISO-10 guosen-accounts-tenant-only",
+      "pass": true,
+      "detail": "status=200 tenants=[\"t-gx\"] count=1"
+    },
+    {
+      "id": "ISO-11 guosen-cross-tenant-ledger-403",
+      "pass": true,
+      "detail": "status=403 trace=trace-c4967428"
+    },
+    {
+      "id": "ISO-12 guosen-usage-200",
+      "pass": true,
+      "detail": "status=200 count=0"
+    }
+  ],
+  "summary": {
+    "total": 12,
+    "passed": 12,
+    "failed": 0
+  },
+  "billId": "bill-746f56ad"
+}

@@ -88,6 +88,61 @@ var subjects = []subj{
 	{"usr-tenant-admin", "tenant_admin", []string{"routing.trace", "batch.write", "batch.read", "account.recharge", "project.manage", "key.manage", "entitlement.read"}},
 }
 
+func fieldsForSeed(action string) []string {
+	switch action {
+	case "department.manage", "member.manage", "grant.manage":
+		return []string{"id", "factoryId", "revision", "createdAt", "updatedAt", "actorId", "name", "subject", "department", "enabled", "role", "action", "scope", "fields", "effect", "revoked"}
+	case "request.read", "usage.read":
+		return []string{
+			// InferenceRequest
+			"id", "createdAt", "time", "tenantId", "tenant", "project", "apiKeyId", "key",
+			"productId", "product", "productCode", "model", "ep", "routeStrategy", "routeReason",
+			"in", "out", "cached", "reasoning", "latency", "ttft", "stream", "upstreamMode",
+			"status", "errorMessage", "clientIp", "billedAmount", "priceVersionId",
+			// usage breakdown aggregates
+			"tokens", "reqs", "share",
+			// UsageEvent
+			"idempotencyKey", "requestId", "tenantName", "department", "productName", "modelName",
+			"endpointId", "inputTokens", "outputTokens", "cachedTokens", "reasoningTokens",
+			"modelUsage", "billableUsage", "costUsage", "costAmount", "billableAmount",
+			"isAdjustment", "adjustReason",
+			// TokenQuotaGrant
+			"sourceType", "sourceRef", "totalTokens", "usedTokens", "remainingTokens", "expiresAt",
+			// BatchJob
+			"name", "endpointId", "inputFile", "outputFile", "total", "done", "failed", "running",
+			"concurrency", "priority", "created", "eta", "estimatedCost", "actualCost", "retryCount", "resumable",
+			// Order
+			"packageId", "type", "amount", "tokenAmount", "totalPrice", "price", "priceVersion",
+			"expire", "pay", "contract",
+			// APIKey (masked key + prefix only; never plaintext)
+			"keyPrefix", "allowedProductIds", "rpm", "tpm", "quotaTokens",
+		}
+	case "cost.read", "profit.read":
+		return []string{
+			"id", "createdAt", "time", "tenantId", "tenant", "tenantName", "project", "projectId",
+			"department", "model", "modelName", "productName", "status", "amount",
+			"costUsage", "costAmount", "billableUsage", "billableAmount", "modelUsage", "priceVersionId",
+		}
+	case "bill.read":
+		return []string{
+			// Bill
+			"id", "period", "tenantId", "tenant", "tenantName", "inputTokens", "outputTokens",
+			"cachedTokens", "amount", "status", "date", "type",
+			// UsageEvent (usageDetails)
+			"idempotencyKey", "requestId", "project", "department", "apiKeyId", "productId",
+			"productName", "modelName", "endpointId", "reasoningTokens", "modelUsage",
+			"billableUsage", "costUsage", "costAmount", "billableAmount", "priceVersionId",
+			"isAdjustment", "adjustReason", "createdAt",
+			// Invoice
+			"billId", "invoiceType", "title", "taxNo", "email", "appliedAt",
+			// LedgerEntry
+			"time", "description", "cashDelta", "quotaDelta", "cashBalance", "referenceId", "immutableRef",
+		}
+	default:
+		return []string{}
+	}
+}
+
 func seedSubject(st *store.Store, subject, role string, actions []string) {
 	if err := st.Mutate(func(s *store.State) error {
 		id := &s.Identity
@@ -105,7 +160,7 @@ func seedSubject(st *store.Store, subject, role string, actions []string) {
 			id.Grants = append(id.Grants, domain.RoleGrant{
 				Metadata: meta("g-"+subject+"-"+a, 1, "system"), Subject: subject, Department: "dept-default",
 				Role: role, Action: a, Scope: domain.Scope{FactoryID: domain.DefaultFactoryID},
-				Fields: []string{}, Effect: "allow",
+				Fields: fieldsForSeed(a), Effect: "allow",
 			})
 		}
 		return nil
@@ -302,6 +357,83 @@ func seedState(st *store.Store) error {
 		m4.CacheDeviations = append(m4.CacheDeviations, domain.CacheDeviation{
 			Metadata: meta("cd1", 1, "system"), Period: "2026-01", MachineModel: "A100",
 			TrafficVolume: "1000", PlannedCost: "100", ActualCost: "120", Deviation: "0.2", Status: "analysis",
+		})
+
+		// ---- QA 扩充：真实产能台账 / 锁定 / 维护夹具（仅隔离临时库；不进入生产种子）----
+		lineSpecs := []struct {
+			id, name, model, topology string
+			certIn, certOut           int64
+		}{
+			{"line-qa-01", "QA 产线 01", "model-qa-a", "mixed", 120000, 24000},
+			{"line-qa-02", "QA 产线 02", "model-qa-a", "split", 96000, 19200},
+			{"line-qa-03", "QA 产线 03", "model-qa-b", "mixed", 88000, 17600},
+			{"line-qa-04", "QA 产线 04", "model-qa-b", "split", 64000, 12800},
+			{"line-qa-05", "QA 产线 05", "model-qa-c", "mixed", 72000, 14400},
+			{"line-qa-06", "QA 产线 06", "model-qa-c", "split", 81000, 16200},
+			{"line-qa-07", "QA 产线 07", "model-qa-a", "mixed", 53000, 10600},
+			{"line-qa-08", "QA 产线 08", "model-qa-b", "split", 47000, 9400},
+			{"line-qa-09", "QA 产线 09", "model-qa-c", "mixed", 95000, 19000},
+			{"line-qa-10", "QA 产线 10", "model-qa-a", "split", 61000, 12200},
+			{"line-qa-11", "QA 产线 11", "model-qa-b", "mixed", 76000, 15200},
+			{"line-qa-12", "QA 产线 12", "model-qa-c", "split", 50000, 10000},
+		}
+		machineByModel := map[string]string{"model-qa-a": "A100", "model-qa-b": "L40S", "model-qa-c": "A800"}
+		for i, ls := range lineSpecs {
+			ws, we := "2026-01-01T00:00:00Z", "2026-07-01T00:00:00Z"
+			if i >= len(lineSpecs)/2 {
+				ws, we = "2026-07-01T00:00:00Z", "2027-01-01T00:00:00Z"
+			}
+			revID := "rev-" + ls.id
+			m1.Lines = append(m1.Lines, domain.Line{
+				Metadata: meta(ls.id, 1, "system"), Name: ls.name, ModelID: ls.model,
+				RecipeVersionID: "rcp-" + ls.id, Topology: ls.topology, Status: "serving",
+			})
+			m1.LineRevisions = append(m1.LineRevisions, domain.LineRevision{
+				Metadata: meta(revID, 1, "system"), LineID: ls.id, Topology: ls.topology,
+				RecipeVersionID: "rcp-" + ls.id, Status: "active",
+			})
+			m1.ResourceGroups = append(m1.ResourceGroups, domain.ResourceGroup{
+				Metadata: meta("rg-"+ls.id, 1, "system"), LineID: ls.id, LineRevisionID: revID,
+				Role: "full", Machine: machineByModel[ls.model], CardsPerReplica: 8, Replicas: 1,
+			})
+			m1.CapacitySnapshots = append(m1.CapacitySnapshots, domain.CapacitySnapshot{
+				Metadata: meta("cap-"+ls.id, 1, "system"), LineID: ls.id, Scenario: "commission",
+				Start: ws, End: we, Topology: ls.topology,
+				InputTps: ls.certIn, OutputTps: ls.certOut, Bottleneck: "mixed", JointPoints: []domain.JointPoint{},
+				SellableInputTps: ls.certIn, SellableOutputTps: ls.certOut,
+			})
+			committedIn := ls.certIn * 55 / 100
+			reservedIn := ls.certIn * 20 / 100
+			surplusIn := ls.certIn - committedIn - reservedIn
+			committedOut := ls.certOut * 55 / 100
+			reservedOut := ls.certOut * 20 / 100
+			surplusOut := ls.certOut - committedOut - reservedOut
+			redundantIn := ls.certIn * 15 / 100
+			m2.CapacityLedgers = append(m2.CapacityLedgers, domain.CapacityLedger{
+				Metadata: meta("ledger-"+ls.id, 1, "system"), LineID: ls.id,
+				WindowStart: ws, WindowEnd: we,
+				CertifiedInputTps: ls.certIn, RedundantInputTps: redundantIn,
+				CommittedInputTps: committedIn, ReservedInputTps: reservedIn,
+				CertifiedOutputTps: ls.certOut, CommittedOutputTps: committedOut, ReservedOutputTps: reservedOut,
+				SurplusInputTps: surplusIn, SurplusOutputTps: surplusOut, Version: 1,
+			})
+			sliceID := "slice-" + ls.id
+			m2.CapacitySlices = append(m2.CapacitySlices, domain.CapacitySlice{
+				Metadata: meta(sliceID, 1, "system"), LedgerID: "ledger-" + ls.id, LineID: ls.id,
+				WindowStart: ws, WindowEnd: we,
+				InputTps: committedIn, OutputTps: committedOut, State: "locked", Version: 1,
+			})
+			if i < 2 {
+				m2.Reservations = append(m2.Reservations, domain.Reservation{
+					Metadata: meta("res-"+ls.id, 1, "system"), ContractID: "c-bill", ServiceItemID: "si-bill-1",
+					WindowStart: "2026-01-01T00:00:00Z", WindowEnd: "2027-01-01T00:00:00Z",
+					LockedInputTps: committedIn, LockedOutputTps: committedOut, SliceIDs: []string{sliceID}, Version: 1, Status: "active",
+				})
+			}
+		}
+		m2.MaintenanceWindows = append(m2.MaintenanceWindows, domain.MaintenanceWindow{
+			Metadata: meta("mw-qa-1", 1, "system"), LineID: "line-qa-05",
+			WindowStart: "2026-06-01T00:00:00Z", WindowEnd: "2026-06-02T00:00:00Z", Reason: "计划巡检", Status: "planned",
 		})
 		return nil
 	})

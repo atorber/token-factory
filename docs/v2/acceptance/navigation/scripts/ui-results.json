@@ -1,0 +1,720 @@
+{
+  "base": "http://localhost:18085",
+  "generatedAt": "2026-12-28T10:14:59.876Z",
+  "assertions": [
+    {
+      "id": "UI-1-sidebar-light",
+      "group": "visual",
+      "pass": true,
+      "detail": "sideBg=none sideBgColor=rgb(245, 246, 248) rgb=[245,246,248]"
+    },
+    {
+      "id": "UI-2-content-flat-white",
+      "group": "visual",
+      "pass": true,
+      "detail": "contentBg=rgb(255, 255, 255) topBg=rgb(255, 255, 255) cardBg=rgb(255, 255, 255) cardShadow=none"
+    },
+    {
+      "id": "UI-3-top-level-consistency",
+      "group": "visual",
+      "pass": true,
+      "detail": "顶级行样式集合=[\"40|14px|600|11px\"]（height/font/weight/padL）；子项样式集合=[\"38|13.5px|500|44px\"]"
+    },
+    {
+      "id": "UI-4-child-indent-consistency",
+      "group": "visual",
+      "pass": true,
+      "detail": "子项样式集合=[\"38|13.5px|500|44px\"]"
+    },
+    {
+      "id": "UI-5-line-icons-uniform",
+      "group": "visual",
+      "pass": true,
+      "detail": "icons=7 非规范=[] emoji=false iconColors=[\"rgb(31, 107, 255)\",\"rgb(31, 35, 41)\"]"
+    },
+    {
+      "id": "UI-6-active-light-blue",
+      "group": "visual",
+      "pass": true,
+      "detail": "active={\"h\":40,\"font\":\"14px\",\"weight\":\"600\",\"lh\":\"21px\",\"padL\":\"11px\",\"padR\":\"11px\",\"color\":\"rgb(31, 107, 255)\",\"radius\":\"8px\",\"bg\":\"rgb(232, 242, 255)\",\"cls\":\"nav-item nav-top active\"}"
+    },
+    {
+      "id": "SCROLL-1-css-scoped",
+      "group": "scroll",
+      "pass": true,
+      "detail": "sidebarHide=true globalOrContentHide=false"
+    },
+    {
+      "id": "SCROLL-2-no-gutter",
+      "group": "scroll",
+      "pass": true,
+      "detail": "scrollH=462>clientH=394 gutter=0 scrollbarWidth=none overflowY=auto"
+    },
+    {
+      "id": "SCROLL-3-wheel",
+      "group": "scroll",
+      "pass": true,
+      "detail": "wheel 320 → scrollTop=68"
+    },
+    {
+      "id": "SCROLL-4-touch",
+      "group": "scroll",
+      "pass": true,
+      "detail": "touch gesture scrollTop=68"
+    },
+    {
+      "id": "SCROLL-5-focus-scroll",
+      "group": "scroll",
+      "pass": true,
+      "detail": "focus last item → scrollTop=68"
+    },
+    {
+      "id": "SCROLL-6-keyboard-arrow",
+      "group": "scroll",
+      "pass": true,
+      "detail": "ArrowDown×10 → {\"scrollTop\":50,\"active\":\"系统管理\",\"inside\":true}"
+    },
+    {
+      "id": "SCROLL-7-keyboard-tab",
+      "group": "scroll",
+      "pass": true,
+      "detail": "Tab×9 → {\"scrollTop\":50,\"active\":\"系统管理\",\"inside\":true}"
+    },
+    {
+      "id": "SCROLL-8-content-scroll-preserved",
+      "group": "scroll",
+      "pass": true,
+      "detail": "content scrollable=true scrollbarWidth=auto scrollTop=360 overflowY=auto"
+    },
+    {
+      "id": "SEARCH-1-real-results",
+      "group": "interaction",
+      "pass": true,
+      "detail": "搜索\"审计\" → [{\"title\":\"授权审计\",\"meta\":\"系统管理 / 审计日志\"},{\"title\":\"运营审计\",\"meta\":\"系统管理 / 审计日志\"}]"
+    },
+    {
+      "id": "SEARCH-2-click-navigate",
+      "group": "interaction",
+      "pass": true,
+      "detail": "点击结果 → /system/audit crumb=系统管理 / 审计日志 / 授权审计"
+    },
+    {
+      "id": "SEARCH-3-empty-state",
+      "group": "interaction",
+      "pass": true,
+      "detail": "{\"results\":0,\"empty\":\"未找到匹配的入口\"}"
+    },
+    {
+      "id": "NOTIFY-1-real-api",
+      "group": "interaction",
+      "pass": true,
+      "detail": "API告警=3 标题示例=[\"广州推理集群C 节点异常\",\"ep-qw3-14-gz 产能接近上限\"] 含API标题=true resourceApi=true"
+    },
+    {
+      "id": "NOTIFY-2-no-errors",
+      "group": "interaction",
+      "pass": true,
+      "detail": "{\"http\":[],\"exc\":[],\"console\":[]}"
+    },
+    {
+      "id": "PROFILE-1-real-user",
+      "group": "interaction",
+      "pass": true,
+      "detail": "name=王芳 text=王芳 平台管理员 演示身份切换 运营视角 (admin) 企业视角 (国信证券) 流程演示（帮助） 暂停实时更新 重置演示数据 退出登录"
+    },
+    {
+      "id": "PROFILE-2-logout",
+      "group": "interaction",
+      "pass": true,
+      "detail": "{\"hasLogin\":true,\"token\":null,\"path\":\"/\",\"text\":\"Token 工厂\\n企业级 Token 生产、供应、交易与消费一体化平台\\n账号\\n密\"}"
+    },
+    {
+      "id": "PROFILE-3-demo-quick-login",
+      "group": "interaction",
+      "pass": true,
+      "detail": "{\"count\":3,\"labels\":[\"平台管理员admin / admin123 一键登录 →\",\"企业管理员（国信证券）guosen / guosen123 一键登录 →\",\"企业管理员（招商银行）cmb / cmb123 一键登录 →\"]}"
+    },
+    {
+      "id": "PROFILE-4-demo-quick-login-click",
+      "group": "interaction",
+      "pass": true,
+      "detail": "path=/console/market crumb=企业控制台 / 商品市场 textLen=1239"
+    },
+    {
+      "id": "NARROW-360-no-overflow",
+      "group": "narrow",
+      "pass": true,
+      "detail": "{\"innerW\":360,\"docW\":360,\"bodyW\":360,\"mobileBtn\":true,\"desktopBtnVisible\":false,\"crumb\":\"经营总览\",\"profile\":true}"
+    },
+    {
+      "id": "NARROW-360-drawer",
+      "group": "narrow",
+      "pass": true,
+      "detail": "{\"open\":true,\"left\":0,\"w\":232,\"mask\":true}"
+    },
+    {
+      "id": "NARROW-360-drawer-nav",
+      "group": "narrow",
+      "pass": true,
+      "detail": "path=/system/audit crumb=授权审计"
+    },
+    {
+      "id": "NARROW-768-no-overflow",
+      "group": "narrow",
+      "pass": true,
+      "detail": "{\"innerW\":768,\"docW\":768,\"bodyW\":768,\"crumb\":\"客户与商机 / 需求\"}"
+    },
+    {
+      "id": "NARROW-360-enterprise",
+      "group": "narrow",
+      "pass": true,
+      "detail": "{\"innerW\":360,\"docW\":360,\"bodyW\":360,\"textLen\":1329,\"mobileBtn\":true}"
+    },
+    {
+      "id": "ENT-1-guosen-monthly-bill",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "path=/console/monthly-bills textLen=470 http=[]"
+    },
+    {
+      "id": "ENT-2-card-no-deadend",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "卡片=[\"商品市场\",\"我的订单\",\"API Key 管理\",\"用量分析\",\"账单与充值\",\"企业月结账单\"] 点击后=/console/market crumb=企业控制台 / 商品市场 denied=false"
+    },
+    {
+      "id": "ENT-3-developer-home",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "path=/console/market textLen=1329 nodes=企业控制台 exc=[] http=[]"
+    },
+    {
+      "id": "ENT-4-developer-entries",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "可见入口遍历失败=[]"
+    },
+    {
+      "id": "ENT-3-tenant_admin-home",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "path=/console/market textLen=1329 nodes=企业控制台 exc=[] http=[]"
+    },
+    {
+      "id": "ENT-4-tenant_admin-entries",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "可见入口遍历失败=[]"
+    },
+    {
+      "id": "ENT-3-tenant_finance-home",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "path=/console/market textLen=1329 nodes=企业控制台 exc=[] http=[]"
+    },
+    {
+      "id": "ENT-4-tenant_finance-entries",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "可见入口遍历失败=[]"
+    },
+    {
+      "id": "CAP-1-metrics-real-api",
+      "group": "capacity",
+      "pass": true,
+      "detail": "rowsAPI=12 metrics=[{\"label\":\"可承诺产能 (Token/s)\",\"vals\":[\"496,650\",\"99,330\"],\"units\":[\"输入\",\"输出\"]},{\"label\":\"已锁定产能 (Token/s)\",\"vals\":[\"180,600\",\"36,120\"],\"units\":[\"输入\",\"输出\"]},{\"label\":\"剩余可售 (Token/s)\",\"vals\":[\"225,750\",\"45,150\"],\"units\":[\"输入\",\"输出\"]}] 期望={\"committedIn\":496650,\"committedOut\":99330,\"reservedIn\":180600,\"reservedOut\":36120,\"surplusIn\":225750,\"surplusOut\":45150} match=true struct=true http=[]"
+    },
+    {
+      "id": "CAP-2-no-design-example-copy",
+      "group": "capacity",
+      "pass": true,
+      "detail": "页面命中设计示例(排除真实API数值)=[]"
+    },
+    {
+      "id": "CAP-3-table-columns-rows",
+      "group": "capacity",
+      "pass": true,
+      "detail": "headers=[\"产线名称\",\"机型\",\"部署方式\",\"可售输入 (Token/s)\",\"可售输出 (Token/s)\",\"状态\",\"操作\"] rows=10 numAlign=[\"right\",\"right\",\"right\",\"right\"]"
+    },
+    {
+      "id": "CAP-4-pagination-initial",
+      "group": "capacity",
+      "pass": true,
+      "detail": "pager=共 12 条 10 条/页 20 条/页 50 条/页 ‹ 1 2 ›"
+    },
+    {
+      "id": "CAP-5-pagination-page2",
+      "group": "capacity",
+      "pass": true,
+      "detail": "第2页行数=2（12 条 / 10 条每页）"
+    },
+    {
+      "id": "CAP-6-search-filter",
+      "group": "capacity",
+      "pass": true,
+      "detail": "{\"count\":1,\"text\":\"line-qa-03 line-qa-03 · 2026/1/1 ~ 2026/7/1 - PD 混合 22,000 4,400 已核定 详情 ⋯\"}"
+    },
+    {
+      "id": "CAP-7-tabs",
+      "group": "capacity",
+      "pass": true,
+      "detail": "capTabs=[{\"label\":\"产线明细\",\"selected\":true},{\"label\":\"锁定记录\",\"selected\":false},{\"label\":\"变化趋势\",\"selected\":false}]"
+    },
+    {
+      "id": "CAP-8-reservations-tab",
+      "group": "capacity",
+      "pass": true,
+      "detail": "tables=1 rows=2 text=产能台账 产能锁定 容量管理 产能台账 按产线与时间窗展示可承诺、已锁定与剩余可售（输入/输出双维度，Token/s） 缓存压力测试 锁定产能 可承诺产能 (Token/s) 496,650 输入 99,330 输出 已锁定产能 (Token/s) 180,600 输入 36,120 输出 剩余可售 (Token/s) 225,750 输入 45,150 输"
+    },
+    {
+      "id": "CAP-9-trend-real-no-fake-line",
+      "group": "capacity",
+      "pass": true,
+      "detail": "rows=2 svg=1 text=变化趋势（按时窗汇总） 0 80234 160468 240702 320936 2026/1/1 ~ 2026/7/1 2026/7/1 ~ 2027/1/1 可承诺输入 已锁定输入 剩余可售输入 时窗 台账记录数 可承诺输入 已锁定输入 剩余可售输入 可承诺输出 已锁定输出 剩余可售输出 2026/1/1 ~ 2026/7/1 6 286,550 104,200 130,250 57,310 20,840 26,050 2026/7 http=[]"
+    },
+    {
+      "id": "CAP-10-detail-drawer",
+      "group": "capacity",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"产能台账详情\",\"text\":\"产能台账详情 line-qa-01 · line-qa-01 ✕ 可承诺·输入 / 输出 66,000 / 13,200 已锁定·输入 / 输出 24,000 / 4,800 剩余可售·输入 / 输出 30,000 / 6,000 产线 line-qa-01 line-qa-01 机型 - 部署方式 PD 混合 状态 已核定 时间窗 2026/1/1 ~ 2026/7/1 核定·输入 / 输出 120,000 / 24,000 Token/s 冗余·输入 18,000 Token"
+    },
+    {
+      "id": "CAP-11-demo-preview-direct",
+      "group": "capacity",
+      "pass": true,
+      "detail": "ready=true path=/capacity/ledger crumb=生产与产能 / 产能台账 metrics=[\"496,650\",\"99,330\",\"180,600\",\"36,120\",\"225,750\",\"45,150\"] exact=true http=[] exc=[]"
+    },
+    {
+      "id": "CAP-12-real-line-meta",
+      "group": "capacity",
+      "pass": true,
+      "detail": "designConflict=[] machines=[\"全部机型\",\"A100\",\"A800\",\"L40S\"] status=[\"全部状态\",\"维护中\",\"运行中\"] rows=10 dots=10 sampleRow=[\"QA 产线 01 line-qa-01 · 2026/1/1 ~ 2026/7/1\",\"A100\",\"PD 混合\",\"30,000\",\"6,000\",\"运行中\",\"详情 ⋯\"]"
+    },
+    {
+      "id": "CAP-13-machine-filter",
+      "group": "capacity",
+      "pass": true,
+      "detail": "A100 行数=4 text=QA 产线 01 line-qa-01 · 2026/1/1 ~ 2026/7/1 A100 PD 混合 30,000 6,000 运行中 详情 ⋯ QA 产线 02 line-qa-02 · 2026/1/1 ~ 2026/7/1 A100 PD 分离 24,000 4,800"
+    },
+    {
+      "id": "UI-7-primary-button-blue",
+      "group": "visual",
+      "pass": true,
+      "detail": "primaryBtn={\"bg\":\"rgb(31, 107, 255)\",\"color\":\"rgb(255, 255, 255)\",\"radius\":\"8px\",\"h\":34}"
+    },
+    {
+      "id": "UI-8-child-active-blue",
+      "group": "visual",
+      "pass": true,
+      "detail": "activeChild={\"text\":\"产能台账\",\"bg\":\"rgb(232, 242, 255)\",\"color\":\"rgb(31, 107, 255)\",\"radius\":\"8px\"}"
+    },
+    {
+      "id": "CAP-14-lock-modal",
+      "group": "capacity",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"锁定产能\",\"text\":\"锁定产能 ✕ 按时间窗为合同服务项锁定产能；产能不足时不会产生部分占用。 合同 ID 服务项 ID 开始时间 结束时间 输入 Token/s 输出 Token/s 操作原因 取消 确认锁定\",\"bg\":\"rgb(255, 255, 255)\",\"radius\":\"12px\"}"
+    },
+    {
+      "id": "CAP-15-lock-write-refresh",
+      "group": "capacity",
+      "pass": true,
+      "detail": "filled=true closed=true resv 2->3 reservedIn 180600->181600 reservedOut 36120->36320 ui=[\"1,217,650\",\"243,530\",\"181,600\",\"36,320\",\"945,750\",\"189,150\"] exp=[\"1,217,650\",\"243,530\",\"181,600\",\"36,320\",\"945,750\",\"189,150\"]"
+    },
+    {
+      "id": "CAP-16-reservations-after-lock",
+      "group": "capacity",
+      "pass": true,
+      "detail": "rows=3(期望 3) pager=共 3 条 10 条/页 20 条/页 50 条/页 ‹ 1 › text=产能台账 产能锁定 容量管理 产能总览 产能台账 按产线与时间窗展示可承诺、已锁定与剩余可售（输入/输出双维度，Token/s） 缓存压力测试 锁定产能 可承诺产能 (Token/s) 1,217,650 输入 243,530 输出 已锁定产能 (Token/s) 181,600 输入 36,320 输出 剩余可售 (Token/s) 945,750 输入 "
+    },
+    {
+      "id": "CAP-17-demo-grant-audit",
+      "group": "capacity",
+      "pass": true,
+      "detail": "演示引导 grant 审计=5 示例=[{\"action\":\"grant.create\",\"target\":\"g-5b862c2e\",\"reason\":\"演示直达引导（仅演示环境）：临时授权以展示真实产能台账\"},{\"action\":\"grant.create\",\"target\":\"g-61885dbb\",\"reason\":\"演示直达引导（仅演示环境）：临时授权以展示真实产能台账\"}]"
+    },
+    {
+      "id": "CAP-18-demo-guosen-monthly-bill",
+      "group": "capacity",
+      "pass": true,
+      "detail": "ready=true path=/console/monthly-bills crumb=企业控制台 / 账单与结算 / 企业月结账单 textLen=470 http=[] exc=[]"
+    }
+  ],
+  "scroll": {},
+  "styles": {
+    "sideBg": "none",
+    "sideBgColor": "rgb(245, 246, 248)",
+    "sideColor": "rgb(22, 24, 29)",
+    "sideWidth": 232,
+    "contentBg": "rgb(255, 255, 255)",
+    "topBg": "rgb(255, 255, 255)",
+    "cardBg": "rgb(255, 255, 255)",
+    "cardRadius": "10px",
+    "cardShadow": "none",
+    "topItemStyles": [
+      {
+        "h": 40,
+        "font": "14px",
+        "weight": "600",
+        "lh": "21px",
+        "padL": "11px",
+        "padR": "11px",
+        "color": "rgb(31, 107, 255)",
+        "radius": "8px",
+        "bg": "rgb(232, 242, 255)"
+      },
+      {
+        "h": 40,
+        "font": "14px",
+        "weight": "600",
+        "lh": "21px",
+        "padL": "11px",
+        "padR": "11px",
+        "color": "rgb(31, 35, 41)",
+        "radius": "8px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 40,
+        "font": "14px",
+        "weight": "600",
+        "lh": "21px",
+        "padL": "11px",
+        "padR": "11px",
+        "color": "rgb(31, 35, 41)",
+        "radius": "8px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 40,
+        "font": "14px",
+        "weight": "600",
+        "lh": "21px",
+        "padL": "11px",
+        "padR": "11px",
+        "color": "rgb(31, 35, 41)",
+        "radius": "8px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 40,
+        "font": "14px",
+        "weight": "600",
+        "lh": "21px",
+        "padL": "11px",
+        "padR": "11px",
+        "color": "rgb(31, 35, 41)",
+        "radius": "8px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 40,
+        "font": "14px",
+        "weight": "600",
+        "lh": "21px",
+        "padL": "11px",
+        "padR": "11px",
+        "color": "rgb(31, 35, 41)",
+        "radius": "8px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 40,
+        "font": "14px",
+        "weight": "600",
+        "lh": "21px",
+        "padL": "11px",
+        "padR": "11px",
+        "color": "rgb(31, 35, 41)",
+        "radius": "8px",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    "childStyles": [
+      {
+        "h": 38,
+        "font": "13.5px",
+        "weight": "500",
+        "lh": "20.25px",
+        "padL": "44px",
+        "padR": "11px",
+        "color": "rgb(82, 91, 105)",
+        "radius": "8px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 38,
+        "font": "13.5px",
+        "weight": "500",
+        "lh": "20.25px",
+        "padL": "44px",
+        "padR": "11px",
+        "color": "rgb(82, 91, 105)",
+        "radius": "8px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 38,
+        "font": "13.5px",
+        "weight": "500",
+        "lh": "20.25px",
+        "padL": "44px",
+        "padR": "11px",
+        "color": "rgb(82, 91, 105)",
+        "radius": "8px",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    "icons": [
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      }
+    ],
+    "iconColors": [
+      "rgb(31, 107, 255)",
+      "rgb(31, 35, 41)"
+    ],
+    "activeItem": {
+      "h": 40,
+      "font": "14px",
+      "weight": "600",
+      "lh": "21px",
+      "padL": "11px",
+      "padR": "11px",
+      "color": "rgb(31, 107, 255)",
+      "radius": "8px",
+      "bg": "rgb(232, 242, 255)",
+      "cls": "nav-item nav-top active"
+    },
+    "primaryBtn": null,
+    "emoji": false,
+    "topActiveColorObservation": "rgb(31, 107, 255)"
+  },
+  "interactions": {},
+  "capacity": {},
+  "narrow": {},
+  "enterprise": {},
+  "screenshots": [
+    {
+      "name": "design-admin-home.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/design-admin-home.jpg"
+    },
+    {
+      "name": "topbar-search-results.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/topbar-search-results.jpg"
+    },
+    {
+      "name": "topbar-search-empty.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/topbar-search-empty.jpg"
+    },
+    {
+      "name": "topbar-notifications.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/topbar-notifications.jpg"
+    },
+    {
+      "name": "topbar-profile.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/topbar-profile.jpg"
+    },
+    {
+      "name": "login-demo-accounts.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/login-demo-accounts.jpg"
+    },
+    {
+      "name": "narrow-360-admin-home.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/narrow-360-admin-home.jpg"
+    },
+    {
+      "name": "narrow-360-admin-nav-open.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/narrow-360-admin-nav-open.jpg"
+    },
+    {
+      "name": "narrow-768-planner-home.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/narrow-768-planner-home.jpg"
+    },
+    {
+      "name": "narrow-360-guosen-home.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/narrow-360-guosen-home.jpg"
+    },
+    {
+      "name": "enterprise-guosen-monthly-bill.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/enterprise-guosen-monthly-bill.jpg"
+    },
+    {
+      "name": "enterprise-guosen-cards.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/enterprise-guosen-cards.jpg"
+    },
+    {
+      "name": "regression-enterprise-developer.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/regression-enterprise-developer.jpg"
+    },
+    {
+      "name": "regression-enterprise-tenant_admin.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/regression-enterprise-tenant_admin.jpg"
+    },
+    {
+      "name": "regression-enterprise-tenant_finance.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/regression-enterprise-tenant_finance.jpg"
+    },
+    {
+      "name": "capacity-ledger-planner.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-ledger-planner.jpg"
+    },
+    {
+      "name": "capacity-ledger-reservations.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-ledger-reservations.jpg"
+    },
+    {
+      "name": "capacity-ledger-trend.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-ledger-trend.jpg"
+    },
+    {
+      "name": "capacity-ledger-detail.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-ledger-detail.jpg"
+    },
+    {
+      "name": "capacity-ledger-admin-preview.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-ledger-admin-preview.jpg"
+    },
+    {
+      "name": "capacity-ledger-filters.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-ledger-filters.jpg"
+    },
+    {
+      "name": "capacity-lock-modal.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-lock-modal.jpg"
+    },
+    {
+      "name": "capacity-ledger-after-lock.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-ledger-after-lock.jpg"
+    },
+    {
+      "name": "capacity-ledger-reservations-after-lock.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-ledger-reservations-after-lock.jpg"
+    },
+    {
+      "name": "demo-guosen-monthly-bill.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/demo-guosen-monthly-bill.jpg"
+    },
+    {
+      "name": "design-capacity-ledger.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/design-capacity-ledger.jpg"
+    },
+    {
+      "name": "key-planner-cache-stress.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-planner-cache-stress.jpg"
+    },
+    {
+      "name": "nav-promoted-engineer.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/nav-promoted-engineer.jpg"
+    },
+    {
+      "name": "nav-promoted-qa.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/nav-promoted-qa.jpg"
+    },
+    {
+      "name": "key-finance-fees.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-finance-fees.jpg"
+    },
+    {
+      "name": "key-finance-bills.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-finance-bills.jpg"
+    },
+    {
+      "name": "key-tenant-finance-monthly-bill.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-tenant-finance-monthly-bill.jpg"
+    },
+    {
+      "name": "key-capacity-overview.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-capacity-overview.jpg"
+    },
+    {
+      "name": "key-admin-system-roles.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-admin-system-roles.jpg"
+    },
+    {
+      "name": "key-ops-line.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-ops-line.jpg"
+    },
+    {
+      "name": "key-dispatcher-policy.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-dispatcher-policy.jpg"
+    },
+    {
+      "name": "key-sales-quote.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-sales-quote.jpg"
+    },
+    {
+      "name": "key-commerce-projects.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-commerce-projects.jpg"
+    },
+    {
+      "name": "key-owner-profit.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-owner-profit.jpg"
+    }
+  ],
+  "summary": {
+    "total": 56,
+    "passed": 56,
+    "failed": 0,
+    "failures": []
+  }
+}

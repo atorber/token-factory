@@ -1,0 +1,646 @@
+{
+  "base": "http://localhost:18087",
+  "generatedAt": "2026-12-28T08:59:00.469Z",
+  "assertions": [
+    {
+      "id": "UI-1-sidebar-dark",
+      "group": "visual",
+      "pass": true,
+      "detail": "sideBg=linear-gradient(rgb(11, 27, 51), rgb(10, 25, 48))"
+    },
+    {
+      "id": "UI-2-content-light-surface",
+      "group": "visual",
+      "pass": true,
+      "detail": "contentBg=rgb(244, 246, 249) cardBg=rgb(255, 255, 255) radius=10px"
+    },
+    {
+      "id": "UI-3-top-level-consistency",
+      "group": "visual",
+      "pass": true,
+      "detail": "顶级行样式集合=[\"42|14px|600|12px\",\"42|14px|500|12px\"]（height/font/weight/padL）；子项样式集合=[\"38|13.5px|400|45px\"]"
+    },
+    {
+      "id": "UI-4-child-indent-consistency",
+      "group": "visual",
+      "pass": true,
+      "detail": "子项样式集合=[\"38|13.5px|400|45px\"]"
+    },
+    {
+      "id": "UI-5-line-icons-uniform",
+      "group": "visual",
+      "pass": true,
+      "detail": "icons=7 非规范=[] emoji=false"
+    },
+    {
+      "id": "UI-6-active-state",
+      "group": "visual",
+      "pass": true,
+      "detail": "active={\"h\":42,\"font\":\"14px\",\"weight\":\"600\",\"lh\":\"21px\",\"padL\":\"12px\",\"padR\":\"12px\",\"color\":\"rgb(255, 255, 255)\",\"radius\":\"9px\",\"bg\":\"rgb(37, 99, 235)\",\"cls\":\"nav-item nav-top active\"}"
+    },
+    {
+      "id": "SCROLL-1-css-scoped",
+      "group": "scroll",
+      "pass": true,
+      "detail": "sidebarHide=true globalOrContentHide=false"
+    },
+    {
+      "id": "SCROLL-2-no-gutter",
+      "group": "scroll",
+      "pass": true,
+      "detail": "scrollH=476>clientH=386 gutter=0 scrollbarWidth=none overflowY=auto"
+    },
+    {
+      "id": "SCROLL-3-wheel",
+      "group": "scroll",
+      "pass": true,
+      "detail": "wheel 320 → scrollTop=90"
+    },
+    {
+      "id": "SCROLL-4-touch",
+      "group": "scroll",
+      "pass": true,
+      "detail": "touch gesture scrollTop=90"
+    },
+    {
+      "id": "SCROLL-5-focus-scroll",
+      "group": "scroll",
+      "pass": true,
+      "detail": "focus last item → scrollTop=90"
+    },
+    {
+      "id": "SCROLL-6-keyboard-arrow",
+      "group": "scroll",
+      "pass": true,
+      "detail": "ArrowDown×10 → {\"scrollTop\":72,\"active\":\"系统管理\",\"inside\":true}"
+    },
+    {
+      "id": "SCROLL-7-keyboard-tab",
+      "group": "scroll",
+      "pass": true,
+      "detail": "Tab×9 → {\"scrollTop\":90,\"active\":\"系统管理\",\"inside\":true}"
+    },
+    {
+      "id": "SCROLL-8-content-scroll-preserved",
+      "group": "scroll",
+      "pass": true,
+      "detail": "content scrollable=true scrollbarWidth=auto scrollTop=360 overflowY=auto"
+    },
+    {
+      "id": "SEARCH-1-real-results",
+      "group": "interaction",
+      "pass": true,
+      "detail": "搜索\"审计\" → [{\"title\":\"授权审计\",\"meta\":\"系统管理 / 审计日志\"},{\"title\":\"运营审计\",\"meta\":\"系统管理 / 审计日志\"}]"
+    },
+    {
+      "id": "SEARCH-2-click-navigate",
+      "group": "interaction",
+      "pass": true,
+      "detail": "点击结果 → /system/audit crumb=系统管理 / 审计日志 / 授权审计"
+    },
+    {
+      "id": "SEARCH-3-empty-state",
+      "group": "interaction",
+      "pass": true,
+      "detail": "{\"results\":0,\"empty\":\"未找到匹配的入口\"}"
+    },
+    {
+      "id": "NOTIFY-1-real-api",
+      "group": "interaction",
+      "pass": true,
+      "detail": "API告警=3 标题示例=[\"广州推理集群C 节点异常\",\"ep-qw3-14-gz 产能接近上限\"] 含API标题=true resourceApi=true"
+    },
+    {
+      "id": "NOTIFY-2-no-errors",
+      "group": "interaction",
+      "pass": true,
+      "detail": "{\"http\":[],\"exc\":[],\"console\":[]}"
+    },
+    {
+      "id": "PROFILE-1-real-user",
+      "group": "interaction",
+      "pass": true,
+      "detail": "name=王芳 text=王芳 平台管理员 演示身份切换 运营视角 (admin) 企业视角 (国信证券) 流程演示（帮助） 暂停实时更新 重置演示数据 退出登录"
+    },
+    {
+      "id": "PROFILE-2-logout",
+      "group": "interaction",
+      "pass": true,
+      "detail": "{\"hasLogin\":true,\"token\":null,\"path\":\"/\",\"text\":\"TF\\nToken 工厂管理平台\\n企业级 Token 生产、供应、交易与消费一体化\"}"
+    },
+    {
+      "id": "NARROW-360-no-overflow",
+      "group": "narrow",
+      "pass": true,
+      "detail": "{\"innerW\":360,\"docW\":360,\"bodyW\":360,\"mobileBtn\":true,\"desktopBtnVisible\":false,\"crumb\":\"经营总览\",\"profile\":true}"
+    },
+    {
+      "id": "NARROW-360-drawer",
+      "group": "narrow",
+      "pass": true,
+      "detail": "{\"open\":true,\"left\":0,\"w\":268,\"mask\":true}"
+    },
+    {
+      "id": "NARROW-360-drawer-nav",
+      "group": "narrow",
+      "pass": true,
+      "detail": "path=/system/audit crumb=授权审计"
+    },
+    {
+      "id": "NARROW-768-no-overflow",
+      "group": "narrow",
+      "pass": true,
+      "detail": "{\"innerW\":768,\"docW\":768,\"bodyW\":768,\"crumb\":\"客户与商机 / 需求\"}"
+    },
+    {
+      "id": "NARROW-360-enterprise",
+      "group": "narrow",
+      "pass": true,
+      "detail": "{\"innerW\":360,\"docW\":360,\"bodyW\":360,\"textLen\":1329,\"mobileBtn\":true}"
+    },
+    {
+      "id": "ENT-1-guosen-monthly-bill",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "path=/console/monthly-bills textLen=327 http=[]"
+    },
+    {
+      "id": "ENT-2-card-no-deadend",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "卡片=[\"商品市场\",\"我的订单\",\"API Key 管理\",\"用量分析\",\"账单与充值\",\"企业月结账单\"] 点击后=/console/market crumb=企业控制台 / 商品市场 denied=false"
+    },
+    {
+      "id": "ENT-3-developer-home",
+      "group": "enterprise",
+      "pass": false,
+      "detail": "path=/console/market textLen=7 nodes=企业控制台 exc=[] http=[]"
+    },
+    {
+      "id": "ENT-4-developer-entries",
+      "group": "enterprise",
+      "pass": false,
+      "detail": "可见入口遍历失败=[{\"label\":\"商品市场\",\"path\":\"/console/market\",\"http\":[],\"exc\":[],\"denied\":false},{\"label\":\"用量与账户\",\"path\":\"/console/usage\",\"http\":[\"403 http://localhost:18087/api/v1/enterprise/orders?status=all\",\"403 http://localhost:18087/api/v1/enterprise/usage?dim=model\",\"403 http://localhost:18087/api/v1/enterprise/usage?dim=model\"],\"exc\":[],\"denied\":true}]"
+    },
+    {
+      "id": "ENT-3-tenant_admin-home",
+      "group": "enterprise",
+      "pass": false,
+      "detail": "path=/console/market textLen=1139 nodes=企业控制台 exc=[] http=[\"403 http://localhost:18087/api/v1/enterprise/orders?status=all\",\"403 http://localhost:18087/api/v1/enterprise/usage?dim=model\",\"403 http://localhost:18087/api/v1/enterprise/usage?dim=model\"]"
+    },
+    {
+      "id": "ENT-4-tenant_admin-entries",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "可见入口遍历失败=[]"
+    },
+    {
+      "id": "ENT-3-tenant_finance-home",
+      "group": "enterprise",
+      "pass": true,
+      "detail": "path=/console/market textLen=1139 nodes=企业控制台 exc=[] http=[]"
+    },
+    {
+      "id": "ENT-4-tenant_finance-entries",
+      "group": "enterprise",
+      "pass": false,
+      "detail": "可见入口遍历失败=[{\"label\":\"账单与结算\",\"path\":\"/console/bills\",\"http\":[\"403 http://localhost:18087/api/v1/enterprise/billing\"],\"exc\":[],\"denied\":true}]"
+    },
+    {
+      "id": "CAP-1-ledger-real-api",
+      "group": "capacity",
+      "pass": true,
+      "detail": "path=/capacity/ledger textLen=153 apiItems=0 text=产能台账 产能锁定 容量管理 产能台账（按线/时窗） 核定/冗余/承诺/占用/余缺 · 维护窗口（缺口不可锁定）· 分片状态见「产能锁定」详情 · 输入输出并列 Token/s 与时区 查询台账 按产线/时窗；维护窗口（缺口不可锁定） 查询 📊 暂无台账 输入产线 ID 查询核定/冗余/承诺/占用/余缺"
+    },
+    {
+      "id": "CAP-2-no-design-example-copy",
+      "group": "capacity",
+      "pass": true,
+      "detail": "产能台账/容量管理命中设计示例=[]"
+    },
+    {
+      "id": "CAP-3-empty-missing-label",
+      "group": "capacity",
+      "pass": true,
+      "detail": "空态=产能台账 产能锁定 容量管理 容量管理 产线容量快照：输入/输出 Token/s、联合瓶颈、可售净额与场景切换 读取容量快照 按产线 ID 读取（lineId, scenario, start, end）联合瓶颈与可售净额 读取快照 显示模拟场景 📈 暂无容量快照 输入产线 ID 读取；未产出快照时显示缺测"
+    },
+    {
+      "id": "CAP-4-sim-preview-labeled",
+      "group": "capacity",
+      "pass": true,
+      "detail": "模拟标签+模拟KPI=true text=产能台账 产能锁定 容量管理 容量管理 产线容量快照：输入/输出 Token/s、联合瓶颈、可售净额与场景切换 读取容量快照 按产线 ID 读取（lineId, scenario, start, end）联合瓶颈与可售净额 读取快照 显示模拟场景 ⚠️ 模拟数据 以下为模拟数据，仅用于预览页面布局与交互，不代表真实底座；不会发起计费或占用产能。 输入吞吐 6,400Token/s 输出吞吐 4,600Token/s 可售净额·输入 5,100Token/s 基础供给净额 = "
+    },
+    {
+      "id": "CAP-5-real-snapshot-dual-dim",
+      "group": "capacity",
+      "pass": false,
+      "detail": "rootChildren=0 textLen=0 exc=[\"TypeError: Cannot read properties of undefined (reading 'toLocaleString')     at SN (http://localhost:18087/assets/index-BqVinWEM.js:80:101981)\"] http=[] KPI匹配=false 设计示例=[] text="
+    }
+  ],
+  "scroll": {},
+  "styles": {
+    "sideBg": "linear-gradient(rgb(11, 27, 51), rgb(10, 25, 48))",
+    "sideBgColor": "rgba(0, 0, 0, 0)",
+    "sideWidth": 248,
+    "contentBg": "rgb(244, 246, 249)",
+    "cardBg": "rgb(255, 255, 255)",
+    "cardRadius": "10px",
+    "topItemStyles": [
+      {
+        "h": 42,
+        "font": "14px",
+        "weight": "600",
+        "lh": "21px",
+        "padL": "12px",
+        "padR": "12px",
+        "color": "rgb(255, 255, 255)",
+        "radius": "9px",
+        "bg": "rgb(37, 99, 235)"
+      },
+      {
+        "h": 42,
+        "font": "14px",
+        "weight": "500",
+        "lh": "21px",
+        "padL": "12px",
+        "padR": "12px",
+        "color": "rgb(196, 208, 226)",
+        "radius": "9px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 42,
+        "font": "14px",
+        "weight": "500",
+        "lh": "21px",
+        "padL": "12px",
+        "padR": "12px",
+        "color": "rgb(196, 208, 226)",
+        "radius": "9px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 42,
+        "font": "14px",
+        "weight": "500",
+        "lh": "21px",
+        "padL": "12px",
+        "padR": "12px",
+        "color": "rgb(196, 208, 226)",
+        "radius": "9px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 42,
+        "font": "14px",
+        "weight": "500",
+        "lh": "21px",
+        "padL": "12px",
+        "padR": "12px",
+        "color": "rgb(196, 208, 226)",
+        "radius": "9px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 42,
+        "font": "14px",
+        "weight": "500",
+        "lh": "21px",
+        "padL": "12px",
+        "padR": "12px",
+        "color": "rgb(196, 208, 226)",
+        "radius": "9px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 42,
+        "font": "14px",
+        "weight": "500",
+        "lh": "21px",
+        "padL": "12px",
+        "padR": "12px",
+        "color": "rgb(196, 208, 226)",
+        "radius": "9px",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    "childStyles": [
+      {
+        "h": 38,
+        "font": "13.5px",
+        "weight": "400",
+        "lh": "20.25px",
+        "padL": "45px",
+        "padR": "12px",
+        "color": "rgb(170, 185, 208)",
+        "radius": "9px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 38,
+        "font": "13.5px",
+        "weight": "400",
+        "lh": "20.25px",
+        "padL": "45px",
+        "padR": "12px",
+        "color": "rgb(170, 185, 208)",
+        "radius": "9px",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      {
+        "h": 38,
+        "font": "13.5px",
+        "weight": "400",
+        "lh": "20.25px",
+        "padL": "45px",
+        "padR": "12px",
+        "color": "rgb(170, 185, 208)",
+        "radius": "9px",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    "icons": [
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      },
+      {
+        "w": "18",
+        "h": "18",
+        "fill": "none",
+        "stroke": "currentColor",
+        "sw": "1.7",
+        "viewBox": "0 0 24 24",
+        "cls": "icon"
+      }
+    ],
+    "activeItem": {
+      "h": 42,
+      "font": "14px",
+      "weight": "600",
+      "lh": "21px",
+      "padL": "12px",
+      "padR": "12px",
+      "color": "rgb(255, 255, 255)",
+      "radius": "9px",
+      "bg": "rgb(37, 99, 235)",
+      "cls": "nav-item nav-top active"
+    },
+    "emoji": false
+  },
+  "interactions": {},
+  "capacity": {
+    "ledgerPath": "/capacity/ledger",
+    "ledgerItems": 0,
+    "snapPath": "/capacity/snapshot",
+    "snapApiStatus": 200,
+    "snapApi": {
+      "items": [
+        {
+          "id": "cap-e2e",
+          "factoryId": "factory-default",
+          "revision": 1,
+          "createdAt": "2026-12-28T00:00:00Z",
+          "updatedAt": "2026-12-28T00:00:00Z",
+          "actorId": "system",
+          "lineId": "line-e2e",
+          "scenario": "commission",
+          "start": "2026-01-01T00:00:00Z",
+          "end": "2027-01-01T00:00:00Z",
+          "topology": "mixed",
+          "inputTps": 200000,
+          "outputTps": 40000,
+          "bottleneck": "mixed",
+          "jointPoints": null,
+          "sellableInputTps": 200000,
+          "sellableOutputTps": 40000
+        }
+      ],
+      "nextCursor": ""
+    },
+    "forbiddenExamples": [],
+    "realLoad": {
+      "rootChildren": 0,
+      "textLen": 0,
+      "exceptions": [
+        "TypeError: Cannot read properties of undefined (reading 'toLocaleString')     at SN (http://localhost:18087/assets/index-BqVinWEM.js:80:101981)"
+      ],
+      "http": [],
+      "text": ""
+    }
+  },
+  "narrow": {},
+  "enterprise": {},
+  "screenshots": [
+    {
+      "name": "design-admin-home.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/design-admin-home.jpg"
+    },
+    {
+      "name": "topbar-search-results.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/topbar-search-results.jpg"
+    },
+    {
+      "name": "topbar-search-empty.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/topbar-search-empty.jpg"
+    },
+    {
+      "name": "topbar-notifications.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/topbar-notifications.jpg"
+    },
+    {
+      "name": "topbar-profile.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/topbar-profile.jpg"
+    },
+    {
+      "name": "narrow-360-admin-home.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/narrow-360-admin-home.jpg"
+    },
+    {
+      "name": "narrow-360-admin-nav-open.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/narrow-360-admin-nav-open.jpg"
+    },
+    {
+      "name": "narrow-768-planner-home.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/narrow-768-planner-home.jpg"
+    },
+    {
+      "name": "narrow-360-guosen-home.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/narrow-360-guosen-home.jpg"
+    },
+    {
+      "name": "enterprise-guosen-monthly-bill.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/enterprise-guosen-monthly-bill.jpg"
+    },
+    {
+      "name": "enterprise-guosen-cards.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/enterprise-guosen-cards.jpg"
+    },
+    {
+      "name": "regression-enterprise-developer.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/regression-enterprise-developer.jpg"
+    },
+    {
+      "name": "regression-enterprise-tenant_admin.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/regression-enterprise-tenant_admin.jpg"
+    },
+    {
+      "name": "regression-enterprise-tenant_finance.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/regression-enterprise-tenant_finance.jpg"
+    },
+    {
+      "name": "key-capacity-ledger.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-capacity-ledger.jpg"
+    },
+    {
+      "name": "capacity-snapshot-empty.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-snapshot-empty.jpg"
+    },
+    {
+      "name": "capacity-sim-preview.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-sim-preview.jpg"
+    },
+    {
+      "name": "capacity-real-load.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/capacity-real-load.jpg"
+    },
+    {
+      "name": "design-capacity-ledger.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/design-capacity-ledger.jpg"
+    },
+    {
+      "name": "key-planner-cache-stress.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-planner-cache-stress.jpg"
+    },
+    {
+      "name": "nav-promoted-engineer.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/nav-promoted-engineer.jpg"
+    },
+    {
+      "name": "nav-promoted-qa.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/nav-promoted-qa.jpg"
+    },
+    {
+      "name": "key-finance-fees.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-finance-fees.jpg"
+    },
+    {
+      "name": "key-finance-bills.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-finance-bills.jpg"
+    },
+    {
+      "name": "key-tenant-finance-monthly-bill.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-tenant-finance-monthly-bill.jpg"
+    },
+    {
+      "name": "key-capacity-overview.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-capacity-overview.jpg"
+    },
+    {
+      "name": "key-admin-system-roles.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-admin-system-roles.jpg"
+    },
+    {
+      "name": "key-ops-line.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-ops-line.jpg"
+    },
+    {
+      "name": "key-dispatcher-policy.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-dispatcher-policy.jpg"
+    },
+    {
+      "name": "key-sales-quote.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-sales-quote.jpg"
+    },
+    {
+      "name": "key-commerce-projects.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-commerce-projects.jpg"
+    },
+    {
+      "name": "key-owner-profit.jpg",
+      "path": "docs/v2/acceptance/navigation/screenshots/key-owner-profit.jpg"
+    }
+  ],
+  "summary": {
+    "total": 39,
+    "passed": 34,
+    "failed": 5,
+    "failures": [
+      {
+        "id": "ENT-3-developer-home",
+        "group": "enterprise",
+        "detail": "path=/console/market textLen=7 nodes=企业控制台 exc=[] http=[]"
+      },
+      {
+        "id": "ENT-4-developer-entries",
+        "group": "enterprise",
+        "detail": "可见入口遍历失败=[{\"label\":\"商品市场\",\"path\":\"/console/market\",\"http\":[],\"exc\":[],\"denied\":false},{\"label\":\"用量与账户\",\"path\":\"/console/usage\",\"http\":[\"403 http://localhost:18087/api/v1/enterprise/orders?status=all\",\"403 http://localhost:18087/api/v1/enterprise/usage?dim=model\",\"403 http://localhost:18087/api/v1/enterprise/usage?dim=model\"],\"exc\":[],\"denied\":true}]"
+      },
+      {
+        "id": "ENT-3-tenant_admin-home",
+        "group": "enterprise",
+        "detail": "path=/console/market textLen=1139 nodes=企业控制台 exc=[] http=[\"403 http://localhost:18087/api/v1/enterprise/orders?status=all\",\"403 http://localhost:18087/api/v1/enterprise/usage?dim=model\",\"403 http://localhost:18087/api/v1/enterprise/usage?dim=model\"]"
+      },
+      {
+        "id": "ENT-4-tenant_finance-entries",
+        "group": "enterprise",
+        "detail": "可见入口遍历失败=[{\"label\":\"账单与结算\",\"path\":\"/console/bills\",\"http\":[\"403 http://localhost:18087/api/v1/enterprise/billing\"],\"exc\":[],\"denied\":true}]"
+      },
+      {
+        "id": "CAP-5-real-snapshot-dual-dim",
+        "group": "capacity",
+        "detail": "rootChildren=0 textLen=0 exc=[\"TypeError: Cannot read properties of undefined (reading 'toLocaleString')     at SN (http://localhost:18087/assets/index-BqVinWEM.js:80:101981)\"] http=[] KPI匹配=false 设计示例=[] text="
+      }
+    ]
+  }
+}

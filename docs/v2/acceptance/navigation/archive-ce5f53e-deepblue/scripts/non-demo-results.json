@@ -1,0 +1,40 @@
+{
+  "base": "http://localhost:18083",
+  "assertions": [
+    {
+      "id": "NONDEMO-1-login-home",
+      "pass": true,
+      "detail": "登录后 path=/system/factory crumb=系统管理 / 组织与权限 / 工厂 textLen=184"
+    },
+    {
+      "id": "NONDEMO-2-no-demo-chrome",
+      "pass": true,
+      "detail": "无演示切换/重置/流程演示文案"
+    },
+    {
+      "id": "NONDEMO-3-system-group",
+      "pass": true,
+      "detail": "分组=[\"经营概览\",\"客户与销售\",\"商品与定价\",\"算力资源\",\"模型与质量\",\"产线管理\",\"计划与产能\",\"生产调度\",\"系统管理\"] items=[\"经营总览\",\"客户与商机\",\"商品管理\",\"价格与折扣\",\"资源接入\",\"模型仓库\",\"产线管理\",\"产能管理\",\"在线生产\",\"批量任务\",\"智能调度\",\"组织与权限\",\"告警中心\",\"审计日志\"]"
+    },
+    {
+      "id": "NONDEMO-4-help-no-flow",
+      "pass": true,
+      "detail": "帮助文案=使用帮助 如需查看端到端业务流程，可在演示环境打开流程演示。 请在演示环境中查看流程演示。"
+    },
+    {
+      "id": "NONDEMO-5-ops-flow-denied",
+      "pass": true,
+      "detail": "path=/help/flow text=流程演示\n返回经营总览\n当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    {
+      "id": "NONDEMO-6-deeplink-reload",
+      "pass": true,
+      "detail": "direct=/system/members reload=/system/members crumb=系统管理 / 组织与权限 / 人员"
+    }
+  ],
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0
+  }
+}

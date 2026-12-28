@@ -1,0 +1,100 @@
+{
+  "checks": [
+    {
+      "id": "SUP-FLOW-2",
+      "pass": true,
+      "detail": "点击帮助按钮=true 菜单=使用帮助 可查看端到端业务流程演示，或访问当前身份可用的工作台入口。 流程演示"
+    },
+    {
+      "id": "SUP-FLOW-3/4",
+      "pass": true,
+      "detail": "path=/help/flow title=流程演示 textLen=685 hits=[]"
+    },
+    {
+      "id": "SUP-FLOW-5",
+      "pass": true,
+      "detail": "步骤跳转 /compute/cluster crumb=算力与模型 / 算力资源 / 集群与资源池"
+    },
+    {
+      "id": "SUP-FIELD-1",
+      "pass": true,
+      "detail": "finance 账户页默认受限字段隐藏数=35；页面金额切换开关数=1（f42c315 已补显示金额开关，默认隐藏；D4 定向复验 toggle）"
+    },
+    {
+      "id": "SUP-COPY-KEEP",
+      "pass": true,
+      "detail": "供应页 tabs=[\"报价查询\",\"需求详情\",\"交付与费用\"] 含交付批次=true"
+    },
+    {
+      "id": "SUP-COPY-CAPACITY-CLEAN",
+      "pass": true,
+      "detail": "产能台账页面/抽屉/弹窗内部技术话术命中=0 项（期望 0）: []"
+    },
+    {
+      "id": "SUP-COPY-IDENTITY-ALLOWLIST",
+      "pass": true,
+      "detail": "角色与授权页命中 40（全部为授权动作编码数据，属鉴权管理必要标识）: [\"contract.activate\",\"contract.read\",\"contract.write\",\"cost.read\",\"customer.read\",\"customer.write\"]"
+    }
+  ],
+  "copy": {
+    "capacityHits": [],
+    "identityRoleHits": [
+      "action:contract.activate",
+      "action:contract.read",
+      "action:contract.write",
+      "action:cost.read",
+      "action:customer.read",
+      "action:customer.write",
+      "action:entitlement.read",
+      "action:opportunity.read",
+      "action:opportunity.write",
+      "action:package.manage",
+      "action:price.publish",
+      "action:price.read",
+      "action:product.write",
+      "action:project.manage",
+      "action:quote.read",
+      "action:quote.write",
+      "action:requirement.read",
+      "action:requirement.write",
+      "action:batch.read",
+      "action:batch.write",
+      "action:request.read",
+      "action:routing.trace",
+      "action:policy.publish",
+      "action:routing.replay",
+      "action:baseline.read",
+      "action:recipe.read",
+      "action:recipe.write",
+      "action:account.manage",
+      "action:account.read",
+      "action:account.recharge",
+      "action:account.write",
+      "action:allocation.write",
+      "action:analytics.read",
+      "action:bill.close",
+      "action:bill.read",
+      "action:billing.read"
+    ]
+  },
+  "screenshots": [
+    {
+      "name": "help-menu-demo.jpg"
+    },
+    {
+      "name": "help-flow-demo.jpg"
+    },
+    {
+      "name": "key-supply-delivery-batch.jpg"
+    }
+  ],
+  "field": {
+    "hiddenN": 35,
+    "checkboxes": 1
+  },
+  "summary": {
+    "total": 7,
+    "passed": 7,
+    "failed": 0
+  }
+}

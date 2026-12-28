@@ -1,0 +1,60 @@
+{
+  "base": "http://localhost:18085",
+  "assertions": [
+    {
+      "id": "SHOT-key-resource-cluster.jpg",
+      "pass": true,
+      "detail": "path=/compute/cluster crumb=算力与模型 / 算力资源 / 集群与资源池 textLen=637 http=[]"
+    },
+    {
+      "id": "SHOT-key-model-repo.jpg",
+      "pass": true,
+      "detail": "path=/models/repository crumb=算力与模型 / 模型仓库 textLen=856 http=[]"
+    },
+    {
+      "id": "SHOT-key-business-requirement.jpg",
+      "pass": true,
+      "detail": "path=/customers/requirements crumb=客户与商机 / 需求 textLen=139 http=[]"
+    },
+    {
+      "id": "SHOT-key-dispatch-batch.jpg",
+      "pass": true,
+      "detail": "path=/dispatch/batch-tasks crumb=生产调度 / 批量任务 textLen=222 http=[]"
+    },
+    {
+      "id": "SHOT-key-system-audit.jpg",
+      "pass": true,
+      "detail": "path=/system/audit crumb=系统管理 / 审计日志 / 授权审计 textLen=4499 http=[]"
+    },
+    {
+      "id": "MODAL-1-unified",
+      "pass": true,
+      "detail": "{\"title\":\"新增授权\",\"bg\":\"rgb(255, 255, 255)\",\"radius\":\"12px\",\"shadow\":\"rgba(17, 24, 39, 0.16) 0px 16px 42px 0px\",\"inputH\":34,\"inputRadius\":\"7px\",\"inputBg\":\"rgb(255, 255, 255)\",\"selectH\":34,\"selectRadius\":\"7px\",\"btnBg\":\"rgb(31, 107, 255)\",\"btnColor\":\"rgb(255, 255, 255)\",\"btnRadius\":\"8px\",\"text\":\"新增授权\\n✕"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "key-resource-cluster.jpg"
+    },
+    {
+      "name": "key-model-repo.jpg"
+    },
+    {
+      "name": "key-business-requirement.jpg"
+    },
+    {
+      "name": "key-dispatch-batch.jpg"
+    },
+    {
+      "name": "key-system-audit.jpg"
+    },
+    {
+      "name": "modal-unified.jpg"
+    }
+  ],
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0
+  }
+}

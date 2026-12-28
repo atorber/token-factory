@@ -1,0 +1,58 @@
+PASS | B1.1 开放平台充值 500 | status=200 idem=m5-recharge-open-1
+PASS | B1.2 充值后 open 余额 1500/可用 1500 | balance=1500 available=1500
+PASS | B1.3 三渠道 /v1 调用均 200 | open=200(m5-open-call-1) internal=200(m5-internal-call-1) enterprise=200(m5-enterprise-call-1)
+PASS | B1.4 open 扣费后余额 1490 | balance=1490 available=1490
+PASS | B1.5 internal 预算 1000→990 | budget=990 balance=undefined
+PASS | B1.6 enterprise 信用 1000000→999990 | credit=999990
+PASS | B1.7 open 流水含 recharge+hold+debit(-10)+release | status=200 kinds=release:0,debit:-10,hold:10,recharge:500
+PASS | B1.8 usage/charges 可读且三请求可追踪 | usage=200(3) charges=200(3) trace=true
+PASS | B1.9 internal 账户流水（hold/debit/release） | status=200 items=release:0,debit:-10,hold:10
+PASS | B6.1 内部对账 internalEliminated=-10 | status=200 internalEliminated=-10
+PASS | B4.1 企业月结关账（真实 /v1 Charge 喂线）10/99990/100000 | bill=bill-b21f88d7 net=10 topUp=99990 total=100000 idem=m5-close-ent-1
+PASS | B4.2 企业月结重关幂等（总应收不变、补差行不重复） | total=100000 idem=m5-close-ent-2
+PASS | B4.3 账单明细含消费行与唯一补差行 | lines=2 floorTopUp=1
+PASS | B4.4 支付/核销：收 90000+预付 10000→未结 0 | received=90000 prepaid=10000 outstanding=0
+PASS | B4.5 重复 businessKey 支付被拒（禁止重复扣款） | status=409 code=DUPLICATE_PAYMENT {"code":"DUPLICATE_PAYMENT","message":"业务键已核销，禁止重复扣款"}
+
+PASS | B4.6 发票登记（与支付状态分离） | status=200 invStatus=issued list=1
+PASS | B4.7 调整/末期调整（引用原行） | status=200 refLine=bline-75910038 {"id":"adj-0dcfe5b7","factoryId":"factory-default","revision":1,"createdAt":"2026-12-28T08:04:27Z","
+PASS | B4.8 迟到调整单（引用原行不改历史） | status=200 {"id":"fpa-2a6c4f18","factoryId":"factory-default","revision":1,"createdAt":"2026-12-28T08:04:27Z","
+PASS | B5.1 finance GET /api/v2/bills 200（bill.read 修复复验） | status=200 count=1
+PASS | B5.2 T14 金标关账 65000/35000/8000/108000 | bill=bill-a18156bc net=65000 topUp=35000 fee=8000 total=108000
+PASS | B5.3 重关幂等无新增补差（total 108000, floorTopUp=1） | total=108000 floorTopUpLines=1
+PASS | B6.2 企业底座对账 balanced（3000=3000, diff 0） | status=200 rec=balanced items=[{"kind":"charge","itemKey":"delivery:d1","expectedAmount":"3000","actualAmount":"3000","diff":"0"}]
+PASS | B6.3 对账列表可读（含内部/企业） | status=200 count=2
+PASS | B5.4 成本导入 + 重复导入去重 | imp1=imported imp2=deduplicated added=false
+PASS | B5.5 成本分摊 2:1 → 2000/1000（等价 300→200/100）守恒与底座一致 | pool=3000 shares=r1:2000,r2:1000 base=3000 matchesBase=true balanced=true
+PASS | B5.6 成本条目可读 | status=200 count=1
+PASS | B5.7 成本期间关账 | status=200 periodStatus=closed unitCost=""
+PASS | B5.8 成本期间详情可读 | status=200
+PASS | B5.9 利润视图可读（含内部抵消/守恒） | status=200 {"period":"2026-01","revenue":"108000","l1Cost":"3000","l2Cost":"3000","l3Cost":"3000","grossProfit":"105000","fullCostProfit":"105000","grossMargin":"0.9722222222222222222222222222222222222222","full
+PASS | B5.10 利润多维下钻可读 | status=200 {"dimension":"bucket","period":"2026-01","totals":{"internalEliminated":"0","l1Cost":"3000","l2Cost":"3000","l3Cost":"3000","revenue":"108000"},"rows":[{"id":""
+PASS | B5.11 owner 读利润 200（analytics.read 授权） | status=200
+PASS | B5.12 无 analytics 权角色读利润 403（grants 裁剪） | status=403 code=FORBIDDEN traceId=trace-3e5ba632
+PASS | B2.0 合同创建→版本→签署→开通 | ct=ctr-cb1112a8 ver=201 sign=200 act=200 status=active
+PASS | B2.1 项目开通后权益/额度 active | prj=prj-8cb79b0a ent=1 quota=1
+PASS | B2.2 终止前 /v1 调用 200（服务项有效） | status=200 requestId=m5-term-baseline-1
+PASS | B3.1 并发变更冲突：两请求均失败（无部分占用） | ch1=409:CAPACITY_CONFLICT(trace-ab16bc08) ch2=409:CAPACITY_CONFLICT(trace-8e8acc99)
+PASS | B3.2 失败并发变更后旧版本/旧权益保留且 /v1 仍放行 | versionSame=true activeEnt=1 chat=200
+PASS | B2.3 合同终止 200（status=terminated） | status=200 contract=terminated
+PASS | B2.4 终止后权益/额度失效（active=0） | ent=["expired"] quota=["expired"]
+PASS | B2.5 终止后 /v1 调用拒绝 403 service_item_unavailable（chat） | status=403 requestId=m5-term-reject-chat-1
+PASS | B2.6 终止后 /v1 调用拒绝 403 service_item_unavailable（embeddings） | status=403 requestId=m5-term-reject-emb-1
+PASS | B2.7 终止后 /v1 调用拒绝 403 service_item_unavailable（batches） | status=403 requestId=
+FAIL | B7.m5-finance-bill 浏览器页面 finance → 账单与保底月结 | nav-not-found
+FAIL | B7.m5-finance-reconcile 浏览器页面 finance → 底座/渠道对账 | nav-not-found
+PASS | B7.m5-finance-cost 浏览器页面 finance → 成本导入与分摊 | textLen=955 forbiddenHint=false snippet=TF Token 工厂平台 客户与销售 ▾ 📜 报价与合同 1 商品与定价 ▾ 🏷️ 商品管理 1 💰 价格与折扣 2 算力资源 ▾ 🏗️ 供应与试租 计量与结算 ▾ 📉 用量与费用 3 🏦 账户管理 🧾 账单与对账 3 成本与利润 ▾ 🧮 成本导入与分摊 📊 利润与多维下钻 实时连接已暂停，重连中 ☰ ☰ 成本与利润 / 成本导入与分摊 
+PASS | B7.m5-finance-profit 浏览器页面 finance → 利润与多维下钻 | textLen=1040 forbiddenHint=false snippet=TF Token 工厂平台 客户与销售 ▾ 📜 报价与合同 1 商品与定价 ▾ 🏷️ 商品管理 1 💰 价格与折扣 2 算力资源 ▾ 🏗️ 供应与试租 计量与结算 ▾ 📉 用量与费用 3 🏦 账户管理 🧾 账单与对账 3 成本与利润 ▾ 🧮 成本导入与分摊 📊 利润与多维下钻 实时连接已暂停，重连中 ☰ ☰ 成本与利润 / 利润与多维下钻 
+FAIL | B7.m5-finance-account 浏览器页面 finance → 账户 | nav-not-found
+FAIL | B7.m5-finance-usage 浏览器页面 finance → 用量查询 | nav-not-found
+FAIL | B7.m5-finance-charge 浏览器页面 finance → 费用行 | nav-not-found
+FAIL | B7.m5-tf-ent-bill 浏览器页面 tenant_finance → 企业月结账单视图 | nav-not-found
+PASS | B7.m5-owner-profit 浏览器页面 owner → 利润与多维下钻 | textLen=955 forbiddenHint=false snippet=TF Token 工厂平台 计量与结算 ▾ 📉 用量与费用 1 成本与利润 ▾ 🧮 成本导入与分摊 📊 利润与多维下钻 实时连接已暂停，重连中 ☰ ☰ 成本与利润 / 利润与多维下钻 运营视角 (admin) 企业视角 (国信证券) ❓ 帮助 ⏸ 暂停实时更新 利润 L2/L3 / 多维下钻 / 缓存偏差 收入/L1/L2/L3/生产毛利/完全成本利润
+FAIL | B7.m5-commerce-project 浏览器页面 commerce → 项目与权益 | nav-not-found
+FAIL | B7.m5-finance-price-publish 浏览器页面 finance → 价格发布 | nav-not-found
+PASS | B7.admin-menu admin 无 M4 写动作（无隐式财务权；demo legacyReadActions 只读菜单可见） | write=false menuBill=true readGrants=cost.read,profit.read,bill.read
+PASS | B7.admin-403 admin 关账被拒 403（越权拦截） | status=403 code=FORBIDDEN traceId=trace-dd7ce078
+
+SUMMARY passed=47/55
