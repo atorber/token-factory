@@ -13,6 +13,13 @@
 | [05 技术架构与数据契约](05-architecture.md) | 实现 Go 模块、存储、接口、事件与独立部署 |
 | [06 差距、迁移与验收](06-delivery.md) | 对照现有 23 页排期，执行迁移及验收 |
 | [部署契约与测试环境适配器（M5-D）](DEPLOYMENT-CONTRACT.md) | 单机/独立部署契约、配置清单、Mock 适配器注入与缺口、备份恢复/迁移回滚 |
+| [M5 最终验收报告](M5-ACCEPTANCE-REPORT.md) | 联验批次 T01–T20 结论、三渠道全链路/部署契约/延迟结论与剩余缺口 |
+| [M5 集成证据](evidence/M5-integration.md) | M5 最终 main、合并列表、接线/修复、最终验证数字与缺口归属 |
+| [M5 延迟测量](evidence/M5-latency.md) | 上游耗时与网关附加延迟分离；50ms 目标未达标，241.6ms 原口径保留 |
+
+## 当前实施状态（本地 main）
+
+M0–M5 已完成本地集成（未推送远端）：M4 最终 main `eeb2fc6` → M5 checkpoint `ad42d3d` → QA 最终 `dd21888`（merge `5f67611`）→ M5 定稿提交。M5 验收（`backend/acceptance/m5/**`，`//go:build m5`）17 函数 / 23 叶全部通过（0 fail / 0 skip），M0–M4 回归全绿；T01–T20 **19 通过 / 1 部分（T16，因 D1/D2 缺口）/ 0 业务失败**。**50ms 网关附加延迟目标未达标**（M5 实测 p95 465ms；241.6ms 原端到端口径保留不改写），部署独立入口/`readyz`/告警/密钥引用/Mock 运行时注入、T16 D1/D2、D3、浏览器未覆盖项 B1–B8 等缺口如实登记在验收报告与集成证据中，不得宣称已支持。详见 [M5-ACCEPTANCE-REPORT.md](M5-ACCEPTANCE-REPORT.md) 与 [evidence/M5-integration.md](evidence/M5-integration.md)。
 
 ## 设计依据
 

@@ -56,7 +56,7 @@ cd ../web && npm run build                                                      
 | T10 P08 | 借用时限内收回、无法及时收回禁止借用、专属禁借 | M3 回归 | `backend/acceptance/m3/m3_tracks_test.go` `TestT10BorrowReclaimAndDedicatedNoLend` | **通过** |
 | T11 P07/P09 | 流式中断不重复输出/扣费、未知用量挂账、成本追到尝试 | M3 回归 | `backend/acceptance/m3/m3_tracks_test.go` `TestT11StreamingInterruptAndIdempotentReplay`（`source=pending`；Requests/Charges 恒 1） | **通过** |
 | T12 P07 | 批量重启、重试失败行、取消余行、按权限下载 | M3 回归 + M5 `/api/v2/batches` 覆盖矩阵 | `backend/acceptance/m3/m3_tracks_test.go` `TestT12BatchRestartRetryCancelPermission`；`backend/acceptance/m5/m5_batches_test.go` `TestM5V2BatchSurfaceCoverageMatrix`（submit 202/幂等同 taskRows；rows/output 授权 200、stranger 拒绝；retry 200；cancel 路由存在；缺 Idem 422） | **通过** |
-| T13 P05/P09 | 金标账单 0.062 / 谷时八折 0.0248 / 固定价不叠折 / 跨午夜 | M3 回归 | `backend/acceptance/m3/m3_tracks_test.go` `TestT13GoldenBillTimeBandDiscount`（0.0248）/ `TestT13CrossMidnightPureFunction` | **通过**（残余：`pricing.Price` 的 `EndAt`/套餐字段未接线，仅纯函数支持，见 §8 R1） |
+| T13 P05/P09 | 金标账单 0.062 / 谷时八折 0.0248 / 固定价不叠折 / 跨午夜 | M3 回归 | `backend/acceptance/m3/m3_tracks_test.go` `TestT13GoldenBillTimeBandDiscount`（0.0248）/ `TestT13CrossMidnightPureFunction`；集成复核（§10）：`pricing.Service.resolve` 已设 `EndAt` 与 `PackageCover`，`TestD2*` 通过 | **通过**（集成复核已接线） |
 | T14 P09 | 100k 保底净消费 65k+保障费 8k → 补差 35k/应收 108k；重关幂等 | M4 回归 + M5 企业月结 | `backend/acceptance/m4/m4_tracks_test.go` `TestT14CloseAndRecloseIdempotent`（65000/35000/8000/108000；floorTopUp 恒 1）；浏览器 `M4-M5-browser.md` §4 同金标 | **通过** |
 | T15 P10 | 300 元权重 2:1 分摊 200/100、重复导入无新增、守恒+底座一致 | M4 回归 | `backend/acceptance/m4/m4_tracks_test.go` `TestT15AllocationDedupConservationAndBaseMatch`（deduplicated；balanced/residual=0；baseCharges=300/matchesBase） | **通过** |
 | T16 P10 | 零产量/闲置保留、失败损耗保留；P/D 跨机型分摊、销售调岗历史归属 | M4 回归 | `backend/acceptance/m4/m4_tracks_test.go` `TestT16ZeroVolumeUnitCostEmptyAndIdleRetention` / `TestT16FailureLossRetention`（零产量 unitCost 空、idle 500 保留、failureLoss 120 保留）；**P/D 分离线/混合线分摊（D1）与销售调岗/产线改名历史归属快照（D2）未实现** | **部分覆盖**（D1/D2 缺口） |
@@ -208,9 +208,9 @@ delta/批量 p95 回归无退化（均较 M3-W/M4 记录进一步改善）；M4 
 | M5-G1 | 网关附加延迟 P95 465ms（目标 ≤50ms，超标 9.3×）；并发 8/32 p95 4.8s/21s | **未达标**（需常量复杂度 delta/异步 outbox/分区等后续优化，本批仅测量不改实现） | `M5-latency.md`；§7.1 |
 | M5-G2 | legacy `/v1/batches` 无行级计量/取消/重试/下载 | **设计边界**（仅受理侧；行级能力在 `/api/v2/batches`，已覆盖） | §3.2/§3.3 |
 | M5-G3 | 部署缺口：无独立进程入口/`readyz`/告警/密钥引用/运行时 Mock 注入/跨进程快照发布；单写者目录锁限制多进程；原样备份凭据访问控制未实现 | **缺口**（文档已如实标注，未实现） | `DEPLOYMENT-CONTRACT.md` §3.8/§4/§5/§6；`m5_deploy_contract_test.go` |
-| M5-G4 | `pricing.Price` 未接线 `EndAt`/套餐字段（跨午夜拆段/套餐先抵扣仅纯函数 `Evaluate` 支持） | **残余缺口**（M3-F，M3-RESULTS D2 继承） | `M3-RESULTS.md` §D2；M5 T13 通过纯函数金标断言 |
+| M5-G4 | `pricing.Price` `EndAt`/套餐字段接线 | **集成复核已关闭**：`pricing/service.go` `resolve()` 设 `cfg.EndAt = in.EndAt` 并调用 `PackageCover`；`gateway/{m3,m3_phase,m3_embed}.go` 传 `EndAt`/`AccountID`；`m3integ` `TestD2ResolveCrossMidnightAndPackage` / `TestD2EndToEndCrossMidnightAndPackageViaV1` 在 final main PASS。QA 继承的 `M3-RESULTS` D2 旧残余已被 M3 集成 2c 关闭 | §10；`backend/internal/pricing/service.go` |
 | M5-G5 | 浏览器截图 `/tmp` 未入库、无 traceId/Idempotency-Key/决策版本记录 | **证据缺口** | `M4-M5-browser.md` §7 |
-| M5-G6 | 本 QA worktree 缺 `node_modules`，`npm run build` 无法执行（`tsc: command not found`） | **验证缺口**（未改 web 运行时代码；M4 最终 build PASS 记录在 `eeb2fc6`，建议 CI 补跑） | `/tmp/m5qa/web-build.log` |
+| M5-G6 | 本 QA worktree 缺 `node_modules`，`npm run build` 无法执行（`tsc: command not found`） | **集成已关闭**：final main 复跑 `npm install && npm run build` PASS（70 modules，JS 669.05KB / gzip 172.24KB） | §10；集成复跑 |
 | M5-G7 | `/v1/embeddings` 未命中 M3 商品时回退 legacy 路径未在 M5 新增独立断言 | **残余覆盖缺口**（代码保留回退；既有 legacy 回归覆盖 M0–M2 行为） | `gateway/m3_embed.go`；M5 `m5_embeddings_test.go` |
 
 > 说明：未发现导致 T01–T20 业务验收失败的新增实现缺陷；M5-D1 已在集成 checkpoint 修复并复验；M5-G1 为已知性能未达标，本批不将其写成已达标。
@@ -226,3 +226,15 @@ delta/批量 p95 回归无退化（均较 M3-W/M4 记录进一步改善）；M4 
 | 部署契约 / 模板 | `docs/v2/DEPLOYMENT-CONTRACT.md`（`cd1f83c`）、`deploy/**` |
 | 前序回归 | `docs/v2/acceptance/{m0,m1,m2,m3,m4}/M*-RESULTS.md`、`docs/v2/evidence/M3-integration.md`、`M4-integration.md` |
 | 本轮日志（不入库） | `/tmp/m5qa/m0.log`、`m1.log`、`m2.log`、`m3.log`、`m4.log`、`m4-writepath.log`、`m3-writepath.log`、`m5-perf-selected.log`、`web-build.log` |
+
+## 10. 集成终稿补记（final main）
+
+- QA 最终 `dd21888a49fd975c24d8cfdba4440aaec787a4ea` 已并入 main（merge `5f67611`）；final main HEAD 为本节所在的本地提交（未推送）。QA 在基线 `ad42d3d` 的原始运行记录保留；以下为集成在 merge 后 final main 的独立复跑：
+  - `go build ./... && go vet ./... && go vet -tags=m5 ./acceptance/m5/...`：clean；
+  - `go test -count=1 ./...` 与 `go test -race -count=1 ./...`：全部包 ok，0 失败（-race 下 store 54.3s）；
+  - `go test -race -count=1 -tags=m5 ./acceptance/m5/...`：**17 测试函数 / 23 叶 / 0 fail / 0 skip（20.0s）**；
+  - `m0` PASS 123.7s、`m1` PASS 179.0s、`m2` PASS 11.7s、`m3` PASS 10.6s、`m4` PASS 12.5s（32 顶层函数 + 22 子测试，0 fail / 0 skip）；
+  - `m3integ` 定向 `-race`：`TestD2ResolveCrossMidnightAndPackage`、`TestD2EndToEndCrossMidnightAndPackageViaV1`、`TestV1EmbeddingsUnifiedChain`、`TestV1EmbeddingsBudgetAndTermination`、`TestLegacyBatchUnifiedAdmissionAndIsolation` 全 PASS（3.3s）；
+  - `cd web && npm install && npm run build`：**PASS（70 modules，JS 669.05KB / gzip 172.24KB）**，关闭 M5-G6。
+- **pricing D2 事实更正**：final main 中 `pricing.Service.resolve` 已把 `EndAt` 写入 `Config` 并通过 `PackageCover` 填充 `PackageRemaining`；`gateway` 三处调用均传 `EndAt`/`AccountID`，`TestD2*` 通过；M5-G4 / T13 旧注记系继承 M3 QA `M3-RESULTS` 旧残余，M3 集成 2c 已关闭，**当前非缺口**。
+- 50ms 附加延迟未达标与 241.6ms 原口径保留、T16 部分覆盖（D1/D2）、浏览器 B1–B8、部署缺口、legacy batches 行级边界等其余缺口不变，详见 `docs/v2/evidence/M5-integration.md`。
