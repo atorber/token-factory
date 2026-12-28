@@ -290,3 +290,38 @@ export interface CacheDeviation extends M4Metadata {
   deviation: string;
   status: string;               // analysis（仅分析，不入账）
 }
+
+/* ==================== 后端 analytics 实际响应形状（已实现面） ====================
+ * 与 M4-CONTRACTS §4.1 冻结面不同：GET /api/v2/profits 与 /api/v2/profits/drill 均
+ * 返回**单对象**（非 {items,nextCursor} 分页）。前端按此实际形状解析。
+ */
+
+export interface ProfitPayload {
+  period: string;
+  revenue: string;              // 确认收入
+  l1Cost: string;               // GPU 租金
+  l2Cost: string;               // L1 + 基础设施
+  l3Cost: string;               // L2 + 费销研管
+  grossProfit: string;          // 收入 − L2
+  fullCostProfit: string;       // 收入 − L3
+  grossMargin?: string;         // 利润率（decimal，收入为零时后端 omitempty → 空）
+  fullCostMargin?: string;
+  internalEliminated: string;
+  lines: ProfitLine[];          // L1/L2/L3 累计层
+}
+
+export interface ProfitTotals {
+  revenue: string;
+  l1Cost: string;
+  l2Cost: string;
+  l3Cost: string;
+  internalEliminated: string;
+}
+
+export interface DrillPayload {
+  dimension: string;
+  period: string;
+  totals: ProfitTotals;         // 守恒核对：各维求和须回到工厂总额
+  rows: DimensionDrill[];       // 未归属/未分配明示（unallocated）
+  cacheDeviations: CacheDeviation[]; // 缓存偏差仅分析（内嵌于 drill，无独立端点）
+}
