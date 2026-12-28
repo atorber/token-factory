@@ -368,7 +368,7 @@ func TestReconciliationDiffUnknownProvisionalInternalEliminated(t *testing.T) {
 		}
 	})
 
-	w := doReq(mux, "POST", "/api/v2/reconciliations", "ik-rec", map[string]any{"channel": ChannelInternal, "periodStart": "2026-01-01", "periodEnd": "2026-02-01", "reason": "对账"})
+	w := doReq(mux, "POST", "/api/v2/cost-reconciliations", "ik-rec", map[string]any{"channel": ChannelInternal, "periodStart": "2026-01-01", "periodEnd": "2026-02-01", "reason": "对账"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("reconcile status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -395,7 +395,7 @@ func TestReconciliationDiffUnknownProvisionalInternalEliminated(t *testing.T) {
 	}
 
 	// GET lists the stored reconciliation.
-	w = doReq(mux, "GET", "/api/v2/reconciliations?channel=internal", "", nil)
+	w = doReq(mux, "GET", "/api/v2/cost-reconciliations?channel=internal", "", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("get reconciliations status=%d", w.Code)
 	}

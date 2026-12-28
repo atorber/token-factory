@@ -13,11 +13,14 @@ import (
 	"syscall"
 	"time"
 
+	"token-factory/internal/analytics"
 	"token-factory/internal/api"
 	"token-factory/internal/auth"
+	"token-factory/internal/billing"
 	"token-factory/internal/capacity"
 	"token-factory/internal/commerce"
 	"token-factory/internal/compute"
+	"token-factory/internal/costing"
 	"token-factory/internal/domain"
 	"token-factory/internal/gateway"
 	"token-factory/internal/identity"
@@ -150,6 +153,16 @@ func run() (result error) {
 		Upstream:   m3w.Upstream,
 	})
 
+	// M4 (核算批次) module assembly — billing / costing / analytics read M1/M2/M3
+	// state as inputs and own the M4 write path exclusively (platform.M4Store
+	// CommitM4, which rides the M3-W delta/group-commit baseline). *store.Store
+	// satisfies M4Store/M1Store/M2Store/M3Store; identity.Service satisfies
+	// platform.Authorizer; bearer-token subject resolution reuses the shared JWT
+	// manager (M4-CONTRACTS.md §7).
+	billingSvc := billing.New(st, svc, st, st, st, billing.WithAuthenticator(mgr))
+	costingSvc := costing.New(st, svc, st, st, costing.WithAuthenticator(mgr))
+	analyticsSvc := analytics.New(st, svc, analytics.WithAuthenticator(mgr))
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := wk.Start(ctx)
@@ -161,7 +174,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}

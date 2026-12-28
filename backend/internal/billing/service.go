@@ -100,8 +100,13 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/bills/{id}/late-adjustments", s.handleLateAdjustment)
 	mux.HandleFunc("GET /api/v2/payments", s.handleListPayments)
 	mux.HandleFunc("GET /api/v2/invoices", s.handleListInvoices)
-	mux.HandleFunc("GET /api/v2/reconciliations", s.handleListReconciliations)
-	mux.HandleFunc("POST /api/v2/reconciliations", s.handlePostReconciliation)
+	// 底座/渠道对账 (M4 CostReconciliation) mounts under its own namespace to
+	// avoid colliding with M3's three-channel /api/v2/reconciliations (三渠道
+	// usage/charge/ledger 对账, frozen in M3-CONTRACTS §4). Integration ruling:
+	// M3 owns GET /api/v2/reconciliations (billing.read); M4-B cost/base
+	// reconciliation lives at /api/v2/cost-reconciliations (reconciliation.*).
+	mux.HandleFunc("GET /api/v2/cost-reconciliations", s.handleListReconciliations)
+	mux.HandleFunc("POST /api/v2/cost-reconciliations", s.handlePostReconciliation)
 }
 
 // readM2 loads a committed copy of the M2 state (read-only input).

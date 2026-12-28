@@ -25,7 +25,7 @@ export function ReconciliationPage({ notify }: PageProps) {
 
   const load = useCallback(() => {
     setErr('');
-    m4List<CostReconciliation>('/api/v2/reconciliations' + buildQuery({
+    m4List<CostReconciliation>('/api/v2/cost-reconciliations' + buildQuery({
       channel: channel || undefined, periodStart: periodStart || undefined, periodEnd: periodEnd || undefined, limit: 50,
     })).then(r => setItems(r.items)).catch(e => setErr(errText(e)));
   }, [channel, periodStart, periodEnd]);
@@ -34,7 +34,7 @@ export function ReconciliationPage({ notify }: PageProps) {
   const create = async (r: string) => {
     setBusy(true);
     try {
-      const res = await m4WriteRouted('/api/v2/reconciliations', {
+      const res = await m4WriteRouted('/api/v2/cost-reconciliations', {
         channel: cf.channel, periodStart: cf.periodStart, periodEnd: cf.periodEnd, reason: r,
       }, { slot }, notify);
       if (res) { keyRef.current = ''; notify('对账已发起（差异项/内部抵消由后端返回）', 'ok'); setCreateOpen(false); setCf({ ...cf, reason: '' }); load(); }
@@ -43,7 +43,7 @@ export function ReconciliationPage({ notify }: PageProps) {
 
   return (
     <>
-      <M4Head title="底座/渠道对账" desc="对账列表/发起、差异项（暂估 provisional/缺成本未知不填零）、底座费用 vs 导入费用、内部收入合并抵消 · /api/v2/reconciliations · reconciliation.*" />
+      <M4Head title="底座/渠道对账" desc="对账列表/发起、差异项（暂估 provisional/缺成本未知不填零）、底座费用 vs 导入费用、内部收入合并抵消 · /api/v2/cost-reconciliations · reconciliation.*" />
       <Card title="查询/发起对账" className="mb16" actions={<label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示金额（已获财务分授）</label>}>
         <div className="flex gap8 wrap">
           <select className="inp" value={channel} onChange={e => setChannel(e.target.value)}>
@@ -58,7 +58,7 @@ export function ReconciliationPage({ notify }: PageProps) {
         </div>
         <div className="sub mt8">底座费用（M1 交付/试租/分配）与费用导入按批次核对；缺费用显示「暂估」（provisional），缺成本显示「未知」且不填零（diff="unknown"）；内部收入合并抵消数据（internalEliminated）。</div>
         <ErrorBox err={err} />
-        {items && items.length === 0 && !err && <EmptyBox icon="⚖️" title="暂无底座/渠道对账" desc="后端未接线或不存在对账（/api/v2/reconciliations 未接线或空态）。" />}
+        {items && items.length === 0 && !err && <EmptyBox icon="⚖️" title="暂无底座/渠道对账" desc="后端未接线或不存在对账（/api/v2/cost-reconciliations 未接线或空态）。" />}
         {items && items.length > 0 && items.map(r => (
           <Card title={`${r.channel} · ${r.periodStart.slice(0, 10)} ~ ${r.periodEnd.slice(0, 10)}`} key={r.id} className="mt8" noPad>
             <div className="flex-c gap8" style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
