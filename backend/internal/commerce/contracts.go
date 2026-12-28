@@ -651,9 +651,10 @@ func ledgerByID(st *domain.M2State, id string) (domain.CapacityLedger, bool) {
 	return domain.CapacityLedger{}, false
 }
 
-// grantEntitlements creates pending entitlements + quotas for a project (or for
-// an empty projectId, entitlements remain unprojected pending). It returns the
-// created entitlements.
+// grantEntitlements creates active entitlements + quotas for a project (or an
+// unprojected grant when projectId is empty). Activation makes the contract and
+// its service items effective, so the granted rights are immediately consumable
+// (M2 state machine: Entitlement active, Quota active).
 func (s *Service) grantEntitlements(st *domain.M2State, actor, now, contractID, projectID string, items []domain.ServiceItem) []domain.Entitlement {
 	out := make([]domain.Entitlement, 0, len(items))
 	for _, it := range items {
@@ -664,7 +665,7 @@ func (s *Service) grantEntitlements(st *domain.M2State, actor, now, contractID, 
 			ServiceItemID: it.ID,
 			ValidFrom:     it.ValidFrom,
 			ValidTo:       it.ValidTo,
-			Status:        statusPending,
+			Status:        statusActive,
 		}
 		st.Entitlements = append(st.Entitlements, e)
 		q := domain.Quota{
@@ -681,6 +682,50 @@ func (s *Service) grantEntitlements(st *domain.M2State, actor, now, contractID, 
 	}
 	return out
 }
+
+// expireEntitlementsFor marks every entitlement (and its quota) that grants a set
+// of service items as expired, so termination/replacement takes effect immediately
+// for admission decisions (撤销即时生效). touchedItemIDs==nil expires by contract
+// id instead (terminate path).
+func expireEntitlementsFor(st *domain.M2State, now, actor string, contractID string, serviceItemIDs []string) {
+	byItem := make(map[string]bool, len(serviceItemIDs))
+	for _, id := range serviceItemIDs {
+		byItem[id] = true
+	}
+	for i := range st.Entitlements {
+		e := &st.Entitlements[i]
+		// Contract-scoped (terminate) or service-item-scoped (replace) matching.
+		matches := false
+		if len(serviceItemIDs) == 0 {
+			matches = e.ContractID == contractID && e.Status == statusActive
+		} else {
+			matches = byItem[e.ServiceItemID] && e.Status == statusActive
+		}
+		if !matches {
+			continue
+		}
+		e.Status = statusExpired
+		e.Revision++
+		e.UpdatedAt = now
+		e.ActorID = actor
+		// Fail the linked quota too (额度的失效即时生效).
+		for j := range st.Quotas {
+			if st.Quotas[j].EntitlementID == e.ID && st.Quotas[j].Status == statusActive {
+				st.Quotas[j].Status = statusExpired
+				st.Quotas[j].Revision++
+				st.Quotas[j].UpdatedAt = now
+				st.Quotas[j].ActorID = actor
+			}
+		}
+	}
+}
+
+// EntitlementEffective reports whether an entitlement currently grants consumable
+// access (integration admission check: expiry/suspension disables immediately).
+func EntitlementEffective(e domain.Entitlement) bool { return e.Status == statusActive }
+
+// QuotaEffective reports whether a quota is currently countable/consumable.
+func QuotaEffective(q domain.Quota) bool { return q.Status == statusActive }
 
 // ---- POST /api/v2/contracts/{id}/renew ----
 
@@ -817,6 +862,8 @@ func (s *Service) handleContractVersionChange(w http.ResponseWriter, r *http.Req
 						st.ServiceItems[j].ActorID = subject
 					}
 				}
+				// 替换语义：被替换服务项的权益/额度即时失效（保留旧锁定不变）。
+				expireEntitlementsFor(st, now, subject, c.ID, st.ContractVersions[old].ServiceItemIDs)
 			}
 		}
 		if req.FloorGroup != nil && strings.TrimSpace(req.FloorGroup.Name) != "" {
@@ -944,6 +991,8 @@ func (s *Service) handleTerminateContract(w http.ResponseWriter, r *http.Request
 				st.ServiceItems[i].ActorID = subject
 			}
 		}
+		// 撤销即时生效：派生权益/额度同步失效（entitlement → expired, quota → expired）。
+		expireEntitlementsFor(st, nowStr, subject, c.ID, nil)
 		// Release bumps ledger/reservation versions: emit the matching capacity
 		// events in the same commit so the ledger/reservation streams stay
 		// continuous (no revision gap on a later Reserve).
