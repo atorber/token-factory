@@ -80,6 +80,20 @@ type Commit struct {
 	Outbox        []Outbox        `json:"outbox"`
 	Inbox         []Inbox         `json:"inbox"`
 	Checksum      string          `json:"checksum"`
+
+	// Delta is the incremental payload relative to Base (the most recent
+	// snapshot/checkpoint sequence). When Delta is non-empty the commit is a
+	// delta commit: State may be null, Receipts/Outbox/Inbox may be empty (but
+	// still marshal as [] not null), and the store-defined Delta format carries
+	// the business-state delta plus receipt/outbox/inbox deltas and any index
+	// info needed for replay. When Delta is empty and Base==0 the commit is a
+	// legacy full-image commit — byte-for-byte identical to the pre-delta JSON
+	// (omitempty keeps both fields absent), so old logs/snapshots stay
+	// parseable and the checksum rules are unchanged. Recovery applies Deltas
+	// in sequence order over the last valid snapshot/checkpoint, still
+	// requiring a provably complete committed prefix.
+	Base  uint64          `json:"base,omitempty"`
+	Delta json.RawMessage `json:"delta,omitempty"`
 }
 
 type Snapshot struct {

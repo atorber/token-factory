@@ -267,11 +267,11 @@ cd ../web && npm run build
 
 ### 6.3 写性能验收（05 §5，禁止仅凭磁盘压缩结果认定达标）
 
-全量后像写放大将进入 M3 持续推理/批量计量热路径。M3 契约要求（复测用非 `-race`）：
+**预检结论（已确认）**：持续推理热路径写 p95 实测 222ms，超出 05 §5 网关附加延迟 P95 ≤ 50ms 预算；根因是**全量后像序列化 + 3×fsync**。M3-E 必须**前置增量日志/delta 提交（+组提交/减少 fsync）**，磁盘压缩不足以单独认定达标。复测口径（非 `-race`）：
 
-- **口径**：在固定负载（如 N=1_000 次持续推理 + M=1 个批量任务行数固定）与固定状态规模（初始状态集合大小与提交次数）下，测每次 `CommitM3` 的**吞吐、写放大（日志字节/提交增量）与尾延迟 p50/p95/p99**，对照 05 §5：网关附加延迟 P95 ≤ 50ms、非推理控制面 P95 ≤ 500ms。
-- **测量入口**：`backend/acceptance/m3/...` 加 `//go:build m3` 的 `TestM3WritePathBaseline`（数值用非 `-race`），记录 commit 数、日志总大小与每提交均值、p50/p95/p99、恢复时长，证据附 commit/环境/负载规模。
-- **前置预案**：M3 热路径必须经 `platform.M3Commiter`（接口已冻结，见 `platform/m3.go`），而非直接调 store，以便实测不达标时由 M2-E/集成**前置增量日志/delta 提交/组提交**，不改 M3 业务调用点。判定不达标即停止将推理/批量计量写入全量后像，改走增量提交。
+- **口径**：固定负载（N=1_000 次持续推理 + M=1 个批量任务固定行数）与固定状态规模（初始状态集合大小与提交次数）下，测 delta 提交路径的**吞吐、写放大（日志字节/提交增量）与尾延迟 p50/p95/p99**，必须落入 p95 ≤ 50ms（推理热路径）/ p95 ≤ 500ms（非推理控制面）。
+- **测量入口**：`backend/acceptance/m3/...` 加 `//go:build m3` 的 `TestM3WritePathBaseline`（数值非 `-race`），记录 commit 数、日志总大小与每提交均值、p50/p95/p99、恢复时长，证据附 commit/环境/负载规模与状态规模。
+- **达标判定**：以「最近有效快照/检查点 + 依次应用 delta 重放」为主线，写放大与尾延迟显著低于全量后像基线，且恢复仍满足「可证明完整已提交前缀、损坏/缺口/乱序拒启」。
 
 ### 6.4 M2 跨阶段收口纳入 M3 联验（评审补充 #1）
 
@@ -296,14 +296,19 @@ cd ../web && npm run build
 5. **identity 新动作**：集成在 `identity/roles.go` 的 `roleActions` 补 §4.3 动作（含 legacy 读动作如需要），并复用 `service.Authorize` 写事务内复核；M3 handler 用 `platform.M3Store.CommitM3` + `tx.Identity()` 做写时重审、`FilterReplayResult` 收口幂等重放。**本冻结提交不改 `identity/**`**。
 6. **worker/批量**：批量任务沿用 `worker.Engine` 或 `batch.Service` 自备执行器推进（`CommitM3` + `broker.Publish` 模式）；行检查点/取消/重试由 `batch.Service` 内部实现（§3.3）。
 7. **控制面快照**：商品/授权/路由/价格引用/摘要原子切换由集成在 `routing`/`pricing` 的 commit 内收口；SSE 仅前端通知，不承担权益发布。
-8. **写路径（评审补充 #3）**：M3 推理/批量计量热路径经 `platform.M3Commiter.Commit` 而非直接 `store.CommitM3`；默认实现逐条转发全量后像提交，实测若不满足 §6.3 口径，则前置增量日志/delta 提交/组提交，M3 call site 不变。
+8. **写路径（评审补充 #3，已确认前置）**：M3 推理/批量计量热路径必须经 `platform.M3Commiter.Commit`（或 store 的 delta 提交路径），不得直接全量 `CommitM3`。store 在**单写者**下允许采用更少 fsync 并做**组提交**：
+   - **提交点**：journal 记录 `Sync` 落盘后即视为已提交；head/检查点标记可延迟或批量同步，恢复以 journal 完整记录为准（先按已确认提交的 journal 记录重建 head/检查点）。每个命令的响应**必须在其记录 durable 之后才返回**——写失败不得报成功、崩溃后所有已响应提交可恢复。
+   - **组提交**：把多个命令合并为一次 journal/head 的 fsync（减少 3×fsync），但单命令响应仍须 await 其 durable 落盘后再返回；组内任一记录写入失败不得把组内其它命令报成功。
+   - **Delta/Base**：`platform.Commit` 新增可选 `base`/`delta` 字段（见 `platform/m0.go`）。`delta` 非空表示相对 `base`（最近快照/检查点 sequence）的增量载荷（store 定义内部格式，含业务状态增量、receipt/outbox/inbox 增量与必要索引信息；`state` 可为 null，`receipts`/`outbox`/`inbox` 保持 `[]` 非 null）；`delta` 空/`base=0` 为旧式全量后像，旧日志/快照完全兼容。恢复＝最近有效快照/检查点 + 依次应用 delta 重放，仍要求可证明完整已提交前缀（损坏/缺口/乱序拒启）；`Snapshot` 仍全量；M2-E 压缩/截断与检查点基线的交互由 M3-E 在 store 内收口（截断保留「最后检查点 + 之后 delta」，不回退 M2-E 已合入的压缩/截断语义）。
+   - **T20 注入点**：`BeforeAppend/BeforeSync/AfterSync/BeforeRename` 四阶段语义保留（或新增等价注入点），delta/组提交路径下仍可注入故障验证崩溃后已响应提交可恢复、写失败不报成功、无重复入账/无静默丢失。
+   - **旧日志/回退**：旧日志、旧检查点回退**不得丢已确认提交、幂等回执或 outbox**；旧全量后像日志与 delta 日志可同存、按 sequence 单调重放；`base`/`delta` 字段零值编码与旧 `Commit` JSON 逐字节一致（`omitempty`），不破坏 M0/M2 契约 JSON 测试与既有全量日志解析。
 9. **不改 `data/`、不推送远端、不删 worktree**；旧 `state.json`/`api/v1`/`/v1` 协议与 M0–M2 回归、m0/m1/m2 验收、M2-E 压缩与旧库只读边界不变；CORS/错误传播/缓存/限流/构建标签（`m3`）沿用既有约定。
 
 ---
 
 ### 风险 / 待定项（非冻结，供 M3 排期）
 
-- **写路径性能预检**（协调人已另启写路径性能预检 worker）结果将决定 §6.3/§7.8 是否需前置增量日志/delta 提交；`platform.M3Commiter` 已为此预留，若判定需前置，集成在 M3 骨架基础上叠加 store 增量提交，不改 M3 contract call site。
+- **写路径性能**（预检已确认 p95 超预算）：已前置 delta/组提交决策（§6.3/§7.8），`platform.Commit` 已收口 `base`/`delta` 可选字段；store 的 delta/组提交实现由 M3-E 在 `platform.M3Commiter` 语义下回补，本冻结提交只交付平台可选字段与契约，不改 M3 业务调用点。
 - 语义路由仅留接口（`Router` 候选推荐），分类模型与真实底座接入不在 M3。
 - 月结账单/保底补差/L2/L3 分摊/利润（T14–T16/T19 全域）在 M4，M3 仅完成账户/扣款/渠道追踪与可核对数据。
 - 财务字段白名单（成本/金额/毛利）在 trace/export/账单读接口的字段级语义由 M3-F 与集成在 §4.3 表上进一步收口。
