@@ -3,11 +3,14 @@ package m3integ
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"token-factory/internal/auth"
 	"token-factory/internal/domain"
@@ -314,5 +317,194 @@ func TestQuotaGrantsEndpoint(t *testing.T) {
 	mux.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusUnauthorized {
 		t.Fatalf("bad token quota-grants: %d", rec2.Code)
+	}
+}
+
+func TestV1ChainCommitCount(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "state.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mgr := auth.NewManager("m3-integration-count-secret-0000000000000000000000000")
+	svc := identity.New(st, mgr, false, identity.WithBootstrapAdmin("usr-admin", "管理员"))
+	if err := svc.Bootstrap(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rawKey := "sk-tf-integration-count-key-000000000000"
+	seedM3IntegrationState(t, st, rawKey)
+	w := New(Deps{Store: st, Authz: svc, Subject: svc.SubjectFromRequest, Upstream: routing.NewMockUpstream(nil)})
+	broker := sse.NewBroker()
+	meterEngine := metering.NewEngine(st)
+	gw := gateway.New(st, meterEngine, broker)
+	gw.SetM3Chain(&gateway.M3Chain{Router: w.Routing, Pricer: w.Pricing, Accountant: w.Accounts, Meter: w.Metering, Upstream: w.Upstream})
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/chat/completions", gw.HandleChatCompletions)
+	reqBody := `{"model":"sku-m3","messages":[{"role":"user","content":"hello"}],"stream":false}`
+	countLines := func() int {
+		b, _ := os.ReadFile(filepath.Join(dir, "m0", "commits.jsonl"))
+		if len(b) == 0 {
+			return 0
+		}
+		return strings.Count(string(b), "\n")
+	}
+	before := countLines()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(reqBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+rawKey)
+	req.Header.Set("Idempotency-Key", "count-1")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("code %d %s", rec.Code, rec.Body.String())
+	}
+	t.Logf("commits per /v1 request: %d", countLines()-before)
+	if n := countLines() - before; n > 2 {
+		t.Fatalf("commits per request = %d, want <= 2 (phased acceptance+settlement)", n)
+	}
+}
+
+// TestD2ResolveCrossMidnightAndPackage asserts the real pricing resolve path
+// wires EndAt cross-midnight splitting and 套餐先抵扣 (UsagePackage) before the
+// tier ladder, with the accepted-time price factors preserved across segments.
+func TestD2ResolveCrossMidnightAndPackage(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "state.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mgr := auth.NewManager("m3-d2-secret-00000000000000000000000000000000")
+	svc := identity.New(st, mgr, false, identity.WithBootstrapAdmin("usr-admin", "管理员"))
+	if err := svc.Bootstrap(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rawKey := "sk-tf-d2-test-key-0000000000000000"
+	seedM3IntegrationState(t, st, rawKey)
+	if err := st.Mutate(func(s *store.State) error {
+		// UsagePackage covering 4000 input tokens for sku-m3 / acct-open.
+		s.M3.UsagePackages = append(s.M3.UsagePackages, domain.UsagePackage{
+			Metadata: meta("pkg-1"), SKUCode: "sku-m3", AccountID: "acct-open",
+			TotalTokens: 4000, UsedTokens: 0, Currency: "CNY", Status: "active",
+		})
+		// Tier ladder (single active tier) so package-first-then-tier ordering is visible.
+		s.M3.PriceTiers = append(s.M3.PriceTiers, domain.PriceTier{
+			Metadata: meta("tier-1"), PriceBaseID: "pb-1", Dimension: "contract", PeriodKind: "monthly", Status: "active",
+			Steps: []domain.TierStep{{From: 0, To: 1000000, Factor: "1"}},
+		})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := New(Deps{Store: st, Authz: svc, Subject: svc.SubjectFromRequest, Upstream: routing.NewMockUpstream(nil)})
+
+	// Cross-midnight [23:00, 01:00) splits into 2 segments, accepted price kept.
+	snap, err := w.Pricing.Price(context.Background(), platform.PricingInput{
+		RequestID: "r-cm", ServiceItemID: "si-1", ContractID: "c-1", CustomerID: "cust-1",
+		AcceptedAt: "2026-12-27T23:00:00Z", EndAt: "2026-12-28T01:00:00Z",
+		InputTokens: 6000, HitTokens: 2000, OutputTokens: 1000, AccountID: "acct-open",
+	})
+	if err != nil {
+		t.Fatalf("price cross-midnight: %v", err)
+	}
+	if len(snap.Segments) != 2 {
+		t.Fatalf("cross-midnight segments = %d, want 2: %+v", len(snap.Segments), snap.Segments)
+	}
+	var total float64
+	for i, seg := range snap.Segments {
+		if seg.StartAt == "" || seg.EndAt == "" || seg.Amount == "" {
+			t.Fatalf("segment %d missing window/amount: %+v", i, seg)
+		}
+		var v float64
+		fmt.Sscanf(seg.Amount, "%f", &v)
+		total += v
+	}
+	// Package 4000 covered from 6000 input → 2000 billable input + 1000 output.
+	if total <= 0 {
+		t.Fatalf("cross-midnight total amount must be positive: %+v", snap)
+	}
+	// Single-window without package yields the full 6000 input bill.
+	full, err := w.Pricing.Price(context.Background(), platform.PricingInput{
+		RequestID: "r-full", ServiceItemID: "si-1", ContractID: "c-1", CustomerID: "cust-1",
+		AcceptedAt:  "2026-12-27T23:00:00Z",
+		InputTokens: 6000, HitTokens: 2000, OutputTokens: 1000,
+	})
+	if err != nil {
+		t.Fatalf("price full: %v", err)
+	}
+	var fullAmt float64
+	for _, seg := range full.Segments {
+		var v float64
+		fmt.Sscanf(seg.Amount, "%f", &v)
+		fullAmt += v
+	}
+	if !(total < fullAmt) {
+		t.Fatalf("package deduction must lower the bill: with-package=%v full=%v", total, fullAmt)
+	}
+}
+
+// TestD2EndToEndCrossMidnightAndPackageViaV1 drives /v1 with a stepping clock so
+// one request crosses midnight, and verifies the posted charge snapshot carries
+// 2 segments and consumes the UsagePackage once.
+func TestD2EndToEndCrossMidnightAndPackageViaV1(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "state.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mgr := auth.NewManager("m3-d2-e2e-secret-000000000000000000000000000")
+	svc := identity.New(st, mgr, false, identity.WithBootstrapAdmin("usr-admin", "管理员"))
+	if err := svc.Bootstrap(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rawKey := "sk-tf-d2-e2e-key-000000000000000000"
+	seedM3IntegrationState(t, st, rawKey)
+	if err := st.Mutate(func(s *store.State) error {
+		s.M3.UsagePackages = append(s.M3.UsagePackages, domain.UsagePackage{
+			Metadata: meta("pkg-e2e"), SKUCode: "sku-m3", AccountID: "acct-open",
+			TotalTokens: 8, UsedTokens: 0, Currency: "CNY", Status: "active",
+		})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := New(Deps{Store: st, Authz: svc, Subject: svc.SubjectFromRequest, Upstream: routing.NewMockUpstream(nil)})
+	broker := sse.NewBroker()
+	gw := gateway.New(st, metering.NewEngine(st), broker)
+	calls := 0
+	gw.SetM3Chain(&gateway.M3Chain{
+		Router: w.Routing, Pricer: w.Pricing, Accountant: w.Accounts, Meter: w.Metering, Upstream: w.Upstream,
+		Now: func() time.Time {
+			calls++
+			if calls == 1 {
+				return time.Date(2026, 12, 27, 23, 0, 0, 0, time.UTC)
+			}
+			return time.Date(2026, 12, 28, 1, 0, 0, 0, time.UTC)
+		},
+	})
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/chat/completions", gw.HandleChatCompletions)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"sku-m3","messages":[{"role":"user","content":"hello"}],"stream":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+rawKey)
+	req.Header.Set("Idempotency-Key", "cm-e2e-1")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("e2e: %d %s", rec.Code, rec.Body.String())
+	}
+	var state domain.M3State
+	st.ReadM3(func(s domain.M3State) { state = s })
+	if len(state.Charges) != 1 {
+		t.Fatalf("charges = %d, want 1", len(state.Charges))
+	}
+	ch := state.Charges[0]
+	if len(ch.PriceSnapshot.Segments) != 2 {
+		t.Fatalf("charge snapshot must carry 2 cross-midnight segments, got %d: %+v", len(ch.PriceSnapshot.Segments), ch.PriceSnapshot.Segments)
+	}
+	if len(state.UsagePackages) != 1 || state.UsagePackages[0].UsedTokens == 0 {
+		t.Fatalf("usage package not consumed: %+v", state.UsagePackages)
 	}
 }

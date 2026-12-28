@@ -312,3 +312,11 @@ cd ../web && npm run build
 - 语义路由仅留接口（`Router` 候选推荐），分类模型与真实底座接入不在 M3。
 - 月结账单/保底补差/L2/L3 分摊/利润（T14–T16/T19 全域）在 M4，M3 仅完成账户/扣款/渠道追踪与可核对数据。
 - 财务字段白名单（成本/金额/毛利）在 trace/export/账单读接口的字段级语义由 M3-F 与集成在 §4.3 表上进一步收口。
+---
+
+## 8. 集成裁定（M3 Phase 2 收口）
+
+1. **计价 `PricingInput` 增量字段**：为把 `pricing.resolve()` 接入真实 `/v1`/`/api/v2` 计价路径（D2），`platform.PricingInput` 追加可选字段 `endAt`（跨午夜拆段窗口右端 `[acceptedAt, endAt)`；空=单窗）与 `accountId`（套餐抵扣账户）。零值保持既有行为，`/v1` 网关按受理/结束时间与租户账户填充，M3-F `resolve` 据此设置 `Config.EndAt`、`Config.PackageRemaining`（复用 `UsagePackage`，`accountId` 非空时按账户匹配）。
+2. **套餐先抵扣语义**：`pricing.Evaluate.buildSegments` 先以套餐剩余 Token 抵扣输入 Token（先 miss 后 hit）再计费与套梯度；套餐覆盖部分不再计费，`UsagePackage.UsedTokens` 在实际计费提交内递增（耗尽置 `exhausted`）。R5 金标（无套餐）与既有 pricing 测试不变。
+3. **阶段合并提交（D1）**：`/v1` M3 统一链路默认走两段合并提交——受理段（`gateway:accept`: Request+RouteDecision+Accountant.Hold）与结算段（`gateway:settle`: ChargePosted+Attempt/Usage+Debit+Release+套餐抵扣），各为一个 keyed `M3Command`（key=requestId，digest 覆盖受理输入/请求号），经 `platform.M3Commiter`；幂等/回放、outbox/事件与审计语义不变。为此 Track 服务新增小型事务内 apply 导出方法（`routing.PlanRoute/ApplyRoute/ApplyAttempt/Commiter`、`metering.ApplyCharge`、`accounts.ApplyHold/ApplyDebit/ApplyRelease`），既有公共方法签名与行为不变。
+4. **组提交**：`store.CommitM3Group(ctx, cmds)` 在单写者下一次 journal append（delta 记录，1 次 fsync）应用多条 `M3Command`，逐条保留 keyed 回执/幂等（哈希索引查找、冲突报错、逐条 `guard`）、事件/outbox 同提交；`m3integ.Commiter` 在合并窗口内把并发调用者合并为一次组提交（调用方均等待 durable 后再返回，组内失败不报成功）。M4 契约（`M4State`/`M4Store`/`M4Commiter`）保持冻结未改。

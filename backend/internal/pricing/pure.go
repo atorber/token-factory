@@ -141,15 +141,31 @@ type tokenPart struct {
 // EndAt crosses midnight, further across two time windows. Amounts are exact
 // rationals: (miss*in + hit*hit + out*out)/1e6 * tf * discount * tierFactor.
 func buildSegments(in platform.PricingInput, miss int64, inRate, hitRate, outRate, tf, dc *big.Rat, cfg Config, fixed bool) ([]domain.ChargeSegment, error) {
-	// Package eats input tokens (miss+hit) from the top before tiering.
-	chargeInput := in.InputTokens
-	if cfg.PackageRemaining > 0 {
+	// 套餐先抵扣: the active package's remaining tokens cover input tokens (miss
+	// first, then hit) BEFORE the tier ladder and before billing; the ladder then
+	// applies only to the remaining billable input (缺省先套餐后阶梯).
+	billMiss, billHit := miss, in.HitTokens
+	if cfg.PackageRemaining > 0 && in.InputTokens > 0 {
 		cover := cfg.PackageRemaining
 		if cover > in.InputTokens {
 			cover = in.InputTokens
 		}
-		chargeInput = in.InputTokens - cover
+		if cover >= billMiss {
+			cover -= billMiss
+			billMiss = 0
+		} else {
+			billMiss -= cover
+			cover = 0
+		}
+		if cover > 0 {
+			if cover >= billHit {
+				billHit = 0
+			} else {
+				billHit -= cover
+			}
+		}
 	}
+	chargeInput := billMiss + billHit
 
 	// Determine ladder brackets: chargeable input volume distributed across
 	// [from,to) steps. Output tokens are billed flat (no tier; 推理 Token 已
@@ -208,14 +224,10 @@ func buildSegments(in platform.PricingInput, miss int64, inRate, hitRate, outRat
 
 	var parts []tokenPart
 	var factors []*big.Rat
-	totalInput := in.InputTokens
-	if totalInput <= 0 {
-		totalInput = 1
-	}
 	for i, b := range brackets {
-		// Apportion miss/hit by bracket weight (rational, exact).
-		missRat := new(big.Rat).Mul(new(big.Rat).SetInt64(miss), b.weight)
-		hitRat := new(big.Rat).Mul(new(big.Rat).SetInt64(in.HitTokens), b.weight)
+		// Apportion billable miss/hit by bracket weight (rational, exact).
+		missRat := new(big.Rat).Mul(new(big.Rat).SetInt64(billMiss), b.weight)
+		hitRat := new(big.Rat).Mul(new(big.Rat).SetInt64(billHit), b.weight)
 		mi := ratFloorInt(missRat)
 		hi := ratFloorInt(hitRat)
 		last := i == len(brackets)-1

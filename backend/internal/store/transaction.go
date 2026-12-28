@@ -154,6 +154,112 @@ func (s *Store) CommitM3(ctx context.Context, op platform.Operation, fn func(*do
 	})
 }
 
+// CommitM3Group applies several M3 commands under the single writer in ONE
+// journal append (group commit / delta record): each command keeps its own
+// idempotent receipt keyed by (scope,key), a replayed key returns its cached
+// result without re-running Apply, and a payload-digest mismatch on a keyed
+// command fails the whole group with ErrIdempotencyConflict. Events/outbox/
+// inbox from all commands land in the same commit; if any Apply or the durable
+// write fails, no command is reported success (the group returns an error).
+// This is the store side of platform.M3Commiter group commit (M3-CONTRACTS §7.8).
+func (s *Store) CommitM3Group(ctx context.Context, cmds []platform.M3Command) ([]platform.Result, error) {
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	results := make([]platform.Result, len(cmds))
+	if len(cmds) == 0 {
+		return results, nil
+	}
+	if s.stopped != nil {
+		return results, s.stopped
+	}
+	if err := ctx.Err(); err != nil {
+		return results, err
+	}
+
+	type pendingCmd struct {
+		idx int
+		cmd platform.M3Command
+		key string
+	}
+	var pending []pendingCmd
+	seen := map[string]platform.Operation{}
+	for i, cmd := range cmds {
+		op := cmd.Operation
+		keyed := op != (platform.Operation{})
+		if keyed {
+			// Client headers must never smuggle a bearer credential into receipt metadata.
+			if err := guard([]string{op.Scope, op.Key, op.PayloadDigest}); err != nil {
+				return nil, err
+			}
+			if op.Scope == "" || op.Key == "" || op.PayloadDigest == "" {
+				return nil, errors.New("incomplete operation")
+			}
+			k := receiptKey(op.Scope, op.Key)
+			if prev, dup := seen[k]; dup {
+				if prev.PayloadDigest != op.PayloadDigest {
+					return nil, ErrIdempotencyConflict
+				}
+			}
+			seen[k] = op
+			if r, ok := s.receiptIndex[k]; ok {
+				if op.PayloadDigest != r.Operation.PayloadDigest {
+					return nil, ErrIdempotencyConflict
+				}
+				r.Result.Body = bytes.Clone(r.Result.Body)
+				results[i] = r.Result
+				continue
+			}
+		}
+		pending = append(pending, pendingCmd{idx: i, cmd: cmd, key: receiptKey(op.Scope, op.Key)})
+	}
+	if len(pending) == 0 {
+		return results, nil
+	}
+
+	tx := &transaction{st: s.current(), image: s.image}
+	tx.image.Inbox = slices.Clone(tx.image.Inbox)
+	tx.image.Outbox = slices.Clone(tx.image.Outbox)
+	tx.image.Receipts = slices.Clone(tx.image.Receipts)
+
+	type addedReceipt struct {
+		key     string
+		receipt platform.Receipt
+	}
+	var added []addedReceipt
+	for _, pc := range pending {
+		res, err := pc.cmd.Apply(&tx.st.M3, tx)
+		if err != nil {
+			return results, err
+		}
+		if tx.err != nil {
+			return results, tx.err
+		}
+		if err := ctx.Err(); err != nil {
+			return results, err
+		}
+		results[pc.idx] = res
+		if pc.cmd.Operation != (platform.Operation{}) {
+			receipt := platform.Receipt{Operation: pc.cmd.Operation, Result: res}
+			if err := guard(receipt.Result); err != nil {
+				return results, err
+			}
+			receipt.Result.Body = bytes.Clone(res.Body)
+			tx.image.Receipts = append(tx.image.Receipts, receipt)
+			added = append(added, addedReceipt{key: pc.key, receipt: receipt})
+		}
+	}
+
+	next := tx.image
+	next.Outbox = slices.Clone(next.Outbox)
+	if err := s.publish(tx.st, next, tx.events); err != nil {
+		return results, err
+	}
+	for _, a := range added {
+		s.receiptIndex[a.key] = a.receipt
+	}
+	return results, nil
+}
+
 // CommitM4 runs an M4 business command against the M4 slice of the next state,
 // sharing the single-writer, idempotency and event semantics of CommitState.
 // The callback receives the transaction-local M4State (mutable copy) plus the

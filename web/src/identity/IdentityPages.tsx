@@ -28,9 +28,10 @@ const emptyScope = (): Scope => ({ factoryId: 'factory-default', tenantId: '', p
 // 与 backend/internal/identity/roles.go 的 roleActions 对齐（M0 冻结子集 + M1 读动作），
 // 并追加 M2-CONTRACTS §4.4 新读/写动作（集成在 roles.go 补齐后收口）。授权预览/可授动作完整。
 const ROLE_ACTIONS: Record<string, string[]> = {
-  owner: ['goal.write', 'budget.write', 'profit.read', 'export'],
+  owner: ['goal.write', 'budget.write', 'profit.read', 'export', 'profit.export', 'analytics.read'],
   finance: ['allocation.write', 'bill.close', 'bill.reverse', 'profit.read', 'charge.read', 'export',
-    'price.read', 'contract.read'],
+    'price.read', 'contract.read', 'bill.adjust', 'bill.pay', 'bill.invoice', 'reconciliation.read',
+    'reconciliation.write', 'cost.import', 'cost.allocate', 'cost.read', 'profit.export', 'analytics.read', 'period.close'],
   sales: ['customer.write', 'customer.read', 'opportunity.write', 'opportunity.read', 'requirement.write', 'requirement.read',
     'quote.write', 'quote.read', 'price.read', 'contract.read', 'reservation.read', 'contract.write', 'contract.sign',
     'discount.submit', 'cost.read', 'request.read', 'export', 'stream'],
@@ -42,12 +43,14 @@ const ROLE_ACTIONS: Record<string, string[]> = {
   engineer: ['recipe.write', 'recipe.read', 'baseline.read'],
   qa: ['baseline.publish', 'recipe.read', 'baseline.read'],
   ops: ['line.deploy', 'line.isolate', 'line.switch', 'alert.manage', 'request.read', 'line.read', 'capacity.read', 'stream',
-    'plan.read', 'reservation.read', 'reservation.write', 'contract.activate'],
+    'plan.read', 'reservation.read', 'reservation.write', 'contract.activate', 'cost.import', 'cost.allocate', 'cost.read',
+    'profit.read', 'profit.export', 'analytics.read'],
   dispatcher: ['policy.publish', 'line.switch', 'request.read', 'line.read', 'stream'],
   admin: ['factory.read', 'department.manage', 'member.manage', 'grant.manage', 'integration.manage', 'alert.manage', 'audit.read'],
   tenant_admin: ['project.manage', 'key.manage', 'entitlement.read'],
   developer: ['invoke', 'request.read', 'export', 'stream', 'entitlement.read'],
-  tenant_finance: ['bill.read', 'invoice.manage', 'export', 'price.read', 'contract.read'],
+  tenant_finance: ['bill.read', 'invoice.manage', 'export', 'price.read', 'contract.read', 'bill.invoice',
+    'reconciliation.read', 'reconciliation.write', 'profit.read', 'profit.export', 'analytics.read'],
 };
 
 function errMsg(e: unknown): string {

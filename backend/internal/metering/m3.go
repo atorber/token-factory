@@ -179,40 +179,48 @@ type AttemptInput struct {
 // businessKey, rounding each line to the snapshot precision and carrying the
 // remainder in roundingDebit (尾差单列).
 func (s *Service) PostCharge(ctx context.Context, in ChargeInput) (domain.Charge, error) {
+	var out domain.Charge
+	_, err := s.db.CommitM3(ctx, platform.Operation{}, func(st *domain.M3State, tx platform.Tx) (platform.Result, error) {
+		var r platform.Result
+		out, r = s.ApplyCharge(st, tx, in)
+		return r, nil
+	})
+	return out, err
+}
+
+// ApplyCharge applies one charge line (businessKey-idempotent) into st within
+// an existing commit transaction, emitting ChargePosted. Integration folds it
+// into a combined settlement commit (D1 fewer fsyncs).
+func (s *Service) ApplyCharge(st *domain.M3State, tx platform.Tx, in ChargeInput) (charge domain.Charge, res platform.Result) {
 	key := in.BusinessKey
 	if key == "" {
 		key = ChargeKey(in.RequestID, in.AttemptNo)
 	}
-	var out domain.Charge
-	_, err := s.db.CommitM3(ctx, platform.Operation{}, func(st *domain.M3State, tx platform.Tx) (platform.Result, error) {
-		for i := range st.Charges {
-			if st.Charges[i].BusinessKey == key {
-				out = st.Charges[i]
-				return platform.Result{}, nil
-			}
+	for i := range st.Charges {
+		if st.Charges[i].BusinessKey == key {
+			return st.Charges[i], platform.Result{}
 		}
-		amount, rounding := sumSnapshot(in.Snapshot)
-		c := domain.Charge{
-			Metadata:      domain.Metadata{ID: auth.RandomID("chg"), FactoryID: domain.DefaultFactoryID, Revision: 1, CreatedAt: s.now(), UpdatedAt: s.now()},
-			BusinessKey:   key,
-			RequestID:     in.RequestID,
-			AttemptNo:     in.AttemptNo,
-			PriceSnapshot: in.Snapshot,
-			Amount:        amount,
-			RoundingDebit: rounding,
-			Currency:      in.Snapshot.Currency,
-			Status:        "posted",
-		}
-		if c.Currency == "" {
-			c.Currency = "CNY"
-		}
-		st.Charges = append(st.Charges, c)
-		tx.Emit(event(map[string]any{"businessKey": c.BusinessKey, "requestId": c.RequestID, "amount": c.Amount},
-			"ChargePosted", c.ID, 1, s.now(), newTrace()))
-		out = c
-		return platform.Result{}, nil
-	})
-	return out, err
+	}
+	now := s.now()
+	amount, rounding := sumSnapshot(in.Snapshot)
+	c := domain.Charge{
+		Metadata:      domain.Metadata{ID: auth.RandomID("chg"), FactoryID: domain.DefaultFactoryID, Revision: 1, CreatedAt: now, UpdatedAt: now},
+		BusinessKey:   key,
+		RequestID:     in.RequestID,
+		AttemptNo:     in.AttemptNo,
+		PriceSnapshot: in.Snapshot,
+		Amount:        amount,
+		RoundingDebit: rounding,
+		Currency:      in.Snapshot.Currency,
+		Status:        "posted",
+	}
+	if c.Currency == "" {
+		c.Currency = "CNY"
+	}
+	st.Charges = append(st.Charges, c)
+	tx.Emit(event(map[string]any{"businessKey": c.BusinessKey, "requestId": c.RequestID, "amount": c.Amount},
+		"ChargePosted", c.ID, 1, now, newTrace()))
+	return c, platform.Result{}
 }
 
 // ChargeInput is the pricing input for one charge line.

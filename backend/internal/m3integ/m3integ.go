@@ -18,10 +18,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"token-factory/internal/accounts"
 	"token-factory/internal/batch"
+	"token-factory/internal/commerce"
 	"token-factory/internal/domain"
 	"token-factory/internal/metering"
 	"token-factory/internal/platform"
@@ -30,17 +32,109 @@ import (
 	"token-factory/internal/store"
 )
 
-// Commiter is the platform.M3Commiter adapter. Each M3Command is forwarded to
-// the wrapped M3Store.CommitM3 (the single-command reference implementation).
-// This is the one place M3-W swaps for delta/group commit without changing
-// business call sites.
+// Commiter is the platform.M3Commiter adapter. It implements group commit:
+// concurrent callers arriving within a short coalescing window are flattened
+// into ONE store commit (one journal append / delta record / fsync when the
+// underlying store exposes CommitM3Group), and each caller still waits until
+// the durable write completes before returning (write failure is reported to
+// every caller in the group, never success). Per-command idempotent receipts
+// are preserved (keyed by scope/key + payload digest). When the store does not
+// expose group commit (or only one command is involved), each command is
+// forwarded to M3Store.CommitM3 — the single-command reference implementation.
 type Commiter struct {
 	DB platform.M3Store
+	// Window is the coalescing window for concurrent callers; zero uses 1ms.
+	Window time.Duration
+
+	mu      sync.Mutex
+	waiting []*commitCall
 }
 
-// Commit applies each command under the single writer, preserving idempotent
-// receipt, event and audit semantics.
+type commitCall struct {
+	cmds []platform.M3Command
+	ch   chan commitOutcome
+}
+
+type commitOutcome struct {
+	res []platform.Result
+	err error
+}
+
+type commitGroupStore interface {
+	CommitM3Group(context.Context, []platform.M3Command) ([]platform.Result, error)
+}
+
+func (c *Commiter) window() time.Duration {
+	if c.Window > 0 {
+		return c.Window
+	}
+	return time.Millisecond
+}
+
+// Commit applies the given commands as one durable unit. Concurrent Commit
+// calls are coalesced into a single store group commit when possible.
 func (c *Commiter) Commit(ctx context.Context, cmds []platform.M3Command) ([]platform.Result, error) {
+	if len(cmds) == 0 {
+		return nil, nil
+	}
+	call := &commitCall{cmds: cmds, ch: make(chan commitOutcome, 1)}
+	c.mu.Lock()
+	c.waiting = append(c.waiting, call)
+	leader := len(c.waiting) == 1
+	c.mu.Unlock()
+	if !leader {
+		select {
+		case out := <-call.ch:
+			return out.res, out.err
+		case <-ctx.Done():
+			// The buffered channel still lets the leader signal this call; the
+			// caller just stops waiting on cancellation.
+			return nil, ctx.Err()
+		}
+	}
+	return c.lead(ctx)
+}
+
+func (c *Commiter) lead(ctx context.Context) ([]platform.Result, error) {
+	// Coalesce concurrent callers that arrive within the window into one batch.
+	time.Sleep(c.window())
+	c.mu.Lock()
+	batch := c.waiting
+	c.waiting = nil
+	c.mu.Unlock()
+
+	type span struct {
+		call *commitCall
+		off  int
+		n    int
+	}
+	var flat []platform.M3Command
+	spans := make([]span, 0, len(batch))
+	for _, cl := range batch {
+		spans = append(spans, span{call: cl, off: len(flat), n: len(cl.cmds)})
+		flat = append(flat, cl.cmds...)
+	}
+	results, err := c.commitBatch(ctx, flat)
+	var mine []platform.Result
+	var myErr error
+	for i, sp := range spans {
+		var r []platform.Result
+		if err == nil && sp.off+sp.n <= len(results) {
+			r = results[sp.off : sp.off+sp.n]
+		}
+		e := err
+		if i == 0 {
+			mine, myErr = r, e
+		}
+		sp.call.ch <- commitOutcome{res: r, err: e}
+	}
+	return mine, myErr
+}
+
+func (c *Commiter) commitBatch(ctx context.Context, cmds []platform.M3Command) ([]platform.Result, error) {
+	if g, ok := c.DB.(commitGroupStore); ok && len(cmds) > 0 {
+		return g.CommitM3Group(ctx, cmds)
+	}
 	out := make([]platform.Result, 0, len(cmds))
 	for _, cmd := range cmds {
 		res, err := c.DB.CommitM3(ctx, cmd.Operation, cmd.Apply)
@@ -269,6 +363,11 @@ func RegisterQuotaGrants(mux *http.ServeMux, raw *store.Store, authz platform.Au
 				}
 				for _, q := range m2.Quotas {
 					if tenantID != "" && projectTenant[q.ProjectID] != tenantID {
+						continue
+					}
+					// 终止/替换后权益与额度已置 expired，仅返回仍可消费的有效额度
+					// (commerce.QuotaEffective: status == active；终态/失效即时不上报).
+					if !commerce.QuotaEffective(q) {
 						continue
 					}
 					items = append(items, q)

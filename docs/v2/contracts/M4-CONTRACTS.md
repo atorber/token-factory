@@ -150,8 +150,8 @@ Store 在事件 payload 与 keyed 提交回执上执行敏感字段守卫（`sto
 | POST /api/v2/bills/{id}/payments | `paymentKind`+`amount`+`businessKey` `reason` | 登记支付/核销；`bill.pay` |
 | POST /api/v2/bills/{id}/invoices | `amount`+`taxRate?` `reason` | 开票状态分开；`bill.invoice` |
 | POST /api/v2/bills/{id}/late-adjustments | `kind`+`amount`+`refLineId?` `reason` | 迟到用量/退款/成本纠正；`bill.adjust` |
-| GET /api/v2/reconciliations | `?channel=&periodStart=&periodEnd=` | 底座/渠道对账、差异项、内部抵消；`reconciliation.read` |
-| POST /api/v2/reconciliations | `channel`+窗口 `reason` | 发起对账；`reconciliation.write` |
+| GET /api/v2/cost-reconciliations | `?channel=&periodStart=&periodEnd=` | 底座/渠道对账、差异项、内部抵消；`reconciliation.read` |
+| POST /api/v2/cost-reconciliations | `channel`+窗口 `reason` | 发起对账；`reconciliation.write` |
 | POST /api/v2/costs/import | 费用单据/底座批次 + `sourceId` | sourceId 去重、暂估/未知标签；`cost.import` |
 | POST /api/v2/costs/allocate | `costPeriodId`+分组/规则版本 `reason` | 分摊摘要/差异/守恒核对；`cost.allocate` |
 | GET /api/v2/costs | `?period=&bucket=&group=&stage=` | 费用/分摊/池；`cost.read` |
@@ -161,6 +161,8 @@ Store 在事件 payload 与 keyed 提交回执上执行敏感字段守卫（`sto
 | GET /api/v2/operations/{id} | — | 任务状态查询（M4 补 `/api/v2/operations/{id}`，纳入本范围）；`*.read` |
 
 > 命名：任务状态统一 `GET /api/v2/operations/{id}`；成本期间可用 `/api/v2/cost-periods`（列表）与 `/api/v2/cost-periods/{id}/close`。零产量/未归属/未分摊/缺成本标签写入响应 `details`。
+>
+> **集成裁定（M4 联验）**：M3 已冻结 `GET /api/v2/reconciliations`（三渠道 usage/charge/ledger 对账，`billing.read`，见 M3-CONTRACTS §4）。M4-B 底座对账（`CostReconciliation`）为不同资源，改用 `/api/v2/cost-reconciliations`（GET 列表 + POST 发起）以保留双方接口且不回退 M3 协议；动作仍为 `reconciliation.read`/`reconciliation.write`。
 
 ### 4.2 权限动作映射（复用 M0–M3 角色/动作 + 新增）
 

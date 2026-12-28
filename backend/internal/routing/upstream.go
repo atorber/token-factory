@@ -101,6 +101,31 @@ type AttemptRecord struct {
 // Request status (partial on stream abort), idempotent on (requestId,attemptNo).
 // source=pending marks unknown-usage 挂账; failed attempts keep their cost.
 func (s *Service) RecordAttempt(ctx context.Context, in AttemptRecord) (domain.Attempt, error) {
+	var attempt domain.Attempt
+	usage := in.Result.Usage
+	op := platform.Operation{
+		Scope:         "routing:attempt",
+		Key:           fmt.Sprintf("attempt:%s:%d", in.RequestID, in.AttemptNo),
+		PayloadDigest: fmt.Sprintf("%x", []byte(in.Result.FailureReason+usage.Source)),
+	}
+	_, err := s.commiter.Commit(ctx, []platform.M3Command{{
+		Operation: op,
+		Apply: func(m *domain.M3State, tx platform.Tx) (platform.Result, error) {
+			a, res := s.ApplyAttempt(m, tx, in)
+			attempt = a
+			return res, nil
+		},
+	}})
+	if err != nil {
+		return attempt, err
+	}
+	return attempt, nil
+}
+
+// ApplyAttempt appends one Attempt + its derived Usage, emits UsageRecorded and
+// advances the matching Request's status inside an existing commit transaction.
+// Integration folds it into a combined settlement commit (D1 fewer fsyncs).
+func (s *Service) ApplyAttempt(st *domain.M3State, tx platform.Tx, in AttemptRecord) (domain.Attempt, platform.Result) {
 	now := s.nowStr()
 	outcome := attemptSuccess
 	status := reqDelivered
@@ -140,30 +165,16 @@ func (s *Service) RecordAttempt(ctx context.Context, in AttemptRecord) (domain.A
 		FailureReason:    in.Result.FailureReason,
 	}
 
-	op := platform.Operation{
-		Scope:         "routing:attempt",
-		Key:           fmt.Sprintf("attempt:%s:%d", in.RequestID, in.AttemptNo),
-		PayloadDigest: fmt.Sprintf("%x", []byte(in.Result.FailureReason+usage.Source)),
+	st.Attempts = append(st.Attempts, attempt)
+	st.Usages = append(st.Usages, usage)
+	tx.Emit(event(map[string]string{"requestId": in.RequestID, "inputTokens": itoa(usage.InputTokens), "hitTokens": itoa(usage.HitTokens), "outputTokens": itoa(usage.OutputTokens), "source": usage.Source}, "UsageRecorded", usage.ID, now, traceDigest(in.RequestID)))
+	for i := range st.Requests {
+		if st.Requests[i].RequestID == in.RequestID {
+			st.Requests[i].Status = status
+			st.Requests[i].UpdatedAt = now
+		}
 	}
-	_, err := s.commiter.Commit(ctx, []platform.M3Command{{
-		Operation: op,
-		Apply: func(m *domain.M3State, tx platform.Tx) (platform.Result, error) {
-			m.Attempts = append(m.Attempts, attempt)
-			m.Usages = append(m.Usages, usage)
-			tx.Emit(event(map[string]string{"requestId": in.RequestID, "inputTokens": itoa(usage.InputTokens), "hitTokens": itoa(usage.HitTokens), "outputTokens": itoa(usage.OutputTokens), "source": usage.Source}, "UsageRecorded", usage.ID, now, traceDigest(in.RequestID)))
-			for i := range m.Requests {
-				if m.Requests[i].RequestID == in.RequestID {
-					m.Requests[i].Status = status
-					m.Requests[i].UpdatedAt = now
-				}
-			}
-			return platform.Result{Status: 200, Body: marshalBody(attempt)}, nil
-		},
-	}})
-	if err != nil {
-		return attempt, err
-	}
-	return attempt, nil
+	return attempt, platform.Result{Status: 200, Body: marshalBody(attempt)}
 }
 
 func itoa(n int64) string {

@@ -13,20 +13,30 @@ package identity
 // requirement.write are assigned to sales+commerce per §4.1 (P01 collection) and
 // both tracks' fixtures; the frozen §4.4 table lists them only in §4.1's
 // permission column.
+// The M4 accounting actions are appended per M4-CONTRACTS.md §4.2. bill.close /
+// bill.read / bill.reverse already existed (M2/M3 enterprise billing) and are
+// reused as-is; the M4 /api/v2 surface adds bill.adjust / bill.pay / bill.invoice,
+// reconciliation.read/write, cost.import/allocate/read, profit.read/export,
+// analytics.read and period.close. admin gains NO implicit finance/business-data
+// rights (M4-CONTRACTS.md §4.2; the finite set is enforced at grant time, not
+// widened by role).
 var roleActions = map[string][]string{
-	"owner":          {"goal.write", "budget.write", "profit.read", "export"},
-	"finance":        {"allocation.write", "bill.close", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read", "account.manage", "account.recharge", "account.write", "account.reverse", "account.read", "usage.read", "billing.read", "package.manage"},
-	"sales":          {"customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "reservation.read", "contract.write", "contract.sign", "discount.submit", "cost.read", "request.read", "export", "stream"},
-	"commerce":       {"product.write", "price.publish", "cost.read", "customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "contract.write", "contract.sign", "contract.activate", "package.manage"},
-	"planner":        {"demand.submit", "offer.read", "demand.read", "charge.read", "capacity.read", "requirement.read", "plan.read", "plan.write", "reservation.read", "reservation.write"},
-	"engineer":       {"recipe.write", "recipe.read", "baseline.read"},
-	"qa":             {"baseline.publish", "recipe.read", "baseline.read"},
-	"ops":            {"line.deploy", "line.isolate", "line.switch", "alert.manage", "request.read", "line.read", "capacity.read", "stream", "plan.read", "reservation.read", "reservation.write", "contract.activate", "routing.policy", "routing.replay", "routing.trace", "batch.write", "batch.read", "usage.read"},
-	"dispatcher":     {"policy.publish", "line.switch", "request.read", "line.read", "stream", "routing.policy", "routing.replay", "routing.trace"},
-	"admin":          {"factory.read", "department.manage", "member.manage", "grant.manage", "integration.manage", "alert.manage", "audit.read"},
-	"tenant_admin":   {"project.manage", "key.manage", "entitlement.read", "routing.trace", "batch.write", "batch.read", "account.recharge"},
-	"developer":      {"invoke", "request.read", "export", "stream", "entitlement.read", "routing.trace", "batch.write", "batch.read"},
-	"tenant_finance": {"bill.read", "invoice.manage", "export", "price.read", "contract.read", "account.manage", "account.read", "usage.read", "billing.read"},
+	"owner": {"goal.write", "budget.write", "profit.read", "export", "profit.export", "analytics.read"},
+	"finance": {"allocation.write", "bill.close", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read", "account.manage", "account.recharge", "account.write", "account.reverse", "account.read", "usage.read", "billing.read", "package.manage",
+		"bill.adjust", "bill.pay", "bill.invoice", "reconciliation.read", "reconciliation.write", "cost.import", "cost.allocate", "cost.read", "profit.export", "analytics.read", "period.close"},
+	"sales":    {"customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "reservation.read", "contract.write", "contract.sign", "discount.submit", "cost.read", "request.read", "export", "stream"},
+	"commerce": {"product.write", "price.publish", "cost.read", "customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "contract.write", "contract.sign", "contract.activate", "package.manage"},
+	"planner":  {"demand.submit", "offer.read", "demand.read", "charge.read", "capacity.read", "requirement.read", "plan.read", "plan.write", "reservation.read", "reservation.write"},
+	"engineer": {"recipe.write", "recipe.read", "baseline.read"},
+	"qa":       {"baseline.publish", "recipe.read", "baseline.read"},
+	"ops": {"line.deploy", "line.isolate", "line.switch", "alert.manage", "request.read", "line.read", "capacity.read", "stream", "plan.read", "reservation.read", "reservation.write", "contract.activate", "routing.policy", "routing.replay", "routing.trace", "batch.write", "batch.read", "usage.read",
+		"cost.import", "cost.allocate", "cost.read", "profit.read", "profit.export", "analytics.read"},
+	"dispatcher":   {"policy.publish", "line.switch", "request.read", "line.read", "stream", "routing.policy", "routing.replay", "routing.trace"},
+	"admin":        {"factory.read", "department.manage", "member.manage", "grant.manage", "integration.manage", "alert.manage", "audit.read"},
+	"tenant_admin": {"project.manage", "key.manage", "entitlement.read", "routing.trace", "batch.write", "batch.read", "account.recharge"},
+	"developer":    {"invoke", "request.read", "export", "stream", "entitlement.read", "routing.trace", "batch.write", "batch.read"},
+	"tenant_finance": {"bill.read", "invoice.manage", "export", "price.read", "contract.read", "account.manage", "account.read", "usage.read", "billing.read",
+		"bill.invoice", "reconciliation.read", "reconciliation.write", "profit.read", "profit.export", "analytics.read"},
 }
 
 // Legacy read actions that a platform operator may hold for the old /api/v1
