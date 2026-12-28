@@ -123,6 +123,26 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    group: '核算批次 M4 · 结算与保底',
+    items: [
+      { id: 'm4-bill', ic: '🧾', tx: '账单与保底月结', badge: 'M4' },
+      { id: 'm4-reconcile', ic: '⚖️', tx: '底座/渠道对账', badge: 'M4' },
+    ],
+  },
+  {
+    group: '核算批次 M4 · 成本与利润',
+    items: [
+      { id: 'm4-cost', ic: '🧮', tx: '成本导入与分摊', badge: 'M4' },
+      { id: 'm4-profit', ic: '📊', tx: '利润与多维下钻', badge: 'M4' },
+    ],
+  },
+  {
+    group: '核算批次 M4 · 企业控制台',
+    items: [
+      { id: 'm4-ent-bill', ic: '🏢', tx: '企业月结账单视图', badge: 'M4' },
+    ],
+  },
+  {
     group: '系统管理',
     items: [
       { id: 'identity-factory', ic: '🏭', tx: '工厂' },

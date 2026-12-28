@@ -29,6 +29,9 @@ import {
   UsagePage, ChargePage, AccountPage, ReconciliationPage, ExportPage,
   EntConsolePage,
 } from './m3';
+import {
+  BillingPage, ReconciliationPage as M4ReconciliationPage, CostPage, ProfitPage, EntConsolePage as M4EntConsolePage,
+} from './m4';
 
 interface ToastItem {
   id: number;
@@ -93,6 +96,16 @@ const m3Actions: Record<string, string[]> = {
   'm3-reconcile': ['billing.read', 'usage.read'],
   'm3-export': ['export'],
   'm3-ent-account': ['usage.read', 'billing.read', 'account.read'],
+};
+
+// M4 读动作映射（M4-CONTRACTS §4.2）：菜单/路由可见性严格按当前 grants 实际可访问动作渲染。
+// admin 无隐式财务权（bill.*/cost.*/profit.*/reconciliation.* 需 finance/tenant_finance/ops/owner 分授）。
+const m4Actions: Record<string, string[]> = {
+  'm4-bill': ['bill.read', 'bill.close', 'bill.adjust', 'bill.pay', 'bill.invoice'],
+  'm4-reconcile': ['reconciliation.read', 'reconciliation.write'],
+  'm4-cost': ['cost.read', 'cost.import', 'cost.allocate', 'profit.read'],
+  'm4-profit': ['profit.read', 'analytics.read'],
+  'm4-ent-bill': ['bill.read', 'profit.read'],
 };
 
 // 读动作按完整 grant 判定：任一对象内动作命中 allow 即可进入（deny 由后端在响应层收紧）。
@@ -360,6 +373,9 @@ export default function App() {
     if (m3Actions[id]) {
       return actionReadable(access, user.sub, m3Actions[id]);
     }
+    if (m4Actions[id]) {
+      return actionReadable(access, user.sub, m4Actions[id]);
+    }
     return isOps || id.startsWith('ent-') || id === 'ops-flow';
   };
 
@@ -424,6 +440,11 @@ export default function App() {
       case 'm3-reconcile': return <ReconciliationPage {...commonProps} />;
       case 'm3-export': return <ExportPage {...commonProps} />;
       case 'm3-ent-account': return <EntConsolePage {...commonProps} />;
+      case 'm4-bill': return <BillingPage {...commonProps} />;
+      case 'm4-reconcile': return <M4ReconciliationPage {...commonProps} />;
+      case 'm4-cost': return <CostPage {...commonProps} />;
+      case 'm4-profit': return <ProfitPage {...commonProps} />;
+      case 'm4-ent-bill': return <M4EntConsolePage {...commonProps} />;
       default: return <OpsOverviewPage {...commonProps} />;
     }
   };
