@@ -1,0 +1,283 @@
+{
+  "base": "http://localhost:18082",
+  "generatedAt": "2026-12-28T08:09:51.805Z",
+  "guosen_account_usage": {
+    "pathname": "/console/account-usage",
+    "crumb": "企业控制台 / 用量与账户 / 企业账户/用量",
+    "textLen": 512,
+    "warn": [
+      "⚠️\n流式中断/部分交付\n流式已交付内容后故障：不拼接另一模型回答、不重复输出、不重复扣费。"
+    ],
+    "http": [],
+    "exc": [],
+    "body": "用量分析 企业账户/用量 企业账户与用量 账户、用量、费用、账单入口与服务支持；按企业租户范围展示 ℹ️ 企业月结账单与保底补差请前往「账单与对账」查看，成本分摊与利润请前往「成本与利润」查看；此处展示当前可核对的账户、用量、费用与流水。 "
+  },
+  "guosen_cards": {
+    "count": 6,
+    "labels": [
+      "三渠道账户（开放平台余额/内部成本中心/企业月结信用）与账本流水",
+      "按项目/请求/时段查用量（实测/估计/待核对挂账）",
+      "待入账/已入账/已冲正费用明细与冲正引用/尾差",
+      "查看对账差异与账户流水，月结账单请前往「企业月结账单」",
+      "套餐抵扣（先套餐后阶梯）与额度",
+      "用量/费用/账本导出（无密钥与正文，按权限）"
+    ]
+  },
+  "guosen_card_click": {
+    "pathname": "/settlement/accounts",
+    "crumb": "计量与结算 / 账户管理",
+    "denied": true,
+    "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+  },
+  "developer": {
+    "/console/market": {
+      "pathname": "/console/market",
+      "crumb": "",
+      "textLen": 0,
+      "warn": [],
+      "http": [],
+      "exc": [
+        "TypeError: Cannot read properties of null (reading 'filter')     at Kb (http://localhost:18082/assets/index-sY3zjJeR.js:57:35648)"
+      ],
+      "body": ""
+    },
+    "/console/orders": {
+      "pathname": "/console/orders",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/orders?status=all"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/keys": {
+      "pathname": "/console/keys",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/keys"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/usage": {
+      "pathname": "/console/usage",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/usage?dim=model"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/account-usage": {
+      "pathname": "/console/account-usage",
+      "crumb": "企业控制台 / 用量与账户 / 企业账户/用量",
+      "textLen": 28,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [],
+      "exc": [],
+      "body": "用量分析 当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/bills": {
+      "pathname": "/console/bills",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/billing"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/monthly-bills": {
+      "pathname": "/console/monthly-bills",
+      "crumb": "企业控制台 / 账单与结算 / 企业月结账单",
+      "textLen": 29,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [],
+      "exc": [],
+      "body": "账单与充值 当前权限无法访问此页面，请从左侧选择其他页面。"
+    }
+  },
+  "tenant_admin": {
+    "/console/market": {
+      "pathname": "/console/market",
+      "crumb": "",
+      "textLen": 9,
+      "warn": [],
+      "http": [],
+      "exc": [],
+      "body": "正在连接平台服务…"
+    },
+    "/console/orders": {
+      "pathname": "/console/orders",
+      "crumb": "企业控制台 / 我的订单",
+      "textLen": 153,
+      "warn": [],
+      "http": [],
+      "exc": [],
+      "body": "我的订单 订单支付后自动扣减账户余额、开通商品调用权限、发放 Token 套餐额度并写入不可变账本 🛒 去商品市场采购 全部订单 0笔 生效中订阅 0个 待支付 0笔 可用余额 ¥0.00 全部 生效中 待处理 已过期 共 0 笔 订单号"
+    },
+    "/console/keys": {
+      "pathname": "/console/keys",
+      "crumb": "企业控制台 / API Key 管理",
+      "textLen": 941,
+      "warn": [
+        "⚠️\n本机可直接实测：预置演示密钥 sk-tf-demo-guosen-8f3a9b2c1d4e5f6a91c（国信证券）已激活，直接用 OpenAI SDK 或下方 curl 命令即可调用真实 Go 推理网关。"
+      ],
+      "http": [],
+      "exc": [],
+      "body": "API Key 管理 完整密钥仅创建/重置时展示一次，平台仅保存不可逆摘要，不保存明文密钥；支持商品级授权、IP 白名单与 RPM/TPM 限流 📖 API 接入文档 ＋ 创建 API Key ⚠️ 本机可直接实测：预置演示密钥 sk-t"
+    },
+    "/console/usage": {
+      "pathname": "/console/usage",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/usage?dim=model"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/account-usage": {
+      "pathname": "/console/account-usage",
+      "crumb": "企业控制台 / 用量与账户 / 企业账户/用量",
+      "textLen": 28,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [],
+      "exc": [],
+      "body": "用量分析 当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/bills": {
+      "pathname": "/console/bills",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/billing"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/monthly-bills": {
+      "pathname": "/console/monthly-bills",
+      "crumb": "企业控制台 / 账单与结算 / 企业月结账单",
+      "textLen": 29,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [],
+      "exc": [],
+      "body": "账单与充值 当前权限无法访问此页面，请从左侧选择其他页面。"
+    }
+  },
+  "tenant_finance": {
+    "/console/market": {
+      "pathname": "/console/market",
+      "crumb": "",
+      "textLen": 0,
+      "warn": [],
+      "http": [],
+      "exc": [
+        "TypeError: Cannot read properties of null (reading 'filter')     at Kb (http://localhost:18082/assets/index-sY3zjJeR.js:57:35648)"
+      ],
+      "body": ""
+    },
+    "/console/orders": {
+      "pathname": "/console/orders",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/orders?status=all"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/keys": {
+      "pathname": "/console/keys",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/keys"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/usage": {
+      "pathname": "/console/usage",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/usage?dim=model"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/account-usage": {
+      "pathname": "/console/account-usage",
+      "crumb": "企业控制台 / 用量与账户 / 企业账户/用量",
+      "textLen": 512,
+      "warn": [
+        "⚠️\n流式中断/部分交付\n流式已交付内容后故障：不拼接另一模型回答、不重复输出、不重复扣费。"
+      ],
+      "http": [],
+      "exc": [],
+      "body": "用量分析 企业账户/用量 企业账户与用量 账户、用量、费用、账单入口与服务支持；按企业租户范围展示 ℹ️ 企业月结账单与保底补差请前往「账单与对账」查看，成本分摊与利润请前往「成本与利润」查看；此处展示当前可核对的账户、用量、费用与流水。 "
+    },
+    "/console/bills": {
+      "pathname": "/console/bills",
+      "crumb": "/",
+      "textLen": 23,
+      "warn": [
+        "当前权限无法访问此页面，请从左侧选择其他页面。"
+      ],
+      "http": [
+        "403 http://localhost:18082/api/v1/enterprise/billing"
+      ],
+      "exc": [],
+      "body": "当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    "/console/monthly-bills": {
+      "pathname": "/console/monthly-bills",
+      "crumb": "企业控制台 / 账单与结算 / 企业月结账单",
+      "textLen": 364,
+      "warn": [],
+      "http": [],
+      "exc": [],
+      "body": "账单与充值 企业月结账单 企业月结账单视图（企业财务角色） 月结账单/保底进度/应付/支付与开票/对账下载/调整明细；按企业财务角色授权展示，不展示内部机型成本 ℹ️ 保底周期独立于出账周期：季度保底只在季度末补差，首尾月按合同折算/结转；"
+    }
+  }
+}
