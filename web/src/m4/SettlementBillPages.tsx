@@ -11,7 +11,7 @@ import {
   M4Head, EmptyBox, ErrorBox, RiskModal, MoneyCell, M4Status, FloorProgress, FloorPeriodNote,
   ChannelTag, M1Tag,
 } from './common';
-import type { SettlementBill, BillLine, BillAdjustment, BillPayment, BillInvoice, BillPeriod } from './types';
+import type { SettlementBill, BillLine, BillAdjustment, BillPayment, BillInvoice, BalanceOffset, BillDetail } from './types';
 
 const BILL_CHANNELS = ['', 'enterprise', 'internal', 'open'];
 
@@ -55,7 +55,8 @@ export function BillingPage({ notify }: PageProps) {
   const [lines, setLines] = useState<BillLine[] | null>(null);
   const [payments, setPayments] = useState<BillPayment[] | null>(null);
   const [invoices, setInvoices] = useState<BillInvoice[] | null>(null);
-  const [periods, setPeriods] = useState<BillPeriod[] | null>(null);
+  const [adjustments, setAdjustments] = useState<BillAdjustment[] | null>(null);
+  const [offsets, setOffsets] = useState<BalanceOffset[] | null>(null);
 
   const [op, setOp] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -74,39 +75,41 @@ export function BillingPage({ notify }: PageProps) {
   useEffect(() => { load(); }, [load]);
 
   const openDetail = async (b: SettlementBill) => {
-    setDetail(b); setLines(null); setPayments(null); setInvoices(null); setTask(null);
+    setDetail(b); setLines(null); setPayments(null); setInvoices(null); setAdjustments(null); setOffsets(null); setTask(null);
     try {
-      const d = await m4Get<SettlementBill>(`/api/v2/bills/${b.id}`);
-      setDetail(d);
-      const [ls, ps, is, prs] = await Promise.allSettled([
-        m4List<BillLine>(`/api/v2/bills/${b.id}/lines` + buildQuery({ limit: 100 })),
-        m4List<BillPayment>(`/api/v2/bills/${b.id}/payments` + buildQuery({ limit: 50 })),
-        m4List<BillInvoice>(`/api/v2/bills/${b.id}/invoices` + buildQuery({ limit: 50 })),
-        m4List<BillPeriod>('/api/v2/bill-periods' + buildQuery({ contractId: b.contractId, limit: 20 })),
-      ]);
-      setLines(ls.status === 'fulfilled' ? ls.value.items : []);
-      setPayments(ps.status === 'fulfilled' ? ps.value.items : []);
-      setInvoices(is.status === 'fulfilled' ? is.value.items : []);
-      setPeriods(prs.status === 'fulfilled' ? prs.value.items : []);
+      // GET /api/v2/bills/{id} 返回包装对象 {bill, lines, offsets, payments, invoices, adjustments}
+      // （非裸 SettlementBill）；子资源数据优先使用内嵌字段，不再调用不存在的 GET /bills/{id}/lines|payments|invoices 与 /bill-periods。
+      const d = await m4Get<BillDetail>(`/api/v2/bills/${b.id}`);
+      setDetail(d.bill);
+      setLines(d.lines || []);
+      setOffsets(d.offsets || []);
+      setPayments(d.payments || []);
+      setInvoices(d.invoices || []);
+      setAdjustments(d.adjustments || []);
     } catch (e) { notify(errText(e), 'warn'); setLines([]); }
   };
 
-  // 关账为异步任务（202）
+  // 关账为同步响应（后端返回 200 {taskId, status:"completed", bill}，非 202 异步任务）；
+// 仍兼容可能出现的异步语义（status!="completed" 时经 /operations/{id} 轮询）。
   const confirmClose = async (r: string) => {
     if (!detail) return;
     setBusy(true);
     try {
-      const res = await m4Write<{ taskId: string; status: string }>('/api/v2/bills/close', {
+      const res = await m4Write<{ taskId?: string; status?: string; bill?: SettlementBill }>('/api/v2/bills/close', {
         billPeriodId: detail.billPeriodId, reason: r,
       }, { idempotencyKey: keyRef.current || (keyRef.current = genIdempotencyKey()) });
       keyRef.current = '';
-      if (res?.taskId) {
-        setTask({ id: res.taskId, status: res.status });
-        notify('关账任务已提交（幂等：重关无新增补差）', 'ok');
-        setOp(null); setReason('');
+      setOp(null); setReason('');
+      if (res?.status === 'completed' || res?.bill) {
+        notify('关账完成（同步，幂等：重关无新增补差）', 'ok');
+        load();
+        openDetail(detail);
+      } else if (res?.taskId && !['completed', 'succeeded'].includes(res.status || '')) {
+        setTask({ id: res.taskId, status: res.status || 'running' });
+        notify('关账任务已提交（异步）', 'ok');
         pollTask(res.taskId);
       } else {
-        notify('关账已确认（无异步任务）', 'ok'); setOp(null); setReason(''); openDetail(detail);
+        notify('关账已确认（无异步任务）', 'ok'); openDetail(detail);
       }
     } catch (e) { notify(errText(e), 'err'); setOp(null); }
     finally { setBusy(false); }
@@ -219,27 +222,43 @@ export function BillingPage({ notify }: PageProps) {
 
           <Card title="保底进度与合同/保底组" className="mb16">
             <FloorProgress consumption={detail.netConsumption} floor={undefined} guaranteeFee={detail.guaranteeFees} />
-            <div className="sub mt8">合同 <span className="mono">{detail.contractId}</span> · 出账周期 <span className="mono">{detail.billPeriodId}</span> · 币种 <span className="mono">{detail.currency}</span> · <M4Status status={detail.status} /></div>
-            {periods && periods.length > 0 && (
-              <div className="tbl-wrap mt8"><table className="tbl">
-                <thead><tr><th>出账周期</th><th className="num">开始</th><th className="num">结束</th><th>状态</th></tr></thead>
-                <tbody>{periods.map(p => (
-                  <tr key={p.id}><td className="mono">{p.period}</td><td className="sub">{new Date(p.startAt).toLocaleString('zh-CN')}</td><td className="sub">{new Date(p.endAt).toLocaleString('zh-CN')}</td><td><M4Status status={p.status} /></td></tr>
-                ))}</tbody>
-              </table></div>
-            )}
+            <div className="sub mt8">合同 <span className="mono">{detail.contractId}</span> · 出账周期（billPeriodId）<span className="mono">{detail.billPeriodId || '-'}</span> · 币种 <span className="mono">{detail.currency}</span> · <M4Status status={detail.status} /></div>
+            <div className="sub mt8">保底周期独立于出账周期：季度保底只在季度末补差，首尾月按合同折算/结转（无 /bill-periods 列表端点，出账周期信息来自账单 billPeriodId）。</div>
           </Card>
 
           {task && <Card title="关账任务状态" className="mb16"><div className="flex gap8 wrap"><span className="mono">{task.id}</span><M4Status status={task.status} />{task.message && <span className="sub">{task.message}</span>}<span className="sub">重关无新增补差（以已存在补差行幂等返回）；任务可离页经 GET /operations/{'{id}'} 追踪。</span></div></Card>}
 
           {lines !== null && (
             <Card title="账单明细行（冲正引用原行、尾差单列）" className="mb16">
-              {lines.length === 0 && <div className="sub">暂无明细行（/api/v2/bills/{'{id}'}/lines 未接线或空态）。</div>}
+              {lines.length === 0 && <div className="sub">暂无明细行（内嵌于 GET /api/v2/bills/{'{id}'} 响应的 lines，未产生明细即空态）。</div>}
               {lines.length > 0 && (
                 <div className="tbl-wrap"><table className="tbl">
                   <thead><tr><th>行类型</th><th>itemKey</th><th>保底组</th><th className="num">金额</th><th>引用原行</th><th>状态</th></tr></thead>
                   <tbody>{lines.map(l => (
                     <tr key={l.itemKey}><td><span className="tag ghost">{l.lineKind}</span></td><td className="mono" title={l.itemKey}>{l.itemKey.slice(0, 12)}…</td><td className="mono">{l.floorGroupId || '-'}</td><td className="num"><MoneyCell canSee={canSeeFinance} value={l.amount} currency={l.currency} /></td><td className="mono">{l.refLineId || '-'}</td><td><M4Status status={l.status} /></td></tr>
+                  ))}</tbody>
+                </table></div>
+              )}
+            </Card>
+          )}
+
+          {(adjustments !== null || offsets !== null) && (
+            <Card title="调整单 / 末期 / 迟到 / 退款 / 核销 offset" className="mb16">
+              <div className="sub mb8">负向冲正引用原行（refLineId），不改历史关账；核销 offset 记录预付款/已扣余额/已收款核销应收。</div>
+              {adjustments && adjustments.length === 0 && offsets && offsets.length === 0 && <div className="sub">暂无调整单与核销 offset（内嵌数据空态）。</div>}
+              {adjustments && adjustments.length > 0 && (
+                <div className="tbl-wrap"><table className="tbl">
+                  <thead><tr><th>调整单</th><th>类型</th><th className="num">金额</th><th>引用原行</th><th>状态</th></tr></thead>
+                  <tbody>{adjustments.map(a => (
+                    <tr key={a.id}><td className="mono" title={a.id}>{a.id.slice(0, 10)}…</td><td><span className="tag ghost">{a.adjustmentType}</span></td><td className="num"><MoneyCell canSee={canSeeFinance} value={a.amount} /></td><td className="mono">{a.refLineId || '-'}</td><td><M4Status status={a.status} /></td></tr>
+                  ))}</tbody>
+                </table></div>
+              )}
+              {offsets && offsets.length > 0 && (
+                <div className="tbl-wrap mt8"><table className="tbl">
+                  <thead><tr><th>核销</th><th>来源</th><th className="num">金额</th><th>状态</th></tr></thead>
+                  <tbody>{offsets.map(o => (
+                    <tr key={o.id}><td className="mono">{o.sourceKind}</td><td className="mono" title={o.sourceId}>{o.sourceId}</td><td className="num"><MoneyCell canSee={canSeeFinance} value={o.amount} /></td><td><M4Status status={o.status} /></td></tr>
                   ))}</tbody>
                 </table></div>
               )}

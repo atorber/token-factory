@@ -117,6 +117,16 @@ export interface BalanceOffset extends M4Metadata {
   status: string;               // applied | reversed
 }
 
+// GET /api/v2/bills/{id} 后端实际响应：包装对象（非裸 SettlementBill）。
+export interface BillDetail {
+  bill: SettlementBill;
+  lines: BillLine[];
+  offsets: BalanceOffset[];
+  payments: BillPayment[];
+  invoices: BillInvoice[];
+  adjustments: BillAdjustment[];
+}
+
 /* ==================== M4-B 底座/渠道对账 ==================== */
 
 export interface CostReconciliationItem {

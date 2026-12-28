@@ -4,9 +4,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
 import { Card } from '../components/ui';
-import { m4List, buildQuery, errText } from './client';
+import { m4List, m4Get, buildQuery, errText } from './client';
 import { M4Head, EmptyBox, ErrorBox, MoneyCell, M4Status, FloorProgress, FloorPeriodNote, ChannelTag } from './common';
-import type { SettlementBill, BillPayment, BillInvoice } from './types';
+import type { SettlementBill, BillPayment, BillInvoice, BillDetail } from './types';
 
 export function EntConsolePage({ notify }: PageProps) {
   const [bills, setBills] = useState<SettlementBill[] | null>(null);
@@ -27,12 +27,10 @@ export function EntConsolePage({ notify }: PageProps) {
   const openDetail = async (id: string) => {
     setDetailId(id); setPayments(null); setInvoices(null);
     try {
-      const [ps, is] = await Promise.allSettled([
-        m4List<BillPayment>(`/api/v2/bills/${id}/payments` + buildQuery({ limit: 50 })),
-        m4List<BillInvoice>(`/api/v2/bills/${id}/invoices` + buildQuery({ limit: 50 })),
-      ]);
-      setPayments(ps.status === 'fulfilled' ? ps.value.items : []);
-      setInvoices(is.status === 'fulfilled' ? is.value.items : []);
+      // GET /api/v2/bills/{id} 返回包装对象，支付/发票取内嵌字段（不调用不存在的 GET /bills/{id}/payments|invoices）。
+      const d = await m4Get<BillDetail>(`/api/v2/bills/${id}`);
+      setPayments(d.payments || []);
+      setInvoices(d.invoices || []);
     } catch (e) { notify(errText(e), 'warn'); setPayments([]); setInvoices([]); }
   };
 
