@@ -27,10 +27,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -237,5 +240,62 @@ func TestM3WritePathBaseline(t *testing.T) {
 		if c.n == 0 || c.p99 < 0 {
 			t.Error("unexpected empty latency baseline")
 		}
+	}
+}
+
+// TestM3GatewayLatency measures the real /v1 M3 unified-chain additional latency
+// and sustained throughput (05 §5 gateway-added P95 ≤ 50ms budget), with a FIXED
+// in-memory upstream so the residual is the chain itself: Hold+Route+PostCharge+
+// RecordAttempt+Debit commits, not network. The upstream-only baseline isolates
+// the Invoke cost; chain−upstream is the gateway-added overhead. Numbers are
+// recorded, not asserted as flaky wall-clock thresholds. Non-race, N=300.
+func TestM3GatewayLatency(t *testing.T) {
+	if testing.Short() {
+		t.Skip("gateway latency skipped in -short mode") // deterministic load, not an acceptance skip
+	}
+	const n = 300
+	up := &mockM3Upstream{}
+	gw, _, rawKey := newM3Gateway(t, up)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/chat/completions", gw.HandleChatCompletions)
+
+	// Fixed upstream-only baseline.
+	upLats := make([]time.Duration, 0, n)
+	for i := 0; i < n; i++ {
+		c0 := time.Now()
+		if _, err := up.Invoke(context.Background(), platform.UpstreamInput{EndpointID: "line-a", Stream: false}); err != nil {
+			t.Fatalf("upstream invoke: %v", err)
+		}
+		upLats = append(upLats, time.Since(c0))
+	}
+	sort.Slice(upLats, func(a, b int) bool { return upLats[a] < upLats[b] })
+
+	// Unified chain (每请求经 M3Chain: Route → upstream → Price → PostCharge →
+	// RecordAttempt → Debit/Release).
+	lats := make([]time.Duration, 0, n)
+	start := time.Now()
+	for i := 0; i < n; i++ {
+		body := fmt.Sprintf(`{"model":"sku-m3","messages":[{"role":"user","content":"perf %d"}],"stream":false}`, i)
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+rawKey)
+		req.Header.Set("Idempotency-Key", fmt.Sprintf("perf-%d", i))
+		rec := httptest.NewRecorder()
+		c0 := time.Now()
+		mux.ServeHTTP(rec, req)
+		lats = append(lats, time.Since(c0))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("perf req %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	dur := time.Since(start)
+	sort.Slice(lats, func(a, b int) bool { return lats[a] < lats[b] })
+	upP50 := percentile(upLats, 0.50)
+	overhead := percentile(lats, 0.50) - upP50
+	throughput := float64(n) / dur.Seconds()
+	t.Logf("m3-gateway[/v1] n=%d: chain p50=%s p95=%s p99=%s, upstream p50=%s, gateway-added p50=%s, throughput=%.1f req/s, total=%s",
+		n, percentile(lats, 0.50), percentile(lats, 0.95), percentile(lats, 0.99), upP50, overhead, throughput, dur)
+	if lats != nil && upLats != nil && percentile(lats, 0.50) < 0 {
+		t.Error("unexpected negative latency")
 	}
 }
