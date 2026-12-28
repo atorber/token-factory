@@ -115,6 +115,7 @@ func seedOpsAdmin(st *domain.IdentityState, now, actor, subject, dept string) {
 	upsertMember(st, now, actor, subject, dept)
 	actions := append(append([]string{}, roleActions["admin"]...), legacyReadActions...)
 	actions = append(actions, legacyOpsWriteActions...)
+	actions = append(actions, physicalSupplyDemoActions...)
 	for _, action := range dedup(actions) {
 
 		st.Grants = append(st.Grants, domain.RoleGrant{

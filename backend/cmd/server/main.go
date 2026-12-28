@@ -24,6 +24,7 @@ import (
 	"token-factory/internal/domain"
 	"token-factory/internal/gateway"
 	"token-factory/internal/identity"
+	"token-factory/internal/inventory"
 	"token-factory/internal/m3integ"
 	"token-factory/internal/metering"
 	"token-factory/internal/migration"
@@ -31,9 +32,11 @@ import (
 	"token-factory/internal/production"
 	"token-factory/internal/quality"
 	"token-factory/internal/routing"
+	"token-factory/internal/routing/dstore"
 	"token-factory/internal/sse"
 	"token-factory/internal/store"
 	"token-factory/internal/supply"
+	"token-factory/internal/v21"
 	"token-factory/internal/worker"
 )
 
@@ -118,8 +121,8 @@ func run() (result error) {
 	})
 	prodRuntime := production.NewMockRuntime(func() time.Time { return time.Now().UTC() })
 	supplySvc := supply.New(st, svc, mkt, supply.WithAuthenticator(mgr))
-	qualitySvc := quality.New(st, svc, quality.WithAuthManager(mgr))
-	prodSvc := production.New(st, svc, prodRuntime, production.WithSubjectResolver(svc.SubjectFromRequest))
+	qualitySvc := quality.New(st, svc, quality.WithAuthManager(mgr), quality.WithEligibilityStore(dstore.NewStoreCollection[quality.SupplyEligibility](st, dstore.SupplyEligibilitiesSlot)))
+	prodSvc := production.New(st, svc, prodRuntime, production.WithSubjectResolver(svc.SubjectFromRequest), production.WithPlacementsStore(dstore.NewStoreCollection[production.StoredLinePlacement](st, dstore.LinePlacementsSlot)))
 	capSvc := capacity.New(st, svc, capacity.WithSubjectResolver(svc.SubjectFromRequest))
 
 	// M2 (经营批次) module assembly — mock adapters only, no external services.
@@ -127,7 +130,31 @@ func run() (result error) {
 	// consumes it for contract activation. Both read M1 baselines/offers through
 	// the shared *store.Store and resolve the caller via the shared JWT manager
 	// (commerce) / identity SubjectFromRequest (planning), mirroring M1 wiring.
-	planningSvc := planning.New(st, svc, planning.WithM1Store(st), planning.WithSubjectResolver(svc.SubjectFromRequest))
+	planningSvc := planning.New(st, svc,
+		planning.WithM1Store(st),
+		planning.WithSubjectResolver(svc.SubjectFromRequest),
+		// D/E integration (A-CONTRACTS §3.3 C2 / DIFF-3): the D-track supply
+		// eligibility snapshot is authoritative for the E write/read path — a
+		// disabled supply fails NOT_ELIGIBLE and a bumped supply version makes a
+		// prior preview SUPPLY_VERSION_STALE. Absent a D record the planning path
+		// falls back to its line-status/SHA derivation unchanged.
+		planning.WithSupplyQualifier(func(supplyID string) (string, bool, bool) {
+			e, ok := qualitySvc.CurrentEligibility(supplyID)
+			if !ok {
+				return "", false, false
+			}
+			return e.SupplyVersion, e.Eligible, true
+		}),
+	)
+	// V2.1 phase-E shared bottleneck budgets (A-CONTRACTS §3.3 C3): the planning
+	// option WithBottleneckBudgets/WithBottleneckGroups declares ceilings shared
+	// across several stable supplyIds and is enforced on the write path (joint
+	// accounting / unified deduction). The D→E adapter (planning.WithBottleneckGroups)
+	// converts the D-track routing.SharedBottleneckGroups closure into membership;
+	// what is still missing in main is a persisted/configured source of the
+	// bottleneck CEILINGS (DIFF-3 remaining gap), so no budget is declared here and
+	// the lock path applies per-supply independent accounting only until a budget
+	// source is configured. A nil declaration is safe.
 	commerceSvc := commerce.New(st, svc, commerce.WithCapacityLocker(planningSvc), commerce.WithM1Store(st), commerce.WithAuthenticator(mgr))
 
 	// M3 (交付批次) module assembly — routing/batch (M3-R) and pricing/accounts/
@@ -144,6 +171,9 @@ func run() (result error) {
 		Authz:    svc,
 		Subject:  svc.SubjectFromRequest,
 		Upstream: routing.NewMockUpstream(nil),
+		RoutingOptions: []routing.Option{
+			routing.WithBindingsStore(dstore.NewStoreCollection[v21.ServiceBinding](st, dstore.ServiceBindingsSlot)),
+		},
 	})
 	gw.SetM3Chain(&gateway.M3Chain{
 		Router:     m3w.Routing,
@@ -163,6 +193,21 @@ func run() (result error) {
 	costingSvc := costing.New(st, svc, st, st, costing.WithAuthenticator(mgr))
 	analyticsSvc := analytics.New(st, svc, analytics.WithAuthenticator(mgr))
 
+	// V2.1 phase-B (中心与节点) module assembly — the physical-supply vertical
+	// slice. Its aggregate image persists through the shared single-writer store
+	// (opaque `inventory` blob: same WAL/journal/recovery as M0–M4, additive and
+	// read-compatible with legacy V2.0 state.json; no auto-seed, old data is
+	// never upgraded or rewritten on open). Authorization reuses the identity
+	// policy engine (default-deny), subject resolution reuses the shared JWT
+	// manager, and routes mount via Server.RoutesWith per A-CONTRACTS §4.
+	invStore, err := inventory.NewPersistentStore(inventory.NewPlatformPersister(st))
+	if err != nil {
+		return err
+	}
+	invSvc := inventory.New(invStore,
+		inventory.IdentityAuthorizer{Authz: svc},
+		inventory.WithSubjectResolver(svc.SubjectFromRequest))
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := wk.Start(ctx)
@@ -174,7 +219,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}

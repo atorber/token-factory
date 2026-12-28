@@ -25,7 +25,7 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-/** 工厂内部角色使用：最终 7 个业务分组（经营总览为直达项），顺序固定。 */
+/** 工厂内部角色使用：V2.1 最终 8 个业务分组（经营总览为直达项），顺序固定（D-01）。 */
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'overview', ic: 'home', group: '经营总览', direct: true,
@@ -76,19 +76,46 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: 'compute-models', ic: 'cpu', group: '算力与模型',
+    id: 'compute', ic: 'server', group: '算力管理',
     items: [
       {
-        id: 'compute-resource', ic: 'server', tx: '算力资源', path: '/compute/cluster',
+        id: 'compute-centers', ic: 'server', tx: '算力中心', path: '/compute/centers',
         tabs: [
-          { id: 'res-cluster', label: '集群与资源池', path: '/compute/cluster' },
-          { id: 'res-node', label: '节点监控', path: '/compute/nodes' },
+          { id: 'compute-centers', label: '算力中心', path: '/compute/centers' },
+          { id: 'compute-build', label: '投建向导', path: '/compute/build' },
         ],
       },
       {
-        id: 'compute-supply', ic: 'layers', tx: '算力供应', path: '/supply/supply',
-        tabs: [{ id: 'm1-supply', label: '供应与试租', path: '/supply/supply' }],
+        id: 'compute-pool', ic: 'cpu', tx: '算力池', path: '/compute/pool',
+        tabs: [
+          { id: 'compute-pool', label: '算力池', path: '/compute/pool' },
+          { id: 'res-node', label: '节点', path: '/compute/nodes' },
+        ],
       },
+      {
+        id: 'compute-cluster', ic: 'layers', tx: '集群管理', path: '/compute/cluster',
+        tabs: [{ id: 'res-cluster', label: '集群管理', path: '/compute/cluster' }],
+      },
+      {
+        id: 'compute-groups', ic: 'layers', tx: '资源组管理', path: '/compute/groups',
+        tabs: [{ id: 'compute-groups', label: '资源组管理', path: '/compute/groups' }],
+      },
+      {
+        id: 'compute-demand', ic: 'package', tx: '算力申请', path: '/compute/demands',
+        tabs: [
+          { id: 'compute-demands', label: '算力申请', path: '/compute/demands' },
+          { id: 'm1-supply', label: '供应与试租', path: '/supply/supply' },
+        ],
+      },
+      {
+        id: 'compute-operations', ic: 'activity', tx: '运维任务', path: '/compute/operations',
+        tabs: [{ id: 'compute-operations', label: '运维任务', path: '/compute/operations' }],
+      },
+    ],
+  },
+  {
+    id: 'models', ic: 'box', group: '模型管理',
+    items: [
       {
         id: 'model-hub', ic: 'box', tx: '模型仓库', path: '/models/repository',
         tabs: [
@@ -103,12 +130,14 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: 'production', ic: 'factory', group: '生产与产能',
+    id: 'production', ic: 'factory', group: '生产管理',
     items: [
       {
         id: 'production-line', ic: 'factory', tx: '产线管理', path: '/production-line/lines',
         tabs: [
           { id: 'm1-line', label: '产线管理', path: '/production-line/lines' },
+          { id: 'line-placement', label: '选址与联合验收', path: '/production-line/placement' },
+          { id: 'endpoint-tech', label: '端点技术视图', path: '/production-line/endpoint-tech' },
           { id: 'model-deploy', label: '模型部署', path: '/production-line/deploy' },
           { id: 'model-endpoint', label: '推理服务 Endpoint', path: '/production-line/endpoints' },
         ],
@@ -132,8 +161,12 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: 'dispatch', ic: 'activity', group: '生产调度',
+    id: 'token-service', ic: 'zap', group: 'Token 服务',
     items: [
+      {
+        id: 'service-bindings', ic: 'route', tx: '服务接入', path: '/services/bindings',
+        tabs: [{ id: 'service-bindings', label: '服务接入', path: '/services/bindings' }],
+      },
       {
         id: 'dispatch-online', ic: 'zap', tx: '在线生产', path: '/dispatch/realtime',
         tabs: [
@@ -306,9 +339,11 @@ for (const g of [...NAV_GROUPS, ...ENTERPRISE_NAV]) {
 }
 // 上一版分组 ID 的别名路径继续兼容重定向。
 Object.assign(GROUP_ALIAS, {
-  customers: '/customers/clients', catalog: '/catalog/products', compute: '/compute/cluster',
+  customers: '/customers/clients', catalog: '/catalog/products', compute: '/compute/centers',
+  'compute-models': '/compute/centers',
   models: '/models/repository', 'production-line': '/production-line/lines', planning: '/planning/plans',
   settlement: '/settlement/usage', 'cost-profit': '/cost/cost',
+  dispatch: '/dispatch/realtime',
 });
 for (const g of NAV_GROUPS) {
   for (const item of g.items) {
@@ -329,6 +364,19 @@ for (const g of ENTERPRISE_NAV) {
 export const FLOW_ROUTE = 'ops-flow';
 export const FLOW_PATH = '/help/flow';
 
+/** 旧集群/资源池兼容跳转所需的“已验证映射”（仅存在验证映射才跳新详情，禁止按名跳全厂池）。 */
+export const VERIFIED_CLUSTER_MAP: Record<string, string> = {
+  // clusterUid -> 新集群详情路径（验证映射非空才生效）。
+};
+export const VERIFIED_POOL_MAP: Record<string, string> = {
+  // 旧资源池 ID -> 新工厂池路径（仅经一致性校验后写入；禁止按名称匹配）。
+};
+
+export const LEGACY_CLUSTER_DETAIL_ROUTE = 'legacy-cluster-detail';
+export const LEGACY_CLUSTER_DETAIL_PATH = '/compute/legacy/cluster';
+export const LEGACY_POOL_DETAIL_ROUTE = 'legacy-pool-detail';
+export const LEGACY_POOL_DETAIL_PATH = '/compute/legacy/pool';
+
 export function routeMeta(route: string): RouteMeta | null {
   return ROUTE_BY_ID[route] || null;
 }
@@ -340,6 +388,8 @@ export function entryOfRoute(route: string) {
 
 export function pathOfRoute(route: string): string {
   if (route === FLOW_ROUTE) return FLOW_PATH;
+  if (route === LEGACY_CLUSTER_DETAIL_ROUTE) return LEGACY_CLUSTER_DETAIL_PATH;
+  if (route === LEGACY_POOL_DETAIL_ROUTE) return LEGACY_POOL_DETAIL_PATH;
   return ROUTE_BY_ID[route]?.path || '/overview';
 }
 
@@ -375,6 +425,9 @@ export function resolvePath(pathname: string): PathResolution {
     const target = ROUTE_BY_PATH[GROUP_ALIAS[seg]];
     if (target) return { route: target.route, found: true, redirect: target.path };
   }
+  // 旧集群/旧资源池的历史只读详情兼容页（D-04/D-05）。
+  if (clean === LEGACY_CLUSTER_DETAIL_PATH) return { route: LEGACY_CLUSTER_DETAIL_ROUTE, found: true };
+  if (clean === LEGACY_POOL_DETAIL_PATH) return { route: LEGACY_POOL_DETAIL_ROUTE, found: true };
   return { route: '', found: false };
 }
 
@@ -392,3 +445,27 @@ export const LEGACY_ROUTE_REDIRECTS: Record<string, string> = (
 export const ENTERPRISE_ROUTES = ROUTE_META.filter(m => m.enterprise).map(m => m.route);
 
 export const ENTERPRISE_ROUTE_SET = new Set(ENTERPRISE_ROUTES);
+
+/**
+ * 旧集群详情跳转决策（D-04）：有已验证映射才跳新集群详情，否则进入历史只读页。
+ */
+export function clusterDetailRedirect(clusterUid: string): { target: string; verified: boolean } {
+  const mapped = VERIFIED_CLUSTER_MAP[clusterUid];
+  if (mapped) return { target: mapped, verified: true };
+  return { target: LEGACY_CLUSTER_DETAIL_PATH, verified: false };
+}
+
+/**
+ * 旧资源池跳转决策（D-05）：只进入历史池详情，禁止按名称跳到全厂池。
+ */
+export function poolDetailRedirect(_poolId: string, _poolName?: string): { target: string; historyOnly: boolean } {
+  return { target: LEGACY_POOL_DETAIL_PATH, historyOnly: true };
+}
+
+/**
+ * 旧路由兼容重定向：给定旧路由 ID，返回规范路径；保留查询参数与 hash 由调用方拼接。
+ */
+export function legacyRedirectTarget(routeId: string): string | null {
+  if (routeId === FLOW_ROUTE) return FLOW_PATH;
+  return pathOfRoute(routeId);
+}

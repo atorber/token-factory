@@ -14,6 +14,8 @@ import (
 	"token-factory/internal/auth"
 	"token-factory/internal/domain"
 	"token-factory/internal/platform"
+	"token-factory/internal/routing/dstore"
+	"token-factory/internal/v21"
 )
 
 // Compile-time guarantees.
@@ -43,6 +45,14 @@ type Service struct {
 
 	// circuits is the in-memory per-candidate circuit breaker registry (R4).
 	circuits map[string]*circuitState
+
+	// bindings is the D-track ServiceBinding collection. The default is the
+	// in-memory adapter; integration swaps in dstore.NewStoreCollection over the
+	// shared *store.Store (see backend/acceptance/d/WIRING.md).
+	bindings dstore.CollectionStore[v21.ServiceBinding]
+	// bindingSupply resolves a binding to its stable physical supply identity
+	// (binding → endpoint → lineRevision → placement closure, C3/DIFF-4).
+	bindingSupply func(ServiceBinding) EndpointSupply
 }
 
 // Option customizes a Service. New keeps a frozen three-argument signature; the
@@ -99,6 +109,21 @@ func WithAttributionReader(r AttributionReader) Option {
 	return func(s *Service) { s.reader = r }
 }
 
+// WithBindingsStore injects the D-track ServiceBinding collection. The default
+// is an in-memory adapter so the module works before integration; integration
+// swaps in a dstore.NewStoreCollection backed by *store.Store (see
+// backend/acceptance/d/WIRING.md).
+func WithBindingsStore(c dstore.CollectionStore[v21.ServiceBinding]) Option {
+	return func(s *Service) { s.bindings = c }
+}
+
+// WithSupplyResolver injects the binding → EndpointSupply closure used for the
+// publish impact summary and the stable supply identity (C3/DIFF-4 dedup). The
+// default resolves no supply (identity not established; never counted sellable).
+func WithSupplyResolver(fn func(ServiceBinding) EndpointSupply) Option {
+	return func(s *Service) { s.bindingSupply = fn }
+}
+
 // New constructs the routing service. db must satisfy platform.M3Store
 // (*store.Store), authz platform.Authorizer (identity.Service), upstream
 // platform.UpstreamAdapter (routing.MockUpstream or an integration adapter).
@@ -122,6 +147,12 @@ func New(db platform.M3Store, authz platform.Authorizer, upstream platform.Upstr
 		if r, ok := db.(AttributionReader); ok {
 			s.reader = r
 		}
+	}
+	if s.bindings == nil {
+		s.bindings = dstore.NewCollection[v21.ServiceBinding](nil)
+	}
+	if s.bindingSupply == nil {
+		s.bindingSupply = func(ServiceBinding) EndpointSupply { return EndpointSupply{} }
 	}
 	return s
 }

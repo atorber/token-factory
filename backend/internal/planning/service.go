@@ -22,6 +22,17 @@ type Service struct {
 	authz   platform.Authorizer
 	subject func(*http.Request) (string, bool)
 	clock   func() string // RFC3339 UTC string
+
+	// Declared shared bottleneck budgets (C3): budget id → budget, line id → budget.
+	budgets  map[string]BottleneckBudget
+	budgetOf map[string]string
+
+	// supplyQualifier overrides a supply's write-path eligibility/supply version
+	// from the D-track eligibility snapshot (quality.SupplyEligibility). It returns
+	// (version, eligible, ok) for a stable supplyId; ok=false means "no D record,
+	// fall back to the line-status/SHA derivation". A disabled D eligibility wins
+	// over a serving line; a bumped D supply version makes a prior preview stale.
+	supplyQualifier func(supplyID string) (version string, eligible bool, ok bool)
 }
 
 // var _ platform.CapacityLocker = (*Service)(nil) — planning is the sole owner of
@@ -62,6 +73,14 @@ func WithClock(fn func() string) Option {
 	return func(s *Service) { s.clock = fn }
 }
 
+// WithSupplyQualifier injects the D-track supply eligibility/version resolver so
+// the planning write/read path honours a disabled or bumped supply (A-CONTRACTS
+// §3.3 C2 / DIFF-3). ok=false falls back to the pre-D line-status/SHA
+// derivation, so existing callers without D data behave unchanged.
+func WithSupplyQualifier(fn func(supplyID string) (version string, eligible bool, ok bool)) Option {
+	return func(s *Service) { s.supplyQualifier = fn }
+}
+
 // New constructs the planning service. db must satisfy platform.M2Store
 // (*store.Store); auth platform.Authorizer (identity.Service).
 func New(db platform.M2Store, authz platform.Authorizer, opts ...Option) *Service {
@@ -92,6 +111,13 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v2/plans/{id}/supply-demand", s.handleSupplyDemand)
 	mux.HandleFunc("GET /api/v2/capacity", s.handleListCapacity)
 	mux.HandleFunc("GET /api/v2/capacity/maintenance", s.handleListMaintenance)
+	// V2.1 ledger read surface (A-CONTRACTS §3.5 frozen paths). Specific literals:
+	// no overlap with the M1 route GET /api/v2/capacity/lines/{id}.
+	mux.HandleFunc("GET /api/v2/capacity/ledgers", s.handleListLedgerPoints)
+	mux.HandleFunc("GET /api/v2/capacity/ledgers/{ledgerId}", s.handleGetLedgerPoint)
+	mux.HandleFunc("GET /api/v2/capacity/ledgers/{ledgerId}/slices", s.handleListLedgerSlices)
+	mux.HandleFunc("GET /api/v2/capacity/supply", s.handleListSupply)
+	mux.HandleFunc("GET /api/v2/capacity/summary", s.handleCapacitySummary)
 	mux.HandleFunc("POST /api/v2/reservations", s.handleReserve)
 	mux.HandleFunc("GET /api/v2/reservations", s.handleListReservations)
 	mux.HandleFunc("GET /api/v2/reservations/{id}", s.handleGetReservation)
