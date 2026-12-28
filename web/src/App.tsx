@@ -38,8 +38,11 @@ import {
 } from './m4';
 import {
   ComputeCentersPage, ComputePoolPage, ComputeDemandsPage, ComputeGroupsPage,
-  ComputeOperationsPage, ServiceBindingsPage, BuildWizardPage, LegacyCompatPage,
+  ComputeOperationsPage, BuildWizardPage, LegacyCompatPage,
 } from './v21/ComputePages';
+import {
+  ServiceBindingPage, LinePlacementPage, EndpointTechPage,
+} from './m1/ServiceBindingPages';
 
 interface ToastItem {
   id: number;
@@ -125,7 +128,9 @@ const v21Actions: Record<string, string[]> = {
   'compute-groups': ['capacity.read', 'inventory.read'],
   'compute-demands': ['offer.read', 'demand.read'],
   'compute-operations': ['line.read', 'inventory.read'],
-  'service-bindings': ['line.read', 'routing.policy'],
+  'service-bindings': ['binding.manage'],
+  'line-placement': ['placement.manage'],
+  'endpoint-tech': ['placement.manage'],
   'legacy-cluster-detail': ['capacity.read'],
   'legacy-pool-detail': ['capacity.read'],
 };
@@ -839,7 +844,9 @@ export default function App() {
       case 'compute-demands': return <ComputeDemandsPage {...commonProps} />;
       case 'compute-groups': return <ComputeGroupsPage {...commonProps} />;
       case 'compute-operations': return <ComputeOperationsPage {...commonProps} />;
-      case 'service-bindings': return <ServiceBindingsPage {...commonProps} />;
+      case 'service-bindings': return <ServiceBindingPage {...commonProps} />;
+      case 'line-placement': return <LinePlacementPage {...commonProps} />;
+      case 'endpoint-tech': return <EndpointTechPage {...commonProps} />;
       case 'compute-build': return <BuildWizardPage {...commonProps} />;
       case 'legacy-cluster-detail': return <LegacyCompatPage {...commonProps} kind="cluster" />;
       case 'legacy-pool-detail': return <LegacyCompatPage {...commonProps} kind="pool" />;

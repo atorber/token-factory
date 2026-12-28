@@ -59,6 +59,19 @@ type State struct {
 	// when empty, so legacy V2.0 state.json stays readable and is never rewritten
 	// or upgraded on open. It is only written when the inventory module commits.
 	Inventory json.RawMessage `json:"inventory,omitempty"`
+
+	// ServiceBindings / SupplyEligibilities / LinePlacements are the V2.1
+	// phase-D aggregates (服务绑定 / 供给资格 / 产线选址). Like Inventory they are
+	// opaque JSON blobs so the store package stays dependency-free of the
+	// routing/quality/production modules (whose internal tests import store,
+	// which would otherwise form an import cycle). Each owning module is solely
+	// responsible for encode/decode through Store.ReadD / Store.CommitD. The
+	// fields are additive and omitted when empty, so legacy V2.0 state.json stays
+	// read-compatible and is never rewritten or upgraded on open; they are only
+	// written when a D module commits.
+	ServiceBindings     json.RawMessage `json:"serviceBindings,omitempty"`
+	SupplyEligibilities json.RawMessage `json:"supplyEligibilities,omitempty"`
+	LinePlacements      json.RawMessage `json:"linePlacements,omitempty"`
 }
 
 // PersistedState mirrors State but keeps secret hashes when saving/loading JSON.

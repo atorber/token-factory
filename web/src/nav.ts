@@ -136,6 +136,8 @@ export const NAV_GROUPS: NavGroup[] = [
         id: 'production-line', ic: 'factory', tx: '产线管理', path: '/production-line/lines',
         tabs: [
           { id: 'm1-line', label: '产线管理', path: '/production-line/lines' },
+          { id: 'line-placement', label: '选址与联合验收', path: '/production-line/placement' },
+          { id: 'endpoint-tech', label: '端点技术视图', path: '/production-line/endpoint-tech' },
           { id: 'model-deploy', label: '模型部署', path: '/production-line/deploy' },
           { id: 'model-endpoint', label: '推理服务 Endpoint', path: '/production-line/endpoints' },
         ],

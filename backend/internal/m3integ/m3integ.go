@@ -177,6 +177,10 @@ type Deps struct {
 	Subject  func(*http.Request) (string, bool)
 	Upstream platform.UpstreamAdapter
 	Clock    func() time.Time
+	// RoutingOptions are extra routing.Option values appended after the default
+	// wiring (commiter/subject/clock/attribution). Integration uses it to inject
+	// the D-track service-binding store (routing.WithBindingsStore).
+	RoutingOptions []routing.Option
 }
 
 // Wiring holds the M3 services assembled over the commiter-wrapped store.
@@ -212,6 +216,7 @@ func New(d Deps) *Wiring {
 	if d.Clock != nil {
 		rOpts = append(rOpts, routing.WithClock(d.Clock))
 	}
+	rOpts = append(rOpts, d.RoutingOptions...)
 	routingSvc := routing.New(wrapped, d.Authz, upstream, rOpts...)
 
 	pOpts := []pricing.Option{pricing.WithM2Store(d.Store)}

@@ -58,9 +58,9 @@ type Service struct {
 	clock   func() time.Time
 
 	// placements is the D-track line-placement collection (cluster pinning,
-	// joint acceptance) — in-memory adapter until store.go grows the
-	// linePlacements slice (see backend/acceptance/d/WIRING.md).
-	placements *dstore.Collection[StoredLinePlacement]
+	// joint acceptance) — in-memory adapter by default; integration swaps in
+	// dstore.NewStoreCollection over the shared *store.Store.
+	placements dstore.CollectionStore[StoredLinePlacement]
 }
 
 // Option configures a Service.
@@ -78,7 +78,7 @@ func WithClock(fn func() time.Time) Option {
 
 // WithPlacementsStore injects the D-track line-placement collection (default:
 // an in-memory adapter).
-func WithPlacementsStore(c *dstore.Collection[StoredLinePlacement]) Option {
+func WithPlacementsStore(c dstore.CollectionStore[StoredLinePlacement]) Option {
 	return func(s *Service) { s.placements = c }
 }
 

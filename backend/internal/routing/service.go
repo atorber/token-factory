@@ -46,9 +46,10 @@ type Service struct {
 	// circuits is the in-memory per-candidate circuit breaker registry (R4).
 	circuits map[string]*circuitState
 
-	// bindings is the D-track ServiceBinding collection (in-memory adapter until
-	// store.go grows the serviceBindings slice — see backend/acceptance/d/WIRING.md).
-	bindings *dstore.Collection[v21.ServiceBinding]
+	// bindings is the D-track ServiceBinding collection. The default is the
+	// in-memory adapter; integration swaps in dstore.NewStoreCollection over the
+	// shared *store.Store (see backend/acceptance/d/WIRING.md).
+	bindings dstore.CollectionStore[v21.ServiceBinding]
 	// bindingSupply resolves a binding to its stable physical supply identity
 	// (binding → endpoint → lineRevision → placement closure, C3/DIFF-4).
 	bindingSupply func(ServiceBinding) EndpointSupply
@@ -109,10 +110,10 @@ func WithAttributionReader(r AttributionReader) Option {
 }
 
 // WithBindingsStore injects the D-track ServiceBinding collection. The default
-// is an in-memory adapter so the module works before store.go grows the
-// serviceBindings slice; integration swaps it for a *store.Store-backed adapter
-// (see backend/acceptance/d/WIRING.md).
-func WithBindingsStore(c *dstore.Collection[v21.ServiceBinding]) Option {
+// is an in-memory adapter so the module works before integration; integration
+// swaps in a dstore.NewStoreCollection backed by *store.Store (see
+// backend/acceptance/d/WIRING.md).
+func WithBindingsStore(c dstore.CollectionStore[v21.ServiceBinding]) Option {
 	return func(s *Service) { s.bindings = c }
 }
 

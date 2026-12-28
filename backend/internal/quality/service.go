@@ -27,8 +27,9 @@ type Service struct {
 	now     func() string
 
 	// eligibility is the D-track supply-version/eligibility collection
-	// (in-memory adapter until store.go grows the supplyEligibility slice).
-	eligibility *dstore.Collection[SupplyEligibility]
+	// (in-memory adapter by default; integration swaps in dstore.NewStoreCollection
+	// over the shared *store.Store).
+	eligibility dstore.CollectionStore[SupplyEligibility]
 }
 
 // Option configures a Service at construction time.
@@ -54,7 +55,7 @@ func WithNow(fn func() string) Option {
 
 // WithEligibilityStore injects the D-track supply-eligibility collection
 // (default: an in-memory adapter).
-func WithEligibilityStore(c *dstore.Collection[SupplyEligibility]) Option {
+func WithEligibilityStore(c dstore.CollectionStore[SupplyEligibility]) Option {
 	return func(s *Service) { s.eligibility = c }
 }
 

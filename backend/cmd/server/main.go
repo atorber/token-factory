@@ -32,9 +32,11 @@ import (
 	"token-factory/internal/production"
 	"token-factory/internal/quality"
 	"token-factory/internal/routing"
+	"token-factory/internal/routing/dstore"
 	"token-factory/internal/sse"
 	"token-factory/internal/store"
 	"token-factory/internal/supply"
+	"token-factory/internal/v21"
 	"token-factory/internal/worker"
 )
 
@@ -119,8 +121,8 @@ func run() (result error) {
 	})
 	prodRuntime := production.NewMockRuntime(func() time.Time { return time.Now().UTC() })
 	supplySvc := supply.New(st, svc, mkt, supply.WithAuthenticator(mgr))
-	qualitySvc := quality.New(st, svc, quality.WithAuthManager(mgr))
-	prodSvc := production.New(st, svc, prodRuntime, production.WithSubjectResolver(svc.SubjectFromRequest))
+	qualitySvc := quality.New(st, svc, quality.WithAuthManager(mgr), quality.WithEligibilityStore(dstore.NewStoreCollection[quality.SupplyEligibility](st, dstore.SupplyEligibilitiesSlot)))
+	prodSvc := production.New(st, svc, prodRuntime, production.WithSubjectResolver(svc.SubjectFromRequest), production.WithPlacementsStore(dstore.NewStoreCollection[production.StoredLinePlacement](st, dstore.LinePlacementsSlot)))
 	capSvc := capacity.New(st, svc, capacity.WithSubjectResolver(svc.SubjectFromRequest))
 
 	// M2 (经营批次) module assembly — mock adapters only, no external services.
@@ -154,6 +156,9 @@ func run() (result error) {
 		Authz:    svc,
 		Subject:  svc.SubjectFromRequest,
 		Upstream: routing.NewMockUpstream(nil),
+		RoutingOptions: []routing.Option{
+			routing.WithBindingsStore(dstore.NewStoreCollection[v21.ServiceBinding](st, dstore.ServiceBindingsSlot)),
+		},
 	})
 	gw.SetM3Chain(&gateway.M3Chain{
 		Router:     m3w.Routing,
@@ -199,7 +204,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}
