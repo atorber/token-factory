@@ -284,6 +284,61 @@ cd ../web && npm run build                     # 前端构建（M3-UI 合并后�
 
 ---
 
+## 6.4 M4 验收清单（T14/T15/T16/T19Full · TestR5Floor/TestR6Cost/TestConservation · 横切）
+
+M4（核算批次）契约冻结在 main `123bd60`（含 `domain/m4.go`/`platform/m4.go`/store 的 `M4` 字段与 `ReadM4`/`CommitM4` 访问器），契约全文见 [contracts/M4-CONTRACTS.md](contracts/M4-CONTRACTS.md)。M4 验收沿用 M0–M3 体系：独立黑盒、`t.TempDir()` 隔离数据、脱敏夹具、`//go:build m4` 构建标签、写路径鉴权/幂等/事件审计同提交/敏感字段守卫与 M0–M3 同口径。**M0/M1/M2/M3 回归为必跑**（§6.4.4）。
+
+与 M2/M3 相同，M4 分两阶段，均**真实断言、0 永久 skip**：
+
+1. **冻结面（`123bd60` 即可跑，已绿）**：`CommitM4`/`ReadM4` 幂等重放与冲突、事件+审计+账单/成本同一次提交、敏感字段守卫（裸 `input`/`output`/`key`/`token` 等被拒，复合 `inputTokens`/`outputTokens`/`hitTokens`/`missTokens`/`businessKey`/`itemKey`/`sourceId` 通过）、`M4State` 24 集合空数组 `[]`，以及 T14/T15/T16/T19 依赖的领域类型 schema 契约与非 `-race` 写路径基线（`TestM4WritePathBaseline`）。
+2. **业务用例（billing/costing/analytics 集成 checkpoint 就绪后）**：`TestT14/T15/T16/T19Full/TestR5Floor/TestR6Cost/TestConservation` 与横切，经 `m4tracks` 附加标签门控（同 M2 `m2tracks`/M3 `m3tracks` 生命周期），集成 SHA 到位后去掉 `m4tracks` 标签全部真实断言运行定稿；未合入处报告阻塞，不以 skip 占位。
+
+### 6.4.1 用例 → 验收映射与所需夹具
+
+| 用例（M4-CONTRACTS §6） | 需求 | 验收输入（夹具） | 预期证据 | 自动化/手动 |
+|---|---|---|---|---|
+| **TestT14** | 补差/应收/重关幂等 | 两商品共用 100,000 保底（M2 `FloorGroup`）、净消费 40,000+25,000、额外保障费 8,000（`CountsTowardFloor=false`） | 补差 **35,000**、应收 **108,000**、Outstanding 108,000；再次关账无新增补差行（幂等） | 自动化 |
+| **TestT15** | 权重分摊/去重/守恒/底座一致 | 导入 300 元可分费用（`sourceId=DOC-1`）、两请求权重 2:1（missTokens 2/1）；M1 底座 180+120 | 分摊 **200/100**、`sigmaW=3`、重复导入 `deduplicated` 无新增、守恒 `balanced/residual=0`、`baseCharges=300/matchesBase=true`；零权重（Σw=0）挂起无分摊 | 自动化 |
+| **TestT16** | 零产量闲置保留/失败损耗保留/P-D 跨机型分摊不重复/销售调岗历史归属 | 整笔费用归 `idle`、归 `failureLoss`；`CostEntry` 桶唯一 + `sourceId` 去重；请求固定 `salesId`/资源快照（领域 schema） | 零产量 `unitCost` 空但整笔费用仍归属（`idle` 保留）；失败损耗保留；分摊不重复（去重）；历史归属可查（`salesId`/资源快照 schema） | 自动化 |
+| **TestT19Full** | 三渠道月结/内部收入抵消/全链路追踪 | 三渠道 `open/internal/enterprise` 账单周期；M1 底座（d1 充 3000/d2 充 2000）+ M4 底座费用（d1=3000 平、d3=500 暂估）+ M3 内部流水 −9000 | 三渠道账单独立可追踪；底座对账 `unbalanced`、缺成本 `diff=unknown` 不填零、缺费用 `provisional`、`internalEliminated=-9000` 进 analytics；导出/账单无密钥正文 | 自动化 + 待人工（浏览器企业月结） |
+| **TestR5Floor** | 保底/结算全规则 | 每行一保底组、周期应收、季度保底独立于出账（`2026-Q1` 仅季度末补差）、预付款/余额/收款核销、尾差、负向冲正引用原行、末期调整不改历史、重关幂等 | 季度首月补差 0/季末补差 35,000；核销后 `ReceivedApplied/PrepaidApplied/Outstanding` 正确；重复 `businessKey` 409、预付款超余额 402；尾差单列 `roundingDebit=0.005`；末期调整 `refLineId` 引用原行、`TotalReceivable` 不改；支付与开票状态分离（税额 6,000） | 自动化 |
+| **TestR6Cost** | 成本/利润全规则 | L1/L2/L3 成本条目（300/200/100+异常 40）、ProfitView 下钻、缓存偏差 20、零收入 | L1=340/L2=540/L3=640 累计不跨层相加；下钻 Σ row L3=640 回到工厂总额、未归属 `abnormal` 明示；缓存偏差仅分析不入账（L3 仍 640）；零收入利润率空、毛利 −300 | 自动化 |
+| **TestConservation** | 收支/收入/成本/分摊守恒 + 末期调整 | 未分摊生产费用 100 直接关账 | 关账后残差 100 写入 `FinalPeriodAdjustment`（`refLineId=cp1` 引用原期间）；零产量 `unitCost` 空；重关不新增调整单；利润下钻合计含非请求项回总额 | 自动化 |
+| **横切** | 权限/隔离/审计事件同提交/幂等重放/敏感守卫 | 角色矩阵（finance/tenant_finance/ops/owner/admin/stranger），admin 无隐式财务权 | admin 关账 403、无 `cost.import` 403；finance 授权 200；tenant_finance 有 `bill.read` 无 `bill.close`；幂等重放同键不新增账单；缺 `Idempotency-Key` 422；账单响应无裸 `key/token/input/output` 字段 | 自动化 |
+
+### 6.4.2 夹具与隔离（沿用 M0–M3）
+
+固定时钟（`2026-01-15T10:00:00Z`）、`t.TempDir()`/`/tmp` 副本、金标账单（T14 应收 108,000 / T15 分摊 200/100）、Mock 底座与模拟费用导入（M1 `TrialRentCost`/M2 `FloorGroup`/Contract/M3 `AccountLedger` 只读输入，经 `st.Mutate` 播种夹具）、脱敏样本（无明文 Key/提示词正文）。源 `data/` 只读不写，`DATA_FILE`/`OBJECT_DIR` 指向副本；并发统一 `go test -race -tags=m4 ./acceptance/m4/...`。
+
+### 6.4.3 运行入口
+
+```bash
+cd backend
+go test -race -tags=m4 ./acceptance/m4/...                                    # M4 全量（冻结面）
+go test -race -tags=m4 ./acceptance/m4/... -run 'TestT14|TestT15|TestT16|TestT19Full|TestR5Floor|TestR6Cost|TestConservation'
+go test -race -tags=m4 ./acceptance/m4/... -run 'TestM4'                      # 仅冻结面（CommitM4/守卫/空集合/事件审计同提交/领域 schema）
+go test -tags=m4 ./acceptance/m4/... -run TestM4WritePathBaseline -v          # 写路径数值（非 -race；文件 //go:build m4 && !race）
+```
+
+业务用例（`TestT14/T15/T16/T19Full/TestR5Floor/TestR6Cost/TestConservation` + 横切）在 `backend/acceptance/m4/m4_tracks_test.go`，构建约束 `//go:build m4 && m4tracks`：集成 checkpoint 就绪后把 `m4tracks` 去掉（→ `//go:build m4`），随 `-tags=m4` 全量运行定稿（同 M2 `m2tracks`/M3 `m3tracks` 生命周期）。
+
+### 6.4.4 M4 及 M0–M3 回归（必跑，任何一批失败即阻断）
+
+```bash
+cd backend
+go test ./... && go test -race ./...          # 旧版基线（默认）
+go test -race -tags=m0 ./acceptance/m0/...    # M0 验收 56 项
+go test -race -tags=m1 ./acceptance/m1/...    # M1 验收 49 项
+go test -race -tags=m2 ./acceptance/m2/...    # M2 验收（含 D1/D2 收口）
+go test -race -tags=m3 ./acceptance/m3/...    # M3 验收（冻结面 + 写路径 + 网关延迟）
+go test -race -tags=m4 ./acceptance/m4/...    # M4 验收（冻结面 + 去 m4tracks 后业务）
+cd ../web && npm run build                     # 前端构建（M4-UI 合并后）
+```
+
+写路径性能口径沿用 M3-W：M4 月结/分摊/关账走 `M4Commiter.Commit`（`store.CommitM4`），纳入 M3-W delta/组提交路径，写放大与尾延迟不得劣于全量后像基线；`TestM4WritePathBaseline` 测固定负载（bill-close N=1000 + cost-import N=1000）的吞吐/写放大/p50/p95/p99/恢复，对照 05 §5（控制面 P95 ≤ 500ms），判定与风险见 [acceptance/m4/M4-RESULTS.md](acceptance/m4/M4-RESULTS.md) §3。
+
+---
+
 ## 7. 回归范围
 
 每批合入必须复跑，任何一批失败即阻断：
