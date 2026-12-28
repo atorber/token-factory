@@ -28,15 +28,21 @@ const (
 	qaSecret = "qa-v21-acceptance-secret-0123456789abcdef"
 	qaPass   = "qa-admin-pass-2026"
 
-	w0 = "2027-01-01T00:00:00Z"
-	w1 = "2027-02-01T00:00:00Z"
+	w0  = "2027-01-01T00:00:00Z"
+	w0b = "2027-01-15T00:00:00Z"
+	w1  = "2027-02-01T00:00:00Z"
+	w2  = "2027-03-01T00:00:00Z"
 
 	unitIn  = int64(5000)
 	unitOut = int64(1000)
 
-	qaAdmin   = "usr-admin"
-	qaPlanner = "qa-planner"
-	qaOps     = "qa-ops"
+	qaAdmin     = "usr-admin"
+	qaPlanner   = "qa-planner"
+	qaCommerce  = "qa-commerce"
+	qaOps       = "qa-ops"
+	qaFinance   = "qa-finance"
+	qaStranger  = "qa-stranger"
+	qaOtherFact = "qa-other-factory"
 )
 
 var (
@@ -260,6 +266,16 @@ func (e *qaEnv) stop() {
 		<-done
 	}
 	e.cmd = nil
+	// wait until the port is released so a restart can bind it again.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		l, err := net.Listen("tcp", "127.0.0.1:"+e.port)
+		if err == nil {
+			_ = l.Close()
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (e *qaEnv) login(username, password string) string {
@@ -366,14 +382,23 @@ func (e *qaEnv) mustErr(method, path, subject string, wantStatus int, wantCode s
 // ---- capacity HTTP helpers ----
 
 type qaPoint struct {
-	LineID       string `json:"lineId"`
-	WindowStart  string `json:"windowStart"`
-	WindowEnd    string `json:"windowEnd"`
-	CommittedIn  int64  `json:"committedInputTps"`
-	LockedIn     int64  `json:"lockedInputTps"`
-	CommittedOut int64  `json:"committedOutputTps"`
-	LockedOut    int64  `json:"lockedOutputTps"`
-	BottleneckID string `json:"bottleneckBudgetId"`
+	LedgerID      string `json:"ledgerId"`
+	LineID        string `json:"lineId"`
+	WindowStart   string `json:"windowStart"`
+	WindowEnd     string `json:"windowEnd"`
+	CommittedIn   int64  `json:"committedInputTps"`
+	CommittedOut  int64  `json:"committedOutputTps"`
+	LockedIn      int64  `json:"lockedInputTps"`
+	LockedOut     int64  `json:"lockedOutputTps"`
+	SellableIn    int64  `json:"sellableInputTps"`
+	SellableOut   int64  `json:"sellableOutputTps"`
+	GapIn         int64  `json:"gapInputTps"`
+	GapOut        int64  `json:"gapOutputTps"`
+	SupplyID      string `json:"supplyId"`
+	SupplyVersion string `json:"supplyVersion"`
+	Eligible      bool   `json:"eligible"`
+	Authoritative bool   `json:"authoritative"`
+	BottleneckID  string `json:"bottleneckBudgetId"`
 }
 
 func (e *qaEnv) points(path string) []qaPoint {

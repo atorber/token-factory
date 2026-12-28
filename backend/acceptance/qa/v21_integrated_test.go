@@ -1,133 +1,29 @@
 //go:build v21qa
 
-// Package qa hosts the independent V2.1 QA acceptance suite (batch 2: acceptance
-// of the integrated B/D/E slices on main 0961d83).
-//
-// Unlike the per-track acceptance suites (acceptance/b|d|e|integration, which
-// mostly assemble services in-process), these tests boot the REAL server binary
-// (backend/cmd/server) against an isolated temporary DATA_FILE/OBJECT_DIR,
-// authenticate through real /api/v1/auth/login + JWT subjects, and drive the
-// real HTTP write entrypoints (POST /api/v2/reservations, /move, /release,
-// contract/cost imports, D placement/preview/eligibility/binding/center/factory).
-// The store is never the repository data/ dir; every test uses t.TempDir().
-//
-// Build tag: v21qa (excluded from default go test ./...).
-//
-// Run:
-//
-//	cd backend && go test -count=1 -tags=v21qa -v ./acceptance/qa/
 package qa
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
-	"token-factory/internal/auth"
+	"token-factory/internal/clusters"
 	"token-factory/internal/domain"
-	"token-factory/internal/identity"
+	"token-factory/internal/fleet"
 	"token-factory/internal/store"
+	"token-factory/internal/v21"
 )
 
-const (
-	qaSecret = "qa-v21-acceptance-secret-0123456789abcdef"
-	qaPass   = "qa-admin-pass-2026"
+// This file holds the independent V2.1 QA real-server acceptance suite (batch 2:
+// acceptance of the integrated B/D/E slices): G-1..G-6 real write entrypoints,
+// R24 normal/fault migration, D eligibility/version gates, V21-01/11/22, and the
+// display-fallback + DIFF-7 route coexistence + auth checks. The harness
+// (TestMain/newEnv/qaEnv/helpers) lives in harness_test.go; the flipped D-DE-01/
+// D-DE-02 acceptance assertions live in gap_acceptance_test.go.
 
-	w0  = "2027-01-01T00:00:00Z"
-	w0b = "2027-01-15T00:00:00Z"
-	w1  = "2027-02-01T00:00:00Z"
-	w2  = "2027-03-01T00:00:00Z"
-
-	unitIn  = int64(5000)
-	unitOut = int64(1000)
-
-	qaAdmin     = "usr-admin"
-	qaPlanner   = "qa-planner"
-	qaCommerce  = "qa-commerce"
-	qaOps       = "qa-ops"
-	qaFinance   = "qa-finance"
-	qaStranger  = "qa-stranger"
-	qaOtherFact = "qa-other-factory"
-)
-
-var (
-	serverBin string
-	keySeq    int64
-)
-
-func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "tf-v21-qa-server-")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "mkdir temp:", err)
-		os.Exit(1)
-	}
-	backendRoot, err := filepath.Abs("../..")
-	if err == nil {
-		bin := filepath.Join(dir, "server")
-		cmd := exec.Command("go", "build", "-o", bin, "./cmd/server")
-		cmd.Dir = backendRoot
-		if out, buildErr := cmd.CombinedOutput(); buildErr != nil {
-			fmt.Fprintf(os.Stderr, "build server: %v\n%s\n", buildErr, out)
-			err = buildErr
-		} else {
-			serverBin = bin
-		}
-	}
-	if err != nil {
-		_ = os.RemoveAll(dir)
-		os.Exit(1)
-	}
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	os.Exit(code)
-}
-
-// ---- fixtures ----
-
-func qaMeta(id string) domain.Metadata {
-	return domain.Metadata{ID: id, FactoryID: domain.DefaultFactoryID, Revision: 1,
-		CreatedAt: "2027-01-01T00:00:00Z", UpdatedAt: "2027-01-01T00:00:00Z", ActorID: "system"}
-}
-
-func qaLine(id, topology, status string) domain.Line {
-	return domain.Line{Metadata: qaMeta(id), Name: "line-" + id, ModelID: "model-x",
-		RecipeVersionID: "rv-" + id, Topology: topology, Status: status}
-}
-
-func qaSnap(id, line, start, end string, sellIn, sellOut int64, joints ...[2]int64) domain.CapacitySnapshot {
-	jps := make([]domain.JointPoint, 0, len(joints))
-	for _, j := range joints {
-		jps = append(jps, domain.JointPoint{InputTps: j[0], OutputTps: j[1]})
-	}
-	return domain.CapacitySnapshot{Metadata: qaMeta(id), LineID: line, Scenario: "default",
-		Start: start, End: end, Topology: "mixed", InputTps: sellIn, OutputTps: sellOut,
-		Bottleneck: "mixed", JointPoints: jps, SellableInputTps: sellIn, SellableOutputTps: sellOut}
-}
-
-func seedSubject(st *store.Store, subject, role string, actions ...string) error {
-	return st.Mutate(func(s *store.State) error {
-		ids := &s.Identity
-		ids.Members = append(ids.Members, domain.Membership{Metadata: qaMeta("mem-" + subject),
-			Subject: subject, Department: "dept-default", Enabled: true})
-		for _, a := range actions {
-			ids.Grants = append(ids.Grants, domain.RoleGrant{Metadata: qaMeta("g-" + subject + "-" + a),
-				Subject: subject, Department: "dept-default", Role: role, Action: a,
-				Scope: domain.Scope{FactoryID: domain.DefaultFactoryID}, Effect: "allow"})
-		}
-		return nil
-	})
-}
+// ---- fixtures (R24 + dedicated) ----
 
 func withR24Subjects(st *store.Store) error {
 	if err := seedSubject(st, qaPlanner, "planner",
@@ -156,8 +52,8 @@ func withR24Fixture(st *store.Store) error {
 		// R24 6/4: A split = 6 units (30,000/6,000), B mixed = 4 units (20,000/4,000).
 		s.M1.Lines = append(s.M1.Lines, qaLine("ln-a", "split", "serving"), qaLine("ln-b", "mixed", "serving"))
 		s.M1.CapacitySnapshots = append(s.M1.CapacitySnapshots,
-			qaSnap("cs-a", "ln-a", w0, w1, 6*unitIn, 6*unitOut, [2]int64{6 * unitIn, 6 * unitOut}),
-			qaSnap("cs-b", "ln-b", w0, w1, 4*unitIn, 4*unitOut, [2]int64{4 * unitIn, 4 * unitOut}),
+			qaSnap("cs-a", "ln-a", w0, w1, 6*unitIn, 6*unitOut, "", [2]int64{6 * unitIn, 6 * unitOut}),
+			qaSnap("cs-b", "ln-b", w0, w1, 4*unitIn, 4*unitOut, "", [2]int64{4 * unitIn, 4 * unitOut}),
 		)
 		return nil
 	})
@@ -170,141 +66,70 @@ func seedR24(st *store.Store) error {
 	return withR24Fixture(st)
 }
 
-// ---- isolated real-server harness ----
-
-type qaEnv struct {
-	t        *testing.T
-	port     string
-	dataFile string
-	objDir   string
-	base     string
-	client   *http.Client
-	mgr      *auth.Manager
-	cmd      *exec.Cmd
-	logs     *bytes.Buffer
-	adminTok string
-	tokens   map[string]string
-}
-
-func newEnv(t *testing.T, seed func(*store.Store) error) *qaEnv {
-	t.Helper()
-	root := t.TempDir()
-	dataDir := filepath.Join(root, "data")
-	dataFile := filepath.Join(dataDir, "state.json")
-	objDir := filepath.Join(root, "objects")
-
-	st, err := store.OpenWithSeed(dataFile, nil, func() *store.State {
-		return &store.State{Users: []domain.User{{
-			ID: qaAdmin, Username: "admin", DisplayName: "管理员",
-			PasswordHash: auth.HashPassword(qaPass), Role: domain.RolePlatformAdmin, Status: "active",
-		}}}
+func seedTwoPointLine(st *store.Store) error {
+	if err := seedSubject(st, qaPlanner, "planner", "capacity.read", "reservation.write", "reservation.read"); err != nil {
+		return err
+	}
+	return st.Mutate(func(s *store.State) error {
+		s.M1.Lines = append(s.M1.Lines, qaLine("ln-j", "mixed", "serving"))
+		s.M1.CapacitySnapshots = append(s.M1.CapacitySnapshots, qaSnap("cs-j", "ln-j", w0, w1, 50000, 10000,
+			"", [2]int64{50000, 6000}, [2]int64{30000, 10000}))
+		return nil
 	})
-	if err != nil {
-		t.Fatalf("seed store: %v", err)
-	}
-	mgr := auth.NewManager(qaSecret)
-	svc := identity.New(st, mgr, true, identity.WithBootstrapAdmin(qaAdmin, "管理员"))
-	if err := svc.Bootstrap(context.Background()); err != nil {
-		_ = st.Close()
-		t.Fatalf("identity bootstrap: %v", err)
-	}
-	if seed != nil {
-		if err := seed(st); err != nil {
-			_ = st.Close()
-			t.Fatalf("seed fixture: %v", err)
-		}
-	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close seeded store: %v", err)
-	}
-
-	port := freePort(t)
-	e := &qaEnv{t: t, port: port, dataFile: dataFile, objDir: objDir, base: "http://127.0.0.1:" + port,
-		client: &http.Client{Timeout: 15 * time.Second}, mgr: mgr, tokens: map[string]string{}}
-	e.start()
-	t.Cleanup(e.stop)
-	e.adminTok = e.login("admin", qaPass)
-	return e
 }
 
-func freePort(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("free port: %v", err)
+func seedZeroSellable(st *store.Store) error {
+	if err := seedSubject(st, qaPlanner, "planner", "capacity.read", "reservation.write", "reservation.read"); err != nil {
+		return err
 	}
-	defer l.Close()
-	return fmt.Sprintf("%d", l.Addr().(*net.TCPAddr).Port)
+	return st.Mutate(func(s *store.State) error {
+		ln := qaLine("ln-z", "split", "serving")
+		ln.BaselineID = "bl-z"
+		s.M1.Lines = append(s.M1.Lines, ln)
+		snap := qaSnap("cs-z", "ln-z", w0, w1, 0, 0, "", [2]int64{50000, 10000})
+		snap.InputTps = 50000
+		snap.OutputTps = 10000
+		s.M1.CapacitySnapshots = append(s.M1.CapacitySnapshots, snap)
+		s.M1.Baselines = append(s.M1.Baselines, domain.Baseline{
+			Metadata: qaMeta("bl-z"), Topology: "split", Status: "certified",
+			Evidence: domain.BaselineEvidence{
+				FeasiblePoints: []domain.FeasiblePoint{{InputTps: 50000, HitTps: 35000, OutputTps: 10000, WindowStart: w0, WindowEnd: w1}},
+				JointPoints:    []domain.JointPoint{{InputTps: 50000, OutputTps: 10000}},
+			},
+		})
+		return nil
+	})
 }
 
-func (e *qaEnv) start() {
-	e.t.Helper()
-	env := make([]string, 0, 8)
-	for _, kv := range os.Environ() {
-		key := kv
-		if i := strings.IndexByte(kv, '='); i >= 0 {
-			key = kv[:i]
-		}
-		switch key {
-		case "ENABLE_DEMO", "APP_ENV", "JWT_SECRET", "BOOTSTRAP_ADMIN_PASSWORD",
-			"DATA_FILE", "OBJECT_DIR", "WEB_DIST_DIR", "PORT":
-			continue
-		}
-		env = append(env, kv)
+func seedDSubjects(st *store.Store) error {
+	if err := seedSubject(st, qaPlanner, "planner", "capacity.read", "reservation.write", "reservation.read", "plan.read"); err != nil {
+		return err
 	}
-	env = append(env,
-		"DATA_FILE="+e.dataFile, "OBJECT_DIR="+e.objDir, "WEB_DIST_DIR=", "PORT="+e.port,
-		"JWT_SECRET="+qaSecret, "BOOTSTRAP_ADMIN_PASSWORD="+qaPass,
-	)
-	cmd := exec.Command(serverBin)
-	cmd.Env = env
-	var logs bytes.Buffer
-	cmd.Stdout = &logs
-	cmd.Stderr = &logs
-	if err := cmd.Start(); err != nil {
-		e.t.Fatalf("start server: %v", err)
+	if err := seedSubject(st, qaOps, "ops", "eligibility.manage", "eligibility.read", "binding.read", "placement.read"); err != nil {
+		return err
 	}
-	e.cmd = cmd
-	e.logs = &logs
-	deadline := time.Now().Add(12 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := e.client.Get(e.base + "/healthz")
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return
-			}
-		}
-		time.Sleep(80 * time.Millisecond)
-	}
-	_ = cmd.Process.Kill()
-	e.t.Fatalf("server did not become healthy; log:\n%s", logs.String())
+	return nil
 }
 
-func (e *qaEnv) stop() {
-	if e.cmd == nil || e.cmd.Process == nil {
-		return
+// ---- capacity HTTP helpers (extended on top of harness) ----
+
+type qaTotals struct {
+	C, L, S, G [2]int64
+}
+
+func sumPoints(pts []qaPoint) qaTotals {
+	var t qaTotals
+	for _, p := range pts {
+		t.C[0] += p.CommittedIn
+		t.C[1] += p.CommittedOut
+		t.L[0] += p.LockedIn
+		t.L[1] += p.LockedOut
+		t.S[0] += p.SellableIn
+		t.S[1] += p.SellableOut
+		t.G[0] += p.GapIn
+		t.G[1] += p.GapOut
 	}
-	_ = e.cmd.Process.Signal(os.Interrupt)
-	done := make(chan struct{})
-	go func() { _, _ = e.cmd.Process.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(4 * time.Second):
-		_ = e.cmd.Process.Kill()
-		<-done
-	}
-	e.cmd = nil
-	// wait until the port is released so a restart can bind it again.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		l, err := net.Listen("tcp", "127.0.0.1:"+e.port)
-		if err == nil {
-			_ = l.Close()
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	return t
 }
 
 // restart stops the server, lets the test mutate the isolated store (fixture
@@ -329,195 +154,13 @@ func (e *qaEnv) restart(mutate func(*store.Store) error) {
 	e.start()
 }
 
-func (e *qaEnv) login(username, password string) string {
-	e.t.Helper()
-	code, body := e.raw(http.MethodPost, "/api/v1/auth/login", "", map[string]any{
-		"username": username, "password": password,
-	})
-	if code != http.StatusOK {
-		e.t.Fatalf("login %s: %d %s", username, code, body)
-	}
-	var out struct {
-		Token string `json:"token"`
-	}
-	if err := json.Unmarshal(body, &out); err != nil || out.Token == "" {
-		e.t.Fatalf("login %s: no token in %s", username, body)
-	}
-	return out.Token
-}
-
-func (e *qaEnv) token(subject string) string {
-	e.t.Helper()
-	if subject == "" {
-		return ""
-	}
-	if subject == qaAdmin {
-		return e.adminTok
-	}
-	if tok, ok := e.tokens[subject]; ok {
-		return tok
-	}
-	tok, _, err := e.mgr.Sign(&domain.User{ID: subject, Username: subject, Role: domain.Role("planner")}, 24*time.Hour)
-	if err != nil {
-		e.t.Fatalf("sign %s: %v", subject, err)
-	}
-	e.tokens[subject] = tok
-	return tok
-}
-
-func (e *qaEnv) raw(method, path, subject string, body any, headers ...string) (int, []byte) {
-	e.t.Helper()
-	var rdr io.Reader = bytes.NewReader(nil)
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			e.t.Fatalf("marshal body: %v", err)
-		}
-		rdr = bytes.NewReader(b)
-	}
-	req, err := http.NewRequest(method, e.base+path, rdr)
-	if err != nil {
-		e.t.Fatalf("new request %s %s: %v", method, path, err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if tok := e.token(subject); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	hasIdem := false
-	for _, kv := range headers {
-		i := strings.IndexByte(kv, ':')
-		key, val := strings.TrimSpace(kv[:i]), strings.TrimSpace(kv[i+1:])
-		if key == "Idempotency-Key" {
-			hasIdem = true
-		}
-		req.Header.Set(key, val)
-	}
-	if method == http.MethodPost && !hasIdem {
-		req.Header.Set("Idempotency-Key", fmt.Sprintf("qa-%d", atomic.AddInt64(&keySeq, 1)))
-	}
-	resp, err := e.client.Do(req)
-	if err != nil {
-		e.t.Fatalf("%s %s: %v", method, path, err)
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, data
-}
-
-func (e *qaEnv) must(method, path, subject string, want int, body any, headers ...string) []byte {
-	e.t.Helper()
-	code, data := e.raw(method, path, subject, body, headers...)
-	if code != want {
-		e.t.Fatalf("%s %s: got %d %s, want %d", method, path, code, data, want)
-	}
-	return data
-}
-
-type apiErr struct {
-	Code    string         `json:"code"`
-	Message string         `json:"message"`
-	Details map[string]any `json:"details"`
-}
-
-func (e *qaEnv) mustErr(method, path, subject string, wantStatus int, wantCode string, body any, headers ...string) apiErr {
-	e.t.Helper()
-	code, data := e.raw(method, path, subject, body, headers...)
-	var out apiErr
-	_ = json.Unmarshal(data, &out)
-	if code != wantStatus || out.Code != wantCode {
-		e.t.Fatalf("%s %s: got %d %s (%s), want %d %s", method, path, code, out.Code, data, wantStatus, wantCode)
-	}
-	return out
-}
-
-// ---- capacity HTTP helpers ----
-
-type qaPoint struct {
-	LedgerID       string `json:"ledgerId"`
-	LineID         string `json:"lineId"`
-	WindowStart    string `json:"windowStart"`
-	WindowEnd      string `json:"windowEnd"`
-	CommittedIn    int64  `json:"committedInputTps"`
-	CommittedOut   int64  `json:"committedOutputTps"`
-	LockedIn       int64  `json:"lockedInputTps"`
-	LockedOut      int64  `json:"lockedOutputTps"`
-	SellableIn     int64  `json:"sellableInputTps"`
-	SellableOut    int64  `json:"sellableOutputTps"`
-	GapIn          int64  `json:"gapInputTps"`
-	GapOut         int64  `json:"gapOutputTps"`
-	SupplyID       string `json:"supplyId"`
-	SupplyVersion  string `json:"supplyVersion"`
-	Eligible       bool   `json:"eligible"`
-	Authoritative  bool   `json:"authoritative"`
-	BlockedByMaint bool   `json:"blockedByMaintenance"`
-	BottleneckID   string `json:"bottleneckBudgetId"`
-}
-
-type qaTotals struct {
-	C, L, S, G [2]int64
-}
-
-func sumPoints(pts []qaPoint) qaTotals {
-	var t qaTotals
-	for _, p := range pts {
-		t.C[0] += p.CommittedIn
-		t.C[1] += p.CommittedOut
-		t.L[0] += p.LockedIn
-		t.L[1] += p.LockedOut
-		t.S[0] += p.SellableIn
-		t.S[1] += p.SellableOut
-		t.G[0] += p.GapIn
-		t.G[1] += p.GapOut
-	}
-	return t
-}
-
-func (e *qaEnv) points(path string) []qaPoint {
-	e.t.Helper()
-	data := e.must(http.MethodGet, path, qaPlanner, http.StatusOK, nil)
-	var page struct {
-		Items []qaPoint `json:"items"`
-	}
-	if err := json.Unmarshal(data, &page); err != nil {
-		e.t.Fatalf("decode %s: %v (%s)", path, err, data)
-	}
-	return page.Items
-}
-
-type qaReservation struct {
-	ID          string `json:"id"`
-	Version     uint64 `json:"version"`
-	Status      string `json:"status"`
-	WindowStart string `json:"windowStart"`
-	WindowEnd   string `json:"windowEnd"`
-}
-
-func (e *qaEnv) reserve(subject, lineID, serviceItem, ws, we string, in, out int64, extra map[string]any, headers ...string) (int, []byte) {
-	e.t.Helper()
-	body := map[string]any{"contractId": "c-qa", "serviceItemId": serviceItem,
-		"windowStart": ws, "windowEnd": we, "inputTps": in, "outputTps": out, "reason": "QA 验收锁定"}
-	if lineID != "" {
-		body["lineId"] = lineID
-	}
-	for k, v := range extra {
-		body[k] = v
-	}
-	return e.raw(http.MethodPost, "/api/v2/reservations", subject, body, headers...)
-}
-
 func (e *qaEnv) lockUnits(subject, lineID, serviceItem string, n int64, extra map[string]any) qaReservation {
 	e.t.Helper()
 	code, data := e.reserve(subject, lineID, serviceItem, w0, w1, n*unitIn, n*unitOut, extra)
 	if code != http.StatusCreated {
 		e.t.Fatalf("reserve %s/%s %d units: %d %s", lineID, serviceItem, n, code, data)
 	}
-	var out struct {
-		Reservations []qaReservation `json:"reservations"`
-	}
-	if err := json.Unmarshal(data, &out); err != nil || len(out.Reservations) != 1 {
-		e.t.Fatalf("reserve response = %s", data)
-	}
-	return out.Reservations[0]
+	return e.parseReservation(data)
 }
 
 func (e *qaEnv) move(subject string, r qaReservation, ws, we, lineID, version string) (int, []byte) {
@@ -531,12 +174,6 @@ func (e *qaEnv) move(subject string, r qaReservation, ws, we, lineID, version st
 	}
 	return e.raw(http.MethodPost, "/api/v2/reservations/"+r.ID+"/move", subject, body,
 		fmt.Sprintf("If-Match: %q", fmt.Sprint(r.Version)))
-}
-
-func (e *qaEnv) release(subject string, r qaReservation) (int, []byte) {
-	e.t.Helper()
-	return e.raw(http.MethodPost, "/api/v2/reservations/"+r.ID+"/release", subject,
-		map[string]any{"reason": "QA 验收释放"}, fmt.Sprintf("If-Match: %q", fmt.Sprint(r.Version)))
 }
 
 func (e *qaEnv) supplyVersionOf(lineID string) (string, bool) {
@@ -689,18 +326,6 @@ func TestQA_V21_14_FaultMigrationGapClampRealWriteEntry(t *testing.T) {
 
 // ============ G-1: no cross-snapshot peak stitching ============
 
-func seedTwoPointLine(st *store.Store) error {
-	if err := seedSubject(st, qaPlanner, "planner", "capacity.read", "reservation.write", "reservation.read"); err != nil {
-		return err
-	}
-	return st.Mutate(func(s *store.State) error {
-		s.M1.Lines = append(s.M1.Lines, qaLine("ln-j", "mixed", "serving"))
-		s.M1.CapacitySnapshots = append(s.M1.CapacitySnapshots, qaSnap("cs-j", "ln-j", w0, w1, 50000, 10000,
-			[2]int64{50000, 6000}, [2]int64{30000, 10000}))
-		return nil
-	})
-}
-
 func TestQA_G1_G5_RealWriteEntry(t *testing.T) {
 	t.Run("G1-stitched-peak-refused", func(t *testing.T) {
 		e := newEnv(t, seedTwoPointLine)
@@ -754,29 +379,6 @@ func TestQA_G1_G5_RealWriteEntry(t *testing.T) {
 
 // ============ G-2: explicit zero sellable never falls back to historical baseline ============
 
-func seedZeroSellable(st *store.Store) error {
-	if err := seedSubject(st, qaPlanner, "planner", "capacity.read", "reservation.write", "reservation.read"); err != nil {
-		return err
-	}
-	return st.Mutate(func(s *store.State) error {
-		ln := qaLine("ln-z", "split", "serving")
-		ln.BaselineID = "bl-z"
-		s.M1.Lines = append(s.M1.Lines, ln)
-		snap := qaSnap("cs-z", "ln-z", w0, w1, 0, 0, [2]int64{50000, 10000})
-		snap.InputTps = 50000
-		snap.OutputTps = 10000
-		s.M1.CapacitySnapshots = append(s.M1.CapacitySnapshots, snap)
-		s.M1.Baselines = append(s.M1.Baselines, domain.Baseline{
-			Metadata: qaMeta("bl-z"), Topology: "split", Status: "certified",
-			Evidence: domain.BaselineEvidence{
-				FeasiblePoints: []domain.FeasiblePoint{{InputTps: 50000, HitTps: 35000, OutputTps: 10000, WindowStart: w0, WindowEnd: w1}},
-				JointPoints:    []domain.JointPoint{{InputTps: 50000, OutputTps: 10000}},
-			},
-		})
-		return nil
-	})
-}
-
 func TestQA_G2_ExplicitZeroSellableNoFallbackRealWriteEntry(t *testing.T) {
 	e := newEnv(t, seedZeroSellable)
 	for name, lineID := range map[string]string{"bound": "ln-z", "across": ""} {
@@ -797,16 +399,6 @@ func TestQA_G2_ExplicitZeroSellableNoFallbackRealWriteEntry(t *testing.T) {
 }
 
 // ============ G-3a / G-3b (C2): fault disables eligibility; old lock kept; explicit release ============
-
-func seedDSubjects(st *store.Store) error {
-	if err := seedSubject(st, qaPlanner, "planner", "capacity.read", "reservation.write", "reservation.read", "plan.read"); err != nil {
-		return err
-	}
-	if err := seedSubject(st, qaOps, "ops", "eligibility.manage", "eligibility.read", "binding.read", "placement.read"); err != nil {
-		return err
-	}
-	return nil
-}
 
 func TestQA_G3_FaultAndVersionGateRealWriteEntry(t *testing.T) {
 	e := newEnv(t, func(st *store.Store) error {
@@ -939,7 +531,7 @@ func TestQA_G6_SameSupplyOverlappingWindowsRealWriteEntry(t *testing.T) {
 		return st.Mutate(func(s *store.State) error {
 			s.M1.Lines = append(s.M1.Lines, qaLine("ln-o", "mixed", "serving"))
 			s.M1.CapacitySnapshots = append(s.M1.CapacitySnapshots,
-				qaSnap("cs-o", "ln-o", w0, w2, 5*unitIn, 5*unitOut, [2]int64{5 * unitIn, 5 * unitOut}))
+				qaSnap("cs-o", "ln-o", w0, w2, 5*unitIn, 5*unitOut, "", [2]int64{5 * unitIn, 5 * unitOut}))
 			return nil
 		})
 	})
@@ -1058,57 +650,114 @@ func TestQA_DisplayFallbackRouteCoexistenceAndAuth(t *testing.T) {
 
 // ============ V21-11: placement preview (whole-machine / exclusive) over HTTP ============
 
+// seedCPlacementFixture builds the C-track fleet + clusters services over the
+// SAME store the real server will reopen, and seeds the physical-allocation
+// fixture the C acceptance suite uses for V21-11: n1/n2 carry 4 cards each on
+// machine A100 (an 8-card replica must stay on ONE node), plus an exclusive
+// group bound to tenant t-1. It returns the shared "big" group id and the
+// exclusive group id so the HTTP assertions can target them.
+func seedCPlacementFixture(st *store.Store) (bigID, exID string, err error) {
+	fs, err := fleet.NewPersistentStore(fleet.NewPlatformPersister(st))
+	if err != nil {
+		return "", "", err
+	}
+	cs, err := clusters.NewPersistentStore(clusters.NewPlatformPersister(st))
+	if err != nil {
+		return "", "", err
+	}
+	clock := func() string { return "2026-01-01T00:00:00Z" }
+	fSvc := fleet.New(fs, fleet.NewMockBootstrap(), fleet.NewMockOperations(), fleet.WithClock(clock))
+	cSvc := clusters.New(cs, clusters.NewMockCluster(), clusters.WithClock(clock), clusters.WithManagedProbe(fSvc))
+
+	bootstrap := func(node string) error {
+		if _, err := fSvc.Bootstrap(fleet.BootstrapSpec{
+			NodeID: node, CredentialRef: "cred-" + node,
+			ExpectedFingerprint: fleet.FakeFingerprint(node), AgentVersion: "v1",
+		}); err != nil {
+			return err
+		}
+		return fSvc.Heartbeat(node, fleet.Heartbeat{Generation: 0, Seq: 1})
+	}
+	for _, n := range []string{"n1", "n2", "c0"} {
+		if err := bootstrap(n); err != nil {
+			return "", "", err
+		}
+	}
+	cSvc.RegisterNode("n1", "A100", []string{"g1", "g2", "g3", "g4"})
+	cSvc.RegisterNode("n2", "A100", []string{"g5", "g6", "g7", "g8"})
+	c, err := cSvc.CreateCluster(clusters.CreateClusterReq{
+		Name: "k", ControlNodeIDs: []string{"c0"}, WorkerNodeIDs: []string{"n1", "n2"},
+	})
+	if err != nil {
+		return "", "", err
+	}
+	if c.Status != v21.ClusterReadyS {
+		return "", "", fmt.Errorf("cluster not ready: %s", c.Status)
+	}
+	big, err := cSvc.CreateGroup(c.ID, "big", v21.PurposeInference, v21.IsolationShared, "", nil, 0)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := cSvc.AssignDevices(big.ID, []string{"g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8"}, "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"); err != nil {
+		return "", "", err
+	}
+	ex, err := cSvc.CreateGroup(c.ID, "ex", v21.PurposeInference, v21.IsolationExclusive, "t-1", nil, 0)
+	if err != nil {
+		return "", "", err
+	}
+	return big.ID, ex.ID, nil
+}
+
 func TestQA_V21_11_PlacementPreviewHTTP(t *testing.T) {
+	var bigGroup, exGroup string
 	e := newEnv(t, func(st *store.Store) error {
-		return seedSubject(st, qaOps, "ops", "placement.read", "placement.manage", "binding.manage", "binding.read", "eligibility.read")
+		// C-track now owns the unique physical-allocation preview (clusters.Preview);
+		// it authorizes on placement.preview, so the ops subject must hold that grant.
+		if err := seedSubject(st, qaOps, "ops", "placement.preview"); err != nil {
+			return err
+		}
+		var err error
+		bigGroup, exGroup, err = seedCPlacementFixture(st)
+		return err
 	})
 
-	// Two 4-free-card nodes cannot assemble one 8-card replica.
+	// Two 4-free-card nodes (n1/n2, machine A100) cannot assemble one 8-card
+	// replica: a full replica must stay on ONE node, so the preview reports a
+	// CAPACITY_CONFLICT (fragment) with no suggestion.
 	body := map[string]any{
-		"lineRevisionId": "rev-x",
-		"groups": []map[string]any{{
-			"resourceGroupId": "rg-1", "clusterGroupId": "cg-1", "role": "replica",
-			"cardsPerReplica": 8, "replicas": 1,
-		}},
-		"machines": []map[string]any{
-			{"nodeId": "n1", "cardsPerNode": 8, "freeCards": 4},
-			{"nodeId": "n2", "cardsPerNode": 8, "freeCards": 4},
-		},
+		"clusterGroupId": bigGroup,
+		"machine":        "A100",
+		"roles":          []map[string]any{{"role": "full", "cardsPerReplica": 8, "replicas": 1}},
 	}
 	data := e.must(http.MethodPost, "/api/v2/placement-previews", qaOps, http.StatusOK, body)
 	var out struct {
-		Assignments []map[string]any `json:"assignments"`
-		Exclusions  []struct {
-			ResourceGroupID string `json:"resourceGroupId"`
-			Reason          string `json:"reason"`
-			Detail          string `json:"detail"`
-		} `json:"exclusions"`
+		Suggestions []map[string]any `json:"suggestions"`
+		Conflicts   []struct {
+			Code   string `json:"code"`
+			Reason string `json:"reason"`
+			Role   string `json:"role"`
+		} `json:"conflicts"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
 		t.Fatalf("decode preview: %v (%s)", err, data)
 	}
-	if len(out.Assignments) != 0 || len(out.Exclusions) != 1 || out.Exclusions[0].Reason != "fragment" {
-		t.Fatalf("4+4 whole-machine preview = %s, want one fragment exclusion, no assignment", data)
+	if len(out.Suggestions) != 0 || len(out.Conflicts) != 1 || out.Conflicts[0].Code != "CAPACITY_CONFLICT" {
+		t.Fatalf("4+4 whole-machine preview = %s, want one CAPACITY_CONFLICT, no suggestion", data)
 	}
 
-	// Borrowing another tenant's exclusive cards is refused with isolation reason.
+	// Borrowing another tenant's exclusive cards is refused (V21-11 exclusive).
 	body = map[string]any{
-		"lineRevisionId": "rev-y", "tenant": "tenant-B",
-		"groups": []map[string]any{{
-			"resourceGroupId": "rg-2", "clusterGroupId": "cg-2", "role": "replica",
-			"cardsPerReplica": 4, "replicas": 1,
-		}},
-		"machines": []map[string]any{
-			{"nodeId": "n3", "cardsPerNode": 8, "freeCards": 8, "exclusiveTenant": "tenant-A"},
-		},
+		"clusterGroupId": exGroup,
+		"tenantRef":      "t-2",
+		"roles":          []map[string]any{{"role": "full", "cardsPerReplica": 1, "replicas": 1}},
 	}
-	out.Assignments, out.Exclusions = nil, nil
+	out.Suggestions, out.Conflicts = nil, nil
 	data = e.must(http.MethodPost, "/api/v2/placement-previews", qaOps, http.StatusOK, body)
 	if err := json.Unmarshal(data, &out); err != nil {
 		t.Fatalf("decode preview: %v (%s)", err, data)
 	}
-	if len(out.Assignments) != 0 || len(out.Exclusions) != 1 || out.Exclusions[0].Reason != "isolation" {
-		t.Fatalf("exclusive borrow preview = %s, want one isolation exclusion, no assignment", data)
+	if len(out.Suggestions) != 0 || len(out.Conflicts) != 1 || out.Conflicts[0].Code != "NOT_ELIGIBLE" {
+		t.Fatalf("exclusive borrow preview = %s, want one NOT_ELIGIBLE exclusive conflict, no suggestion", data)
 	}
 }
 
@@ -1211,8 +860,8 @@ func TestQA_V21_22_CostingSplitRealWriteEntry(t *testing.T) {
 	e.must(http.MethodPost, "/api/v2/costs/import", qaFinance, http.StatusOK, doc)
 	type costEntry struct {
 		SourceID string `json:"sourceId"`
-		Bucket string `json:"bucket"`
-		Amount string `json:"amount"`
+		Bucket   string `json:"bucket"`
+		Amount   string `json:"amount"`
 	}
 	listCosts := func() []costEntry {
 		data := e.must(http.MethodGet, "/api/v2/costs", qaFinance, http.StatusOK, nil)
@@ -1266,86 +915,5 @@ func TestQA_V21_22_CostingSplitRealWriteEntry(t *testing.T) {
 	}
 	if code, data := e.raw(http.MethodPost, "/api/v2/costs/import", qaStranger, doc); code != http.StatusForbidden {
 		t.Fatalf("stranger import: %d %s, want 403", code, data)
-	}
-}
-
-// ============ Known integration gaps (reported as defects; tripwires not acceptance) ============
-
-// TestQA_GapTripwires_ServiceBindingSupplyAndBottleneck pins two wiring gaps the
-// QA review found in cmd/server/main.go on main 0961d83. These are NOT acceptance
-// passes: they document the currently observed limited behaviour so the QA report
-// can cite an executable check. When D/F fixes the wiring these tripwires fail
-// and must be flipped into acceptance assertions.
-//
-//	GAP-1 (DIFF-4/C3): main wires routing.WithBindingsStore but not
-//	  WithSupplyResolver, so a binding created on the real server resolves no
-//	  stable supplyId (empty) and the binding→placement closure is absent.
-//	GAP-2 (C3 shared bottleneck budget): main declares no bottleneck budget /
-//	  membership source, so two supplies that share one bottleneck are accounted
-//	  independently on the real lock path (X 7 + Y 4 both succeed).
-func TestQA_GapTripwires_ServiceBindingSupplyAndBottleneck(t *testing.T) {
-	e := newEnv(t, func(st *store.Store) error {
-		if err := seedR24(st); err != nil {
-			return err
-		}
-		if err := seedSubject(st, qaOps, "ops", "binding.manage", "binding.read", "placement.manage", "placement.read", "eligibility.manage", "eligibility.read", "line.read", "capacity.read", "reservation.read", "reservation.write"); err != nil {
-			return err
-		}
-		return st.Mutate(func(s *store.State) error {
-			// two distinct supplies sharing a nominal bottleneck "kv-north"
-			s.M1.Lines = append(s.M1.Lines, qaLine("ln-x", "split", "serving"), qaLine("ln-y", "split", "serving"))
-			sn := qaSnap("cs-x", "ln-x", w0, w1, 10*unitIn, 10*unitOut, [2]int64{10 * unitIn, 10 * unitOut})
-			sn.Bottleneck = "kv-north"
-			sn2 := qaSnap("cs-y", "ln-y", w0, w1, 10*unitIn, 10*unitOut, [2]int64{10 * unitIn, 10 * unitOut})
-			sn2.Bottleneck = "kv-north"
-			s.M1.CapacitySnapshots = append(s.M1.CapacitySnapshots, sn, sn2)
-			return nil
-		})
-	})
-
-	// GAP-1 observation: placement + binding on the real server; supplyId empty.
-	e.must(http.MethodPost, "/api/v2/line-placements", qaOps, http.StatusCreated,
-		map[string]any{"lineRevisionId": "rev-1", "clusterId": "cluster-a", "placementVersion": 1, "reason": "gap probe"})
-	data := e.must(http.MethodPost, "/api/v2/service-bindings", qaOps, http.StatusCreated,
-		map[string]any{"serviceId": "svc-gap", "lineRevisionId": "rev-1", "endpointId": "ep-gap",
-			"policyVersion": "p1", "weight": 10, "reason": "gap probe"})
-	var binding struct {
-		ID       string `json:"id"`
-		SupplyID string `json:"supplyId"`
-		Revision uint64 `json:"revision"`
-	}
-	_ = json.Unmarshal(data, &binding)
-	t.Logf("GAP-1 observed: binding supplyId=%q (placement cluster-a:rev-1 exists)", binding.SupplyID)
-	if binding.SupplyID != "" {
-		t.Fatalf("GAP-1 appears FIXED (supplyId=%q): flip this tripwire to an acceptance assertion", binding.SupplyID)
-	}
-	// publish succeeds, but supply identity stays empty in the detail view.
-	if binding.ID != "" && binding.Revision > 0 {
-		detail := e.must(http.MethodGet, "/api/v2/service-bindings/"+binding.ID, qaOps, http.StatusOK, nil)
-		var got struct {
-			SupplyID string `json:"supplyId"`
-		}
-		_ = json.Unmarshal(detail, &got)
-		if got.SupplyID != "" {
-			t.Fatalf("GAP-1 detail supplyId=%q: flip this tripwire", got.SupplyID)
-		}
-	}
-
-	// GAP-2 observation: X locks 7 units, Y locks 4 units — both succeed because
-	// no shared bottleneck budget is wired; inverse rows carry no bottleneck id.
-	for _, p := range e.points("/api/v2/capacity/supply?windowStart=" + w0 + "&windowEnd=" + w1) {
-		if p.LineID == "ln-x" || p.LineID == "ln-y" {
-			if p.BottleneckID != "" {
-				t.Fatalf("GAP-2 appears FIXED (%s has bottleneckBudgetId=%q): flip this tripwire", p.LineID, p.BottleneckID)
-			}
-		}
-	}
-	if code, data := e.reserve(qaPlanner, "ln-x", "si-x1", w0, w1, 7*unitIn, 7*unitOut, nil); code != http.StatusCreated {
-		t.Fatalf("X lock: %d %s", code, data)
-	}
-	code, data := e.reserve(qaPlanner, "ln-y", "si-y1", w0, w1, 4*unitIn, 4*unitOut, nil)
-	t.Logf("GAP-2 observed: after X 7 units on shared bottleneck kv-north, Y 4 units → HTTP %d %s", code, data)
-	if code != http.StatusCreated {
-		t.Fatalf("GAP-2 appears FIXED (Y 4 units refused: %d %s): flip this tripwire", code, data)
 	}
 }

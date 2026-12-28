@@ -1,5 +1,5 @@
-2026/12/28 23:33:43 seeded V2.1 browser state at /tmp/tf-v21-browser-d4.3Evt3A/data/state.json
-[browser-d4] 隔离演示服务已启动 http://127.0.0.1:18081 (DATA_FILE=/tmp/tf-v21-browser-d4.3Evt3A/data/state.json)
+2026/12/29 01:37:34 seeded V2.1 browser state at /tmp/tf-v21-browser-d4.wpDpIl/data/state.json
+[browser-d4] 隔离演示服务已启动 http://127.0.0.1:18081 (DATA_FILE=/tmp/tf-v21-browser-d4.wpDpIl/data/state.json)
 PASS | MANIFEST.1 61 条旧路由清单计数 | count=61
 PASS | MANIFEST.2 61 条旧路由 → 规范路径与 nav.ts 一致 | unique=61 mismatch=[]
 PASS | MANIFEST.3 61 条旧路由全部可解析（routeMeta 或 FLOW_ROUTE 特例） | missing=
@@ -8,7 +8,7 @@ PASS | NAV.MODEL8 八项一级导航顺序与名称（D-01） | groups=["经营�
 PASS | NAV.ENTERPRISE 企业控制台独立导航（D-01） | enterprise=["企业控制台"]
 PASS | NAV.ROLE.admin 角色期望导航与无空组（admin） | expected=["item:经营总览","group:商务管理","group:算力管理","item:模型仓库","group:生产管理","group:Token 服务","group:财务管理","group:系统管理"] actual=["item:经营总览","group:商务管理","group:算力管理","item:模型仓库","group:生产管理","group:Token 服务","group:财务管理","group:系统管理"]
 PASS | NAV.ROLE.planner 角色期望导航与无空组（planner） | expected=["item:客户与商机","group:算力管理","group:生产管理"] actual=["item:客户与商机","group:算力管理","group:生产管理"]
-PASS | NAV.ROLE.ops 角色期望导航与无空组（ops） | expected=["group:算力管理","group:生产管理","group:Token 服务","group:财务管理"] actual=["group:算力管理","group:生产管理","group:Token 服务","group:财务管理"]
+PASS | NAV.ROLE.ops 角色期望导航与无空组（ops） | expected=["item:算力池","group:生产管理","group:Token 服务","group:财务管理"] actual=["item:算力池","group:生产管理","group:Token 服务","group:财务管理"]
 PASS | NAV.ROLE.finance 角色期望导航与无空组（finance） | expected=["group:商务管理","group:财务管理"] actual=["group:商务管理","group:财务管理"]
 PASS | NAV.ROLE.guosen 角色期望导航与无空组（guosen） | expected=["group:企业控制台"] actual=["group:企业控制台"]
 PASS | LEGACY.ops-overview 旧深链 /ops-overview → /overview（query/hash 保留） | role=admin path=/overview q=?q=v21&x=1#sec-a crumb=经营总览/经营总览 issues=[]
@@ -28,7 +28,7 @@ PASS | LEGACY.goods-price 旧深链 /goods-price → /pricing/management（query
 PASS | LEGACY.m3-price-publish 旧深链 /m3-price-publish → /pricing/publish（query/hash 保留） | role=finance path=/pricing/publish q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 价格发布/商务管理/价格与折扣/价格发布 issues=[]
 PASS | LEGACY.m3-discount 旧深链 /m3-discount → /pricing/discounts（query/hash 保留） | role=sales path=/pricing/discounts q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 折扣授权/商务管理/价格与折扣/折扣授权 issues=[]
 PASS | LEGACY.res-node 旧深链 /res-node → /compute/nodes（query/hash 保留） | role=admin path=/compute/nodes q=?q=v21&x=1#sec-a crumb=算力管理 / 算力池 / 节点/算力管理/算力池/节点 issues=[]
-PASS | LEGACY.res-cluster 旧深链 /res-cluster → /compute/cluster（query/hash 保留） | role=admin path=/compute/cluster q=?q=v21&x=1#sec-a crumb=算力管理 / 集群管理/算力管理/集群管理 issues=[]
+PASS | LEGACY.res-cluster 旧深链 /res-cluster → /compute/cluster（query/hash 保留） | role=admin path=/compute/cluster q=?q=v21&x=1#sec-a crumb=算力管理 / 集群管理 / 历史集群接入/算力管理/集群管理/历史集群接入 issues=[]
 PASS | LEGACY.m1-supply 旧深链 /m1-supply → /supply/supply（query/hash 保留） | role=planner path=/supply/supply q=?q=v21&x=1#sec-a crumb=算力管理 / 算力申请 / 供应与试租/算力管理/算力申请/供应与试租 issues=[]
 PASS | LEGACY.model-list 旧深链 /model-list → /models/repository（query/hash 保留） | role=admin path=/models/repository q=?q=v21&x=1#sec-a crumb=模型仓库/模型仓库 issues=[]
 PASS | LEGACY.model-eval 旧深链 /model-eval → /models/evaluation（query/hash 保留） | role=admin path=/models/evaluation q=?q=v21&x=1#sec-a crumb=模型仓库 / 模型评测/模型仓库/模型评测 issues=[]
@@ -76,9 +76,9 @@ PASS | LEGACY.SUM 61 条旧深链逐条通过 61/61 | pass=61/61
 PASS | NEW.compute-centers 新增入口 /compute/centers（算力中心·算力中心） | role=admin path=/compute/centers crumb=算力管理 / 算力中心 issues=[]
 PASS | NEW.compute-build 新增入口 /compute/build（算力中心·投建向导） | role=admin path=/compute/build crumb=算力管理 / 算力中心 / 投建向导 issues=[]
 PASS | NEW.compute-pool 新增入口 /compute/pool（算力池·算力池） | role=planner path=/compute/pool crumb=算力管理 / 算力池 issues=[]
-PASS | NEW.compute-groups 新增入口 /compute/groups（资源组管理·资源组管理） | role=planner path=/compute/groups crumb=算力管理 / 资源组管理 issues=[]
+PASS | NEW.compute-groups 新增入口 /compute/groups（资源组管理·资源组管理） | role=admin path=/compute/groups crumb=算力管理 / 资源组管理 issues=[]
 PASS | NEW.compute-demands 新增入口 /compute/demands（算力申请·算力申请） | role=planner path=/compute/demands crumb=算力管理 / 算力申请 issues=[]
-PASS | NEW.compute-operations 新增入口 /compute/operations（运维任务·运维任务） | role=planner path=/compute/operations crumb=算力管理 / 运维任务 issues=[]
+PASS | NEW.compute-operations 新增入口 /compute/operations（运维任务·运维任务） | role=admin path=/compute/operations crumb=算力管理 / 运维任务 issues=[]
 PASS | NEW.service-bindings 新增入口 /services/bindings（服务接入·服务接入） | role=ops path=/services/bindings crumb=Token 服务 / 服务接入 issues=[]
 PASS | NEW.line-placement 新增入口 /production-line/placement（产线管理·选址与联合验收） | role=ops path=/production-line/placement crumb=生产管理 / 产线管理 / 选址与联合验收 issues=[]
 PASS | NEW.endpoint-tech 新增入口 /production-line/endpoint-tech（产线管理·端点技术视图） | role=ops path=/production-line/endpoint-tech crumb=生产管理 / 产线管理 / 端点技术视图 issues=[]
@@ -95,5 +95,5 @@ PASS | CAP.FALLBACK 产能台账无快照行显示「不可售」而非权威可
 PASS | ROLE.DENY 单项角色无权限直达被拒（无白屏/越权） | path=/system/members textLen=23 text=当前权限无法访问此页面，请从左侧选择其他页面。
 
 结果: 93/93 通过，失败 0；旧深链 61/61；新入口 9/9
-结果 JSON: /tmp/tf-v21-browser-shots/v21-browser-results.json；截图目录: /tmp/tf-v21-browser-shots
-[browser-d4] 完成；临时目录已清理（结果 JSON: /tmp/tf-v21-browser-shots/v21-browser-results.json；截图: /tmp/tf-v21-browser-shots）
+结果 JSON: /Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/v21-browser-results.json；截图目录: /Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser
+[browser-d4] 完成；临时目录已清理（结果 JSON: /Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/v21-browser-results.json；截图: /Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser）

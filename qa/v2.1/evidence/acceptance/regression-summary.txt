@@ -1,5 +1,5 @@
 == internal unit tests ==
-internal: PASS=315 FAIL=0 SKIP=2
+internal: PASS=350 FAIL=0 SKIP=2
 --- SKIP: TestM2ECapacityGovernance (0.00s)
 --- SKIP: TestM3WritePathPerf (0.00s)
 
@@ -9,5 +9,5 @@ m1: PASS=23 FAIL=0 SKIP=0
 m2: PASS=18 FAIL=0 SKIP=0
 m3: PASS=23 FAIL=0 SKIP=0
 m4: PASS=32 FAIL=0 SKIP=0
-m5: PASS=22 FAIL=0 SKIP=0
-TOTAL: PASS=131 FAIL=0 SKIP=0
+m5: PASS=21 FAIL=1 SKIP=0
+TOTAL: PASS=130 FAIL=1 SKIP=0

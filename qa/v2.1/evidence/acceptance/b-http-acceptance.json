@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-28T15:35:23.007Z",
+  "generatedAt": "2026-12-28T17:18:37.651Z",
   "env": {
-    "base": "http://localhost:18792",
+    "base": "http://localhost:18773",
     "node": "v26.14.0",
     "platform": "darwin",
     "isolated": true
@@ -9,9 +9,9 @@
   "fixture": "隔离 server 空库 + 经 admin 真实身份 API 建主体/授权（factory-default 作用域）+ 真实中心/工厂/交付/节点 HTTP 夹具",
   "label": "HTTP 调用 + 模拟器断言（D3）",
   "summary": {
-    "total": 46,
-    "pass": 42,
-    "fail": 4,
+    "total": 47,
+    "pass": 47,
+    "fail": 0,
     "skip": 0
   },
   "results": [
@@ -25,7 +25,7 @@
       "id": "B-01.1",
       "name": "注册中心 → 201 草稿/未验证",
       "pass": true,
-      "detail": "status=201 centerStatus=draft verified=false id=center-6246003a"
+      "detail": "status=201 centerStatus=draft verified=false id=center-eabbdc0d"
     },
     {
       "id": "B-01.2",
@@ -43,13 +43,13 @@
       "id": "B-01.4",
       "name": "创建工厂 → 201 同事务产出唯一池",
       "pass": true,
-      "detail": "status=201 factoryId=factory-336934db poolId=pool-factory-336934db"
+      "detail": "status=201 factoryId=factory-28aef352 poolId=pool-factory-28aef352"
     },
     {
       "id": "B-01.5",
       "name": "工厂创建幂等重放 → 同 ID 且不新增",
       "pass": true,
-      "detail": "status=201 replayId=factory-336934db"
+      "detail": "status=201 replayId=factory-28aef352"
     },
     {
       "id": "B-01.6",
@@ -61,13 +61,13 @@
       "id": "B-01.7",
       "name": "第二工厂创建 → 201",
       "pass": true,
-      "detail": "status=201 factoryId=factory-80b36882"
+      "detail": "status=201 factoryId=factory-5eb682ec"
     },
     {
       "id": "B-01.8",
       "name": "无孤儿：同键冲突/重放后中心1仅 F1/F2",
       "pass": true,
-      "detail": "status=200 factories=factory-336934db,factory-80b36882"
+      "detail": "status=200 factories=factory-28aef352,factory-5eb682ec"
     },
     {
       "id": "B-01.9",
@@ -85,10 +85,16 @@
       "id": "B-02.2",
       "name": "同中心重复绑定幂等且不复制（2 家）",
       "pass": true,
-      "detail": "rebind=200 factories=2:factory-336934db,factory-80b36882"
+      "detail": "rebind=200 factories=2:factory-28aef352,factory-5eb682ec"
     },
     {
       "id": "B-02.2b",
+      "name": "绑定默认工厂 factory-default → 200（D-B-03 修复已物化）",
+      "pass": true,
+      "detail": "status=200 code=undefined"
+    },
+    {
+      "id": "B-02.2c",
       "name": "绑定不存在工厂 → 404（无臆造实体）",
       "pass": true,
       "detail": "status=404 code=NOT_FOUND"
@@ -126,20 +132,20 @@
     {
       "id": "B-FINDING.1",
       "name": "GET /api/v2/nodes 无 factoryId 可查询（页面实际调用形态）",
-      "pass": false,
-      "detail": "status=403 code=FORBIDDEN — 页面传空 factoryId 与作用域授权不匹配（缺陷 D-B-01）"
+      "pass": true,
+      "detail": "status=200 code=undefined — D-B-01 已修复：缺省 factoryId 解析为默认工厂"
     },
     {
       "id": "B-FINDING.2",
       "name": "GET /api/v2/node-leases 无 factoryId 可查询（页面实际调用形态）",
-      "pass": false,
-      "detail": "status=403 code=FORBIDDEN — 缺陷 D-B-01"
+      "pass": true,
+      "detail": "status=200 code=undefined — D-B-01 已修复"
     },
     {
       "id": "B-FINDING.3",
       "name": "GET /api/v2/inventory 无 factoryId 可查询（页面实际调用形态）",
-      "pass": false,
-      "detail": "status=403 code=FORBIDDEN — 缺陷 D-B-01"
+      "pass": true,
+      "detail": "status=200 code=undefined — D-B-01 已修复"
     },
     {
       "id": "B-02.8",
@@ -157,7 +163,7 @@
       "id": "B-03.1",
       "name": "登记交付批次（数量先到）→ 201 pending",
       "pass": true,
-      "detail": "status=201 id=dlv-ea0bb5fc pending=true"
+      "detail": "status=201 id=dlv-f63e8b08 pending=true"
     },
     {
       "id": "B-03.2",
@@ -210,8 +216,8 @@
     {
       "id": "B-FINDING.4",
       "name": "新建工厂可经身份 API 授予工厂作用域读权限（scope.factoryId=F1）",
-      "pass": false,
-      "detail": "status=422 msg=scope.factoryId 必须为默认工厂（拒绝非默认工厂作用域 → 缺陷 D-B-01b）"
+      "pass": true,
+      "detail": "status=201 msg= — D-B-01b 已修复：新工厂作用域可授权"
     },
     {
       "id": "B-04.1",
@@ -259,13 +265,13 @@
       "id": "B-20.5",
       "name": "已退租租约保留回执可查询（账期可核对）",
       "pass": true,
-      "detail": "status=200 lease=lease-fee250f8"
+      "detail": "status=200 lease=lease-0d9b539c"
     },
     {
       "id": "B-01.10",
       "name": "创建投建草稿（第一步）→ 201",
       "pass": true,
-      "detail": "status=201 id=draft-d5bbb763 step=center_factory"
+      "detail": "status=201 id=draft-c31ed373 step=center_factory"
     },
     {
       "id": "B-01.11",
@@ -292,58 +298,37 @@
       "detail": "status=403"
     }
   ],
-  "failures": [
-    {
-      "id": "B-FINDING.1",
-      "name": "GET /api/v2/nodes 无 factoryId 可查询（页面实际调用形态）",
-      "detail": "status=403 code=FORBIDDEN — 页面传空 factoryId 与作用域授权不匹配（缺陷 D-B-01）"
-    },
-    {
-      "id": "B-FINDING.2",
-      "name": "GET /api/v2/node-leases 无 factoryId 可查询（页面实际调用形态）",
-      "detail": "status=403 code=FORBIDDEN — 缺陷 D-B-01"
-    },
-    {
-      "id": "B-FINDING.3",
-      "name": "GET /api/v2/inventory 无 factoryId 可查询（页面实际调用形态）",
-      "detail": "status=403 code=FORBIDDEN — 缺陷 D-B-01"
-    },
-    {
-      "id": "B-FINDING.4",
-      "name": "新建工厂可经身份 API 授予工厂作用域读权限（scope.factoryId=F1）",
-      "detail": "status=422 msg=scope.factoryId 必须为默认工厂（拒绝非默认工厂作用域 → 缺陷 D-B-01b）"
-    }
-  ],
+  "failures": [],
   "skips": [],
   "evidence": {
     "centers": {
       "c1": {
-        "id": "center-6246003a",
+        "id": "center-eabbdc0d",
         "status": "draft",
         "connectionVerified": false
       }
     },
     "factories": {
       "f1": {
-        "id": "factory-336934db",
-        "poolId": "pool-factory-336934db"
+        "id": "factory-28aef352",
+        "poolId": "pool-factory-28aef352"
       },
       "f2": {
-        "id": "factory-80b36882"
+        "id": "factory-5eb682ec"
       },
       "c1Factories": [
-        "factory-336934db",
-        "factory-80b36882"
+        "factory-28aef352",
+        "factory-5eb682ec"
       ]
     },
     "deliveries": {
       "d1": {
-        "id": "dlv-ea0bb5fc"
+        "id": "dlv-f63e8b08"
       },
       "accept1": {
         "acceptedNodes": [
-          "node-726a5e78",
-          "node-b4040167"
+          "node-b0837c5d",
+          "node-9dd2f370"
         ],
         "acceptedCards": 16,
         "exceptions": {
@@ -364,14 +349,14 @@
     "nodes": {
       "accepted": [
         {
-          "id": "node-726a5e78",
+          "id": "node-b0837c5d",
           "serialRef": "SN-QA-1",
           "leaseStatus": "pending_accept",
           "rack": "A-01",
           "managementAddr": "10.0.0.11"
         },
         {
-          "id": "node-b4040167",
+          "id": "node-9dd2f370",
           "serialRef": "SN-QA-2",
           "leaseStatus": "pending_accept",
           "rack": "A-02",
@@ -381,21 +366,21 @@
     },
     "substitutes": {
       "r1": {
-        "deliveryId": "dlv-6506703d",
+        "deliveryId": "dlv-4a6af9db",
         "machine": "B200-8",
         "disposition": "not_confirmed",
         "replaced": false,
         "trialOnly": false
       },
       "r2": {
-        "deliveryId": "dlv-6506703d",
+        "deliveryId": "dlv-4a6af9db",
         "machine": "B200-8",
         "disposition": "trial_only",
         "replaced": false,
         "trialOnly": true
       },
       "r3": {
-        "deliveryId": "dlv-6506703d",
+        "deliveryId": "dlv-4a6af9db",
         "machine": "B200-8",
         "disposition": "certified_recomputed",
         "replaced": true,
@@ -408,13 +393,13 @@
       "ret1": {
         "effective": [],
         "reconcile": [
-          "node-726a5e78"
+          "node-b0837c5d"
         ],
         "duplicates": []
       },
       "ret2": {
         "effective": [
-          "node-726a5e78"
+          "node-b0837c5d"
         ],
         "reconcile": [],
         "duplicates": []
@@ -423,25 +408,25 @@
         "effective": [],
         "reconcile": [],
         "duplicates": [
-          "node-726a5e78"
+          "node-b0837c5d"
         ]
       },
       "returnedLease": {
-        "id": "lease-fee250f8",
-        "nodeId": "node-726a5e78",
-        "deliveryId": "dlv-ea0bb5fc",
+        "id": "lease-0d9b539c",
+        "nodeId": "node-b0837c5d",
+        "deliveryId": "dlv-f63e8b08",
         "factoryId": "factory-default",
         "start": "2027-01-01T00:00:00Z",
         "end": "2027-12-31T00:00:00Z",
         "releaseReceipt": "RCPT-QA-1",
         "status": "returned",
         "revision": 3,
-        "createdAt": "2026-12-28T15:35:22Z",
-        "updatedAt": "2026-12-28T15:35:22Z"
+        "createdAt": "2026-12-28T17:18:37Z",
+        "updatedAt": "2026-12-28T17:18:37Z"
       }
     },
     "drafts": {
-      "draftId": "draft-d5bbb763",
+      "draftId": "draft-c31ed373",
       "step2": {
         "status": 200,
         "revision": 2
@@ -450,8 +435,7 @@
     },
     "grants": {
       "newFactoryScope": {
-        "status": 422,
-        "message": "scope.factoryId 必须为默认工厂"
+        "status": 201
       }
     },
     "login": {

@@ -272,13 +272,13 @@ async function main() {
   await shot('viewport-360-drawer');
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
-  // 空库运营总览页（既有 V2.0 页面）：核对空商品/告警/审计时是否可渲染（缺陷候选 D-B-02）
+  // 空库运营总览页（既有 V2.0 页面）：核对空商品/告警/审计时是否可渲染（D-B-02 已修复）
   await gotoAs(tokOf.full, '/overview');
   await sleep(600);
   const overviewText = await text();
   const overviewOk = overviewText.includes('运营总览') || overviewText.includes('经营驾驶舱');
   ok('E2E.OVERVIEW', '空库下 /overview 运营总览页可渲染（空数组不崩溃）', overviewOk,
-    `bodyLen=${overviewText.length} hasTitle=${overviewOk}（空库 productsRanking/alerts/auditLogs 为 JSON null → 页面 .map 崩溃，缺陷 D-B-02）`);
+    `bodyLen=${overviewText.length} hasTitle=${overviewOk}（D-B-02 已修复：空库序列化 []，页面不再 .map 崩溃）`);
   await shot('00-overview-empty');
 
   // ==================== 4) B 页面 ====================
@@ -292,12 +292,12 @@ async function main() {
 
   await gotoAs(tokOf.ops, '/compute/pool');
   t = await waitText('算力池', 6000);
-  // 页面调用 /api/v2/nodes 等未带 factoryId，真实作用域授权下 403（缺陷 D-B-01）→ 页面回落空态。
+  // D-B-01 已修复：缺省 factoryId 解析为默认工厂；空态为夹具未预置节点所致，非鉴权拒绝。
   const poolEmpty = t.includes('暂无可检索节点');
   evidence.pages.pool = { title: t.includes('算力池'), empty: poolEmpty };
-  ok('E2E.B.pool', '算力池页：标题 + 可渲染（记录 D-B-01 空态表现）',
+  ok('E2E.B.pool', '算力池页：标题 + 可渲染（OPS 角色无权限阻断）',
     t.includes('算力池') && !t.includes('当前权限无法访问此页面'),
-    `title=${t.includes('算力池')} emptyState=${poolEmpty}（D-B-01: 页面 /api/v2/nodes 无 factoryId → 403）`);
+    `title=${t.includes('算力池')} emptyState=${poolEmpty}（D-B-01 已修复；空态为未预置节点）`);
   await shot('03-compute-pool');
 
   await gotoAs(tokOf.planner, '/compute/demands');
@@ -359,7 +359,7 @@ async function main() {
     `rows=${(capRows || []).length} distinctWindows=${rowWindows.size} A-w1-dual=${dualOK} A-w2=${!!rowA2} B-w1=${!!rowB1} windows=${JSON.stringify([...rowWindows])}`);
   const hasMock = t.includes('模拟环境') || t.includes('模拟数据');
   ok('E2E.E.mockMark', 'E 产能台账页展示「模拟环境」标识', hasMock,
-    `mockMarker=${hasMock}（B/D 页均展示模拟环境；E 台账页未见标识 → 缺陷 D-E-01）`);
+    `mockMarker=${hasMock}（D-E-01 已修复：E 台账页与 B/D 一致展示模拟标识）`);
   await shot('09-capacity-ledger');
 
   // 空态降级：搜索过滤到无结果

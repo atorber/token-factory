@@ -179,11 +179,16 @@ const main = async () => {
   ok('B-02.2', '同中心重复绑定幂等且不复制（2 家）',
     rebind.status === 200 && c1FacIds2.length === 2 && c1FacIds2.includes(f1.id) && c1FacIds2.includes(f2.id),
     `rebind=${rebind.status} factories=${c1FacIds2.length}:${c1FacIds2.join(',')}`);
-  // 绑定不存在的工厂 → 404（空库默认 factory-default 仅历史投影、非库存实体）
-  const bindMissing = await call('POST', `/api/v2/compute-centers/${c1.id}/bind-factory`, adminTok,
-    { factoryId: 'factory-default', reason: '绑定不存在工厂' }, { idem: nid('bind-missing') });
-  ok('B-02.2b', '绑定不存在工厂 → 404（无臆造实体）', bindMissing.status === 404,
-    `status=${bindMissing.status} code=${bindMissing.json?.code}`);
+  // D-B-03 修复后：空库下 factory-default 物化为库存实体（唯一池 + 归属）→ 绑定成功 200；
+  // 真正不存在的工厂仍 404（无臆造实体）。
+  const bindDefault = await call('POST', `/api/v2/compute-centers/${c1.id}/bind-factory`, adminTok,
+    { factoryId: 'factory-default', reason: '绑定默认工厂' }, { idem: nid('bind-default') });
+  ok('B-02.2b', '绑定默认工厂 factory-default → 200（D-B-03 修复已物化）', bindDefault.status === 200,
+    `status=${bindDefault.status} code=${bindDefault.json?.code}`);
+  const bindGhost = await call('POST', `/api/v2/compute-centers/${c1.id}/bind-factory`, adminTok,
+    { factoryId: 'factory-ghost', reason: '绑定不存在工厂' }, { idem: nid('bind-ghost') });
+  ok('B-02.2c', '绑定不存在工厂 → 404（无臆造实体）', bindGhost.status === 404,
+    `status=${bindGhost.status} code=${bindGhost.json?.code}`);
 
   // 主体：planner（demand.write/inventory.read）、ops（node.accept/node.release）、fields、stranger
   const planner = await ensureSubject(adminTok, 'qa-planner', 'planner',
@@ -210,17 +215,17 @@ const main = async () => {
   ok('B-02.7', '授权工厂库存查询 → 200', ownInv.status === 200 && typeof ownInv.json?.onLeaseCards === 'number',
     `status=${ownInv.status}`);
 
-  // 发现项：页面实际请求 GET /api/v2/nodes（无 factoryId）→ 403
-  // 页面 web/src/v21/ComputePages.tsx 调用 /api/v2/nodes、/api/v2/node-leases、/api/v2/inventory 均未带 factoryId。
+  // 发现项（D-B-01 已修复）：页面实际请求 GET /api/v2/nodes 等不带 factoryId，
+  // 后端现在缺省 factoryId 解析为 factory-default，与授权匹配 → 200。
   const noParamNodes = await call('GET', '/api/v2/nodes', planner.token, undefined);
   ok('B-FINDING.1', 'GET /api/v2/nodes 无 factoryId 可查询（页面实际调用形态）', noParamNodes.status === 200,
-    `status=${noParamNodes.status} code=${noParamNodes.json?.code} — 页面传空 factoryId 与作用域授权不匹配（缺陷 D-B-01）`);
+    `status=${noParamNodes.status} code=${noParamNodes.json?.code} — D-B-01 已修复：缺省 factoryId 解析为默认工厂`);
   const noParamLeases = await call('GET', '/api/v2/node-leases', planner.token, undefined);
   ok('B-FINDING.2', 'GET /api/v2/node-leases 无 factoryId 可查询（页面实际调用形态）', noParamLeases.status === 200,
-    `status=${noParamLeases.status} code=${noParamLeases.json?.code} — 缺陷 D-B-01`);
+    `status=${noParamLeases.status} code=${noParamLeases.json?.code} — D-B-01 已修复`);
   const noParamInv = await call('GET', '/api/v2/inventory', planner.token, undefined);
   ok('B-FINDING.3', 'GET /api/v2/inventory 无 factoryId 可查询（页面实际调用形态）', noParamInv.status === 200,
-    `status=${noParamInv.status} code=${noParamInv.json?.code} — 缺陷 D-B-01`);
+    `status=${noParamInv.status} code=${noParamInv.json?.code} — D-B-01 已修复`);
 
   // 默认拒绝：无任何授权的陌生主体 → 403；无令牌 → 401
   const strangerCenters = await call('GET', '/api/v2/compute-centers', stranger.token, undefined);
@@ -336,7 +341,7 @@ const main = async () => {
     { subject: 'qa-planner', department: 'dept-default', role: 'planner', action: 'inventory.read', scope: { factoryId: f1.id }, effect: 'allow', reason: 'QA 新工厂作用域授权' },
     { idem: nid('grant-newfactory') });
   ok('B-FINDING.4', '新建工厂可经身份 API 授予工厂作用域读权限（scope.factoryId=F1）', newFactoryGrant.status === 201,
-    `status=${newFactoryGrant.status} msg=${newFactoryGrant.json?.message || ''}（拒绝非默认工厂作用域 → 缺陷 D-B-01b）`);
+    `status=${newFactoryGrant.status} msg=${newFactoryGrant.json?.message || ''} — D-B-01b 已修复：新工厂作用域可授权`);
   evidence.grants.newFactoryScope = { status: newFactoryGrant.status, message: newFactoryGrant.json?.message };
 
   // ==================== V21-04(B) 计划外替代机型 ====================

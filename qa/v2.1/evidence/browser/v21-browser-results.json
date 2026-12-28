@@ -1,6 +1,6 @@
 {
   "base": "http://127.0.0.1:18081",
-  "generatedAt": "2026-12-28T15:33:45.171Z",
+  "generatedAt": "2026-12-28T17:37:36.693Z",
   "assertions": [
     {
       "id": "MANIFEST.1",
@@ -54,7 +54,7 @@
       "id": "NAV.ROLE.ops",
       "name": "角色期望导航与无空组（ops）",
       "pass": true,
-      "detail": "expected=[\"group:算力管理\",\"group:生产管理\",\"group:Token 服务\",\"group:财务管理\"] actual=[\"group:算力管理\",\"group:生产管理\",\"group:Token 服务\",\"group:财务管理\"]"
+      "detail": "expected=[\"item:算力池\",\"group:生产管理\",\"group:Token 服务\",\"group:财务管理\"] actual=[\"item:算力池\",\"group:生产管理\",\"group:Token 服务\",\"group:财务管理\"]"
     },
     {
       "id": "NAV.ROLE.finance",
@@ -174,7 +174,7 @@
       "id": "LEGACY.res-cluster",
       "name": "旧深链 /res-cluster → /compute/cluster（query/hash 保留）",
       "pass": true,
-      "detail": "role=admin path=/compute/cluster q=?q=v21&x=1#sec-a crumb=算力管理 / 集群管理/算力管理/集群管理 issues=[]"
+      "detail": "role=admin path=/compute/cluster q=?q=v21&x=1#sec-a crumb=算力管理 / 集群管理 / 历史集群接入/算力管理/集群管理/历史集群接入 issues=[]"
     },
     {
       "id": "LEGACY.m1-supply",
@@ -462,7 +462,7 @@
       "id": "NEW.compute-groups",
       "name": "新增入口 /compute/groups（资源组管理·资源组管理）",
       "pass": true,
-      "detail": "role=planner path=/compute/groups crumb=算力管理 / 资源组管理 issues=[]"
+      "detail": "role=admin path=/compute/groups crumb=算力管理 / 资源组管理 issues=[]"
     },
     {
       "id": "NEW.compute-demands",
@@ -474,7 +474,7 @@
       "id": "NEW.compute-operations",
       "name": "新增入口 /compute/operations（运维任务·运维任务）",
       "pass": true,
-      "detail": "role=planner path=/compute/operations crumb=算力管理 / 运维任务 issues=[]"
+      "detail": "role=admin path=/compute/operations crumb=算力管理 / 运维任务 issues=[]"
     },
     {
       "id": "NEW.service-bindings",
@@ -704,9 +704,7 @@
           "promoted": false,
           "items": [
             "算力池",
-            "资源组管理",
-            "算力申请",
-            "运维任务"
+            "算力申请"
           ]
         },
         {
@@ -744,14 +742,9 @@
       "sub": "usr-ops",
       "expectedTop": [
         {
-          "type": "group",
-          "label": "算力管理",
-          "promoted": false,
-          "items": [
-            "算力池",
-            "资源组管理",
-            "运维任务"
-          ]
+          "type": "item",
+          "label": "算力池",
+          "promoted": true
         },
         {
           "type": "group",
@@ -787,14 +780,9 @@
       ],
       "actualTop": [
         {
-          "type": "group",
-          "label": "算力管理",
-          "promoted": false,
-          "items": [
-            "算力池",
-            "资源组管理",
-            "运维任务"
-          ]
+          "type": "item",
+          "label": "算力池",
+          "promoted": true
         },
         {
           "type": "group",
@@ -1108,8 +1096,8 @@
       "actualPath": "/compute/cluster",
       "search": "?q=v21&x=1",
       "hash": "#sec-a",
-      "crumb": "算力管理 / 集群管理",
-      "expectedCrumb": "算力管理/集群管理",
+      "crumb": "算力管理 / 集群管理 / 历史集群接入",
+      "expectedCrumb": "算力管理/集群管理/历史集群接入",
       "issues": [],
       "pass": true
     },
@@ -1653,7 +1641,7 @@
       "pass": true
     },
     "compute-groups": {
-      "role": "planner",
+      "role": "admin",
       "path": "/compute/groups",
       "actualPath": "/compute/groups",
       "issues": [],
@@ -1667,7 +1655,7 @@
       "pass": true
     },
     "compute-operations": {
-      "role": "planner",
+      "role": "admin",
       "path": "/compute/operations",
       "actualPath": "/compute/operations",
       "issues": [],
@@ -1725,64 +1713,64 @@
   "capacityFallback": {
     "found": true,
     "rowText": "line-ghost line-ghost · 2027/1/1 ~ 2027/2/1 - - 2027/1/1 ~ 2027/2/1 7,000 / 3,000 2,000 / 1,000 不可售 0 / 0 不可售（资格失效/维护） 详情 ⋯",
-    "pageText": "产能台账\n产能锁定\n容量管理\n产能台账\n按产线与时间窗展示可承诺、已锁定、剩余可售与保障缺口（输入/输出双维度，Token/s）；同一供给只计一份台账\n缓存压力测试\n锁定产能\n可承诺产能 (Token/s)\n0\n输入\n0\n输出\n已锁定产能 (Token/s)\n0\n输入\n0\n输出\n剩余可售 (Token/s)\n0\n输入\n0\n输出\n保障缺口 (Token/s)\n0\n输入\n0\n输出\n产线明细\n锁定记录\n变化趋势\n全部机型\n全部状态\n不可售（资格失效/维护）\n产线名称\t机型\t部署方式\t时间窗\t可承诺 输入 / 输出 (Token/s)\t已锁定 输入 / 输出\t可售输入 (Token/s)\t可售输出 (Token/s)\t保障缺口 输入 / 输出\t状态\t操作\n\nline-ghost\nline-ghost · 2027/1/1 ~ 2027/2/1\n\t-\t-\t2027/1/1 ~ 2027/2/1\t7,"
+    "pageText": "产能台账\n产能锁定\n容量管理\n产能台账\n按产线与时间窗展示可承诺、已锁定、剩余可售与保障缺口（输入/输出双维度，Token/s）；同一供给只计一份台账\n缓存压力测试\n锁定产能\n模拟环境 本页数据来自隔离模拟底座，非实机权威数据（A-CONTRACTS §6 证据口径）\n可承诺产能 (Token/s)\n0\n输入\n0\n输出\n已锁定产能 (Token/s)\n0\n输入\n0\n输出\n剩余可售 (Token/s)\n0\n输入\n0\n输出\n保障缺口 (Token/s)\n0\n输入\n0\n输出\n产线明细\n锁定记录\n变化趋势\n全部机型\n全部状态\n不可售（资格失效/维护）\n产线名称\t机型\t部署方式\t时间窗\t可承诺 输入 / 输出 (Token/s)\t已锁定 输入 / 输出\t可售输入 (Token/s)\t可售输出 (Token/s)\t保障缺口 输入 / 输出\t状态\t操作\n\nline-ghost\nline-ghost · "
   },
   "screenshots": [
     {
       "name": "legacy-ops-overview-admin.png",
-      "path": "/tmp/tf-v21-browser-shots/legacy-ops-overview-admin.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-ops-overview-admin.png"
     },
     {
       "name": "legacy-m2-capacity-planner.png",
-      "path": "/tmp/tf-v21-browser-shots/legacy-m2-capacity-planner.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-m2-capacity-planner.png"
     },
     {
       "name": "legacy-m3-charge-finance.png",
-      "path": "/tmp/tf-v21-browser-shots/legacy-m3-charge-finance.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-m3-charge-finance.png"
     },
     {
       "name": "legacy-m4-bill-finance.png",
-      "path": "/tmp/tf-v21-browser-shots/legacy-m4-bill-finance.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-m4-bill-finance.png"
     },
     {
       "name": "legacy-ent-bill-guosen.png",
-      "path": "/tmp/tf-v21-browser-shots/legacy-ent-bill-guosen.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/legacy-ent-bill-guosen.png"
     },
     {
       "name": "new-compute-centers-admin.png",
-      "path": "/tmp/tf-v21-browser-shots/new-compute-centers-admin.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/new-compute-centers-admin.png"
     },
     {
-      "name": "new-compute-operations-planner.png",
-      "path": "/tmp/tf-v21-browser-shots/new-compute-operations-planner.png"
+      "name": "new-compute-operations-admin.png",
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/new-compute-operations-admin.png"
     },
     {
       "name": "new-service-bindings-ops.png",
-      "path": "/tmp/tf-v21-browser-shots/new-service-bindings-ops.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/new-service-bindings-ops.png"
     },
     {
       "name": "viewport-1440-overview.png",
-      "path": "/tmp/tf-v21-browser-shots/viewport-1440-overview.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/viewport-1440-overview.png"
     },
     {
       "name": "viewport-768-centers.png",
-      "path": "/tmp/tf-v21-browser-shots/viewport-768-centers.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/viewport-768-centers.png"
     },
     {
       "name": "viewport-360-overview.png",
-      "path": "/tmp/tf-v21-browser-shots/viewport-360-overview.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/viewport-360-overview.png"
     },
     {
       "name": "viewport-360-drawer.png",
-      "path": "/tmp/tf-v21-browser-shots/viewport-360-drawer.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/viewport-360-drawer.png"
     },
     {
       "name": "enterprise-guosen-market.png",
-      "path": "/tmp/tf-v21-browser-shots/enterprise-guosen-market.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/enterprise-guosen-market.png"
     },
     {
       "name": "capacity-fallback-planner.png",
-      "path": "/tmp/tf-v21-browser-shots/capacity-fallback-planner.png"
+      "path": "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-qa/qa/v2.1/evidence/browser/capacity-fallback-planner.png"
     }
   ],
   "failures": [],

@@ -3,7 +3,8 @@
 QA 分支 `atorber/tf-v2.1-qa`。只改测试/夹具/脚本/证据目录，不改生产代码、不改 docs/v2.1 七册与 A-CONTRACTS、不碰 data/、不接真实机器/SSH/kubeconfig/凭据。
 
 - **第一批（验收体系与基线）**：基线 `main` @ `108833a` — 见 [`BASELINE.md`](BASELINE.md)。
-- **第二批（集成阶段验收）**：`main` @ `0961d83` 已合入本分支（merge `68c3918`）；A 契约 + B/E/D 集成已验收，C（`85af7c8`+`1eccab2`）未合入、F 未开始 — 见 [`QA-REPORT.md`](QA-REPORT.md) 与 [`DEFECTS.md`](DEFECTS.md)。同一验收追加真实 server 二进制独立复验（`v21qa` 11 PASS）与独立 D4 浏览器 93/93 断言（见 QA-REPORT §10）。
+- **第二批（集成阶段验收）**：`main` @ `0961d83` 已合入本分支（merge `68c3918`）；A 契约 + B/E/D 集成已验收。
+- **第三批（终验）**：`main` @ `d32c7f4` 已合入本分支（merge `76ba2db`）；A 契约 + B/E/C/D 集成 + F 前置接线 + 缺陷修复复验全部完成 — 见 [`QA-REPORT.md`](QA-REPORT.md) 与 [`DEFECTS.md`](DEFECTS.md)。v21qa 真实 server 二进制 **14/14**（含 D-DE-01/02 翻转断言）、C 集成 8/8、独立 D4 浏览器 **93/93**、B HTTP **47/47**、现行页 **24/24**。
 
 ## 阶段产物
 

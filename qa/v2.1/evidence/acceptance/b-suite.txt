@@ -11,4 +11,4 @@
 === RUN   TestR21_InventoryFiveBuckets
 --- PASS: TestR21_InventoryFiveBuckets (0.01s)
 PASS
-ok  	token-factory/acceptance/b	1.552s
+ok  	token-factory/acceptance/b	1.848s

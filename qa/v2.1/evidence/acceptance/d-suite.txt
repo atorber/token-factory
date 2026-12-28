@@ -1,5 +1,5 @@
 === RUN   TestDSurfaceHTTP
---- PASS: TestDSurfaceHTTP (0.24s)
+--- PASS: TestDSurfaceHTTP (0.29s)
 === RUN   TestDirectedDispatchGuards
 --- PASS: TestDirectedDispatchGuards (0.00s)
 === RUN   TestR24Normal
@@ -25,6 +25,6 @@
 === RUN   TestV2112SupplyVersionGateOnFault
 --- PASS: TestV2112SupplyVersionGateOnFault (0.00s)
 === RUN   TestDTrackWiringCoexists
---- PASS: TestDTrackWiringCoexists (0.15s)
+--- PASS: TestDTrackWiringCoexists (0.19s)
 PASS
-ok  	token-factory/acceptance/d	1.568s
+ok  	token-factory/acceptance/d	1.924s

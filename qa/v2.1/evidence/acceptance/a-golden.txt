@@ -1,4 +1,3 @@
-== V2.1 A 契约金标（TestGolden*，应有 7 条） ==
 === RUN   TestGoldenNoCrossSnapshotPeakStitching
 --- PASS: TestGoldenNoCrossSnapshotPeakStitching (0.00s)
 === RUN   TestGoldenExplicitZeroSellableNoFallback
@@ -14,54 +13,4 @@
 === RUN   TestGoldenC3IndependentParallelSameWindowAndOverlap
 --- PASS: TestGoldenC3IndependentParallelSameWindowAndOverlap (0.00s)
 PASS
-ok  	token-factory/internal/v21	0.413s
-金标通过/失败: PASS=7 FAIL=0
-== V2.1 契约常量/类型/敏感字段守卫 ==
-=== RUN   TestGoldenExplicitZeroSellableNoFallback
---- PASS: TestGoldenExplicitZeroSellableNoFallback (0.00s)
-=== RUN   TestGoldenStaleSupplyVersionRejected
---- PASS: TestGoldenStaleSupplyVersionRejected (0.00s)
-=== RUN   TestGoldenIneligibleAfterFault
---- PASS: TestGoldenIneligibleAfterFault (0.00s)
-=== RUN   TestGoldenSurplusGapClampedColumnar
---- PASS: TestGoldenSurplusGapClampedColumnar (0.00s)
-=== RUN   TestGoldenCumulativeJointFeasibleSet
---- PASS: TestGoldenCumulativeJointFeasibleSet (0.00s)
-=== RUN   TestGoldenC3IndependentParallelSameWindowAndOverlap
---- PASS: TestGoldenC3IndependentParallelSameWindowAndOverlap (0.00s)
-=== RUN   TestContractConstantsSanity
---- PASS: TestContractConstantsSanity (0.00s)
-=== RUN   TestContractTypesMarshalNoBareReservedWords
---- PASS: TestContractTypesMarshalNoBareReservedWords (0.00s)
-=== RUN   TestContractTypesRoundtrip
---- PASS: TestContractTypesRoundtrip (0.00s)
-PASS
-ok  	token-factory/internal/v21	5.126s
-== QA 夹具自检（backend/acceptance/qa/fixtures） ==
-?   	token-factory/acceptance/qa/browserseed	[no test files]
-=== RUN   TestR24InventorySumMatchesR21
---- PASS: TestR24InventorySumMatchesR21 (0.00s)
-=== RUN   TestR24DeviceAndLeaseCounts
---- PASS: TestR24DeviceAndLeaseCounts (0.00s)
-=== RUN   TestR24ClusterMembership
---- PASS: TestR24ClusterMembership (0.00s)
-=== RUN   TestR24OccupiedCardsMatchPlacements
---- PASS: TestR24OccupiedCardsMatchPlacements (0.00s)
-=== RUN   TestR24SupplyWindowsMatchLineCertification
---- PASS: TestR24SupplyWindowsMatchLineCertification (0.00s)
-=== RUN   TestR24CapacityPointNormal
---- PASS: TestR24CapacityPointNormal (0.00s)
-=== RUN   TestR24CapacityPointFault
---- PASS: TestR24CapacityPointFault (0.00s)
-=== RUN   TestR24C3DedupRule
---- PASS: TestR24C3DedupRule (0.00s)
-=== RUN   TestRentalCostSharesSumToTotal
---- PASS: TestRentalCostSharesSumToTotal (0.00s)
-=== RUN   TestIdentityFixturesPresent
---- PASS: TestIdentityFixturesPresent (0.00s)
-=== RUN   TestFaultModesFullyEnumerated
---- PASS: TestFaultModesFullyEnumerated (0.00s)
-PASS
-ok  	token-factory/acceptance/qa/fixtures	4.620s
-?   	token-factory/acceptance/qa/seed	[no test files]
-完成：金标 7/7 与夹具自检均通过（如上方无 FAIL）。
+ok  	token-factory/internal/v21	0.419s

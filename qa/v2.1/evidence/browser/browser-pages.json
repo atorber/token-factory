@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-28T15:33:59.794Z",
+  "generatedAt": "2026-12-28T17:20:13.884Z",
   "env": {
-    "base": "http://localhost:18790",
+    "base": "http://localhost:18786",
     "node": "v26.14.0",
     "platform": "darwin",
     "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -11,8 +11,8 @@
   "label": "页面点击 + HTTP 调用（D4，真实 headless Chrome）",
   "summary": {
     "total": 24,
-    "pass": 22,
-    "fail": 2,
+    "pass": 24,
+    "fail": 0,
     "skip": 0
   },
   "results": [
@@ -73,8 +73,8 @@
     {
       "id": "E2E.OVERVIEW",
       "name": "空库下 /overview 运营总览页可渲染（空数组不崩溃）",
-      "pass": false,
-      "detail": "bodyLen=0 hasTitle=false（空库 productsRanking/alerts/auditLogs 为 JSON null → 页面 .map 崩溃，缺陷 D-B-02）"
+      "pass": true,
+      "detail": "bodyLen=708 hasTitle=true（空库 productsRanking/alerts/auditLogs 为 JSON null → 页面 .map 崩溃，缺陷 D-B-02）"
     },
     {
       "id": "E2E.B.centers",
@@ -133,8 +133,8 @@
     {
       "id": "E2E.E.mockMark",
       "name": "E 产能台账页展示「模拟环境」标识",
-      "pass": false,
-      "detail": "mockMarker=false（B/D 页均展示模拟环境；E 台账页未见标识 → 缺陷 D-E-01）"
+      "pass": true,
+      "detail": "mockMarker=true（B/D 页均展示模拟环境；E 台账页未见标识 → 缺陷 D-E-01）"
     },
     {
       "id": "E2E.E.emptyState",
@@ -146,7 +146,7 @@
       "id": "E2E.E.permViewer",
       "name": "只读角色：台账可读、锁定产能写按钮隐藏",
       "pass": true,
-      "detail": "title=true hasLockBtn=false denied=false btns=[\"算力管理\",\"生产管理\",\"生产计划\",\"产能台账\",\"搜索\\n⌘K\",\"产能台账\",\"容量管理\",\"缓存压力测试\"]"
+      "detail": "title=true hasLockBtn=false denied=false btns=[\"算力池\",\"生产管理\",\"生产计划\",\"产能台账\",\"搜索\\n⌘K\",\"产能台账\",\"容量管理\",\"缓存压力测试\"]"
     },
     {
       "id": "E2E.E.permDeny",
@@ -161,18 +161,7 @@
       "detail": "denied=true"
     }
   ],
-  "failures": [
-    {
-      "id": "E2E.OVERVIEW",
-      "name": "空库下 /overview 运营总览页可渲染（空数组不崩溃）",
-      "detail": "bodyLen=0 hasTitle=false（空库 productsRanking/alerts/auditLogs 为 JSON null → 页面 .map 崩溃，缺陷 D-B-02）"
-    },
-    {
-      "id": "E2E.E.mockMark",
-      "name": "E 产能台账页展示「模拟环境」标识",
-      "detail": "mockMarker=false（B/D 页均展示模拟环境；E 台账页未见标识 → 缺陷 D-E-01）"
-    }
-  ],
+  "failures": [],
   "skips": [],
   "evidence": {
     "shots": [],
@@ -229,25 +218,25 @@
         "role": "platform_admin"
       },
       "center": {
-        "id": "center-ff8b5b72",
+        "id": "center-27f75df7",
         "code": "hz-01",
         "validate": 200,
-        "factory": "factory-5c64d298",
-        "pool": "pool-factory-5c64d298"
+        "factory": "factory-aa5dc6e9",
+        "pool": "pool-factory-aa5dc6e9"
       },
       "delivery": {
-        "id": "dlv-80605aac",
+        "id": "dlv-dbeb53bc",
         "accept": 200
       },
       "d": {
         "placement": {
           "status": 201,
-          "id": "lp-5f5c30f5",
+          "id": "lp-1ce93b48",
           "accept": 200
         },
         "binding": {
           "status": 201,
-          "id": "sb-14171a89",
+          "id": "sb-feb4a3fd",
           "probe": 200,
           "publish": 200,
           "finalStatus": "available"
