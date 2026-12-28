@@ -17,10 +17,13 @@
 | [M5 集成证据](evidence/M5-integration.md) | M5 最终 main、合并列表、接线/修复、最终验证数字与缺口归属 |
 | [M5 部署缺口逐项收口](evidence/M5-deploy-gap-closure.md) | 单机首期边界逐项裁定（首期外/已覆盖/阻塞）、legacy `/v1/batches` 与 `/v1/embeddings` 边界收口 |
 | [M5 延迟测量](evidence/M5-latency.md) | 上游耗时与网关附加延迟分离；50ms 目标未达标，241.6ms 原口径保留 |
+| [M5 延迟优化复核](evidence/M5-latency-opt.md) | 写路径/序列化/fsync 下界优化（合并后 main 复测数字；50ms 仍未达标，原口径保留） |
+| [M5-T16 收口证据](evidence/M5-T16-closure.md) / [契约补充](contracts/M5-T16-AMENDMENTS.md) | 受理归属快照、P/D/传输/混合分池分摊、历史归属、守恒（D1/D2 完成；D3 未落库登记） |
+| [M5 浏览器证据](acceptance/browser/M5-browser.md) | B1–B8 补齐（三渠道/终止/并发/月结/成本利润）、截图入库 `acceptance/browser/screenshots/` |
 
 ## 当前实施状态（本地 main）
 
-M0–M5 已完成本地集成（未推送远端）：M4 最终 main `eeb2fc6` → M5 checkpoint `ad42d3d` → QA 最终 `dd21888`（merge `5f67611`）→ M5 定稿提交。M5 验收（`backend/acceptance/m5/**`，`//go:build m5`）17 函数 / 23 叶全部通过（0 fail / 0 skip），M0–M4 回归全绿；T01–T20 **19 通过 / 1 部分（T16，因 D1/D2 缺口）/ 0 业务失败**。**50ms 网关附加延迟目标未达标**（M5 实测 p95 465ms；241.6ms 原端到端口径保留不改写），部署独立入口/`readyz`/告警/密钥引用/Mock 运行时注入、T16 D1/D2、D3、浏览器未覆盖项 B1–B8 等缺口如实登记在验收报告与集成证据中，不得宣称已支持。详见 [M5-ACCEPTANCE-REPORT.md](M5-ACCEPTANCE-REPORT.md) 与 [evidence/M5-integration.md](evidence/M5-integration.md)。
+M0–M5 已完成本地集成（未推送远端）：M4 最终 main `eeb2fc6` → M5 checkpoint `ad42d3d` → QA 最终 `dd21888`（merge `5f67611`）→ M5 定稿 `9f505ef` → **收口 checkpoint**（合并 T16 `2eb6719`、延迟优化 `2dc5784`、M4-UI `ff0701f`（含 `9923448`）、浏览器 QA `19cc6a3`、部署边界 `5f622f5`，无冲突；详见 `evidence/M5-integration.md` §9）。收口 checkpoint 复跑：`go build/vet` clean、`go test ./...`/`-race ./...` 0 失败、M0–M5 验收全绿（m5 17 函数/23 叶 0 fail/0 skip）、`web npm run build` PASS（70 modules）、浏览器 `run-m5.mjs` **55/55 PASS**。状态：T16 的 **D1/D2 已完成**（T16 矩阵待 QA 更新；D3 `ProfitView/ProfitLine` 仍未落库明确登记）；**50ms 网关附加延迟仍未达标**（优化后 main 复测非流式单飞附加 p50 88.0 / p95 260.8ms、流式 p95 70.9ms、并发 8/32 p95 3.0s/11.1s；批量行 p95 9.16ms 达标；M5-P 原数据与 241.6ms 原端到端口径保留不改写）；浏览器 B1–B7 已覆盖、B8 部分（正向 embeddings/batches 由 Go 验收）；部署独立入口/`readyz`/告警/密钥引用/运行时 Mock 等按 `M5-deploy-gap-closure.md` 列为单机首期外或后续演进（不宣称已支持）；后端独立列表端点（`/bill-periods`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations`）与 `bills` 的 `enterpriseId` 过滤仍缺，M4-UI 下钻下拉未暴露 T16 新维度。QA 最终验收矩阵/报告更新待合入后定稿；原 `M5-ACCEPTANCE-REPORT.md` 仍为 `dd21888` 基线记录（§11 补记）。详见 [M5-ACCEPTANCE-REPORT.md](M5-ACCEPTANCE-REPORT.md) 与 [evidence/M5-integration.md](evidence/M5-integration.md) §9。
 
 ## 设计依据
 

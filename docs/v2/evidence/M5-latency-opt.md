@@ -115,3 +115,21 @@ go test -tags=m3 -count=1 ./acceptance/perf -run TestM5Latency -v
 | `go test ./... -count=1` | PASS（全部含测试包 ok） |
 
 新增测试（`internal/store/m5_opt_test.go`）：`TestGroupCommitIdempotentAndReplay`（组提交多命令回执/重放/冲突/跨重启）、`TestGroupCommitCrashRecovery`（组提交 BeforeAppend/BeforeSync/AfterSync 子进程崩溃：未提交不报成功可重试、AfterSync 已提交可恢复且回执重放不重跑）、`TestGroupCommitFailureReportsNoSuccess`（写失败整组报错不落状态）、`TestDeltaWriteAmplificationBounded`（200 次追加后 journal delta 行 ≪ 全量 State，证明写放大 O(delta)）、`TestScrubKeepsLiveCredentialsButNotDisk`（原地 scrub 保留 live 凭据、日志/快照不落盘）。
+
+## 7. 集成复核（main 收口 checkpoint，2026-12-28）
+
+`atorber/tf-v2-m5-lat @ 2dc5784` 已合入 main（merge `87501a4`，与 T16 `2eb6719` 无冲突：`gateway/m3.go`/`m3_phase.go` 仅保留延迟优化单次 Read hunk，T16 未改 gateway）。main 上复跑 `go vet`/`go test`/`go test -race ./...` 全绿（-race 下 store 33.0s，对比合并前 54.3s）；T16 快照/成本/分析测试与 M0–M5 验收全绿。
+
+**`TestM5Latency` 在合并后 main 的非 `-race` 复测**（macOS Apple Silicon arm64，Go 1.24.3，真实 `store.Open` + 临时目录，命令 `go test -tags=m3 -count=1 -v ./acceptance/perf/... -run TestM5Latency`，总 392.2s）：
+
+| 场景 | 分支报告（2dc5784） | main 集成复测（本次） |
+|---|---|---|
+| 上游 0/50/200ms p50 | 注入精确 | 542ns / 51.05ms / 201.06ms |
+| 非流式单飞 0ms 附加（N=500） | p50 70.9 / p95 213.4 / p99 274.5ms，12.3 req/s | **p50 88.0 / p95 260.8 / p99 324.7ms（mean-added 101.3ms），9.9 req/s** |
+| 非流式单飞 200ms 附加（N=150） | p50 68.0 / p95 93.9 / p99 160.4ms | p50 76.6 / p95 106.7 / p99 192.9ms |
+| 流式单飞 0ms 附加（N=200） | p50 36.9 / p95 57.0 / p99 113.1ms，25.6 req/s | **p50 45.0 / p95 70.9 / p99 135.0ms，21.0 req/s** |
+| 非流式并发 8（N=800） | p50 565 / p95 2585ms，9.5 req/s | **p50 775.3ms / p95 3.006s / p99 3.093s，7.5 req/s** |
+| 非流式并发 32（N=800） | p50 1986 / p95 10125ms，10.2 req/s | **p50 2.433s / p95 11.138s / p99 11.810s，8.1 req/s** |
+| 批量行提交（N=1000） | p50 8.0 / p95 9.9 / p99 11.1ms，125.7 row/s | **p50 8.03 / p95 9.16 / p99 10.87ms，125.1 row/s 达标** |
+
+**复测判定**：数字与分支报告方向一致（同机负载/累计状态导致波动，以本次 main 复测为终稿口径）；相对 M5-P 基线仍有大幅下降（非流式单飞附加 p95 465→260.8ms / p50 217→88.0ms；流式 p95 207→70.9ms；并发 8 p95 4.8s→3.0s；并发 32 21.0s→11.1s；批量行 p95 32.1→9.16ms）。**50ms 附加延迟目标仍未达标**：非流式单飞 p95 260.8ms（≈5.2×预算），流式 p95 70.9ms 略高于 50ms（p50 45.0ms 已达）；批量行 p95 9.16ms 达标。**M5-P 原始测量（`evidence/M5-latency.md`）与 M3 原端到端 241.6ms 口径保留不改写**，本优化证据单列；残余主因仍是每请求 2 次 durable fsync 下界（≈8–10ms）+ 剩余 O(state) 全量解码/encode/raw-delta 扫描与单写者串行。

@@ -28,3 +28,10 @@
 ## 3. 结论
 
 浏览器 QA 证据覆盖企业月结关账金标、重关幂等、角色菜单与三渠道账户只读；**未覆盖**三渠道全链路、终止拒绝、并发变更旧保障、真实 Charge 喂线月结、财务关账写链逐页点击与内部抵消页面，且截图仅存 `/tmp` 不可追溯。上述缺口已逐条由后端 M5 验收（`backend/acceptance/m5/**`）或 M0–M4 回归覆盖；是否要求浏览器层补录由协调人决定，本目录不虚报已覆盖。
+
+## 4. 后续浏览器证据补齐（19cc6a3 合并后）
+
+`atorber/tf-v2-browser-qa @ 19cc6a3`（已合入 main）新增 `docs/v2/acceptance/browser/M5-browser.md` 并补齐本目录所列 B1–B8：
+
+- **已覆盖**：B1 三渠道全链路（API 写链 + 浏览器账户/用量/费用页面）、B2 终止后 `/v1/chat|embeddings|batches` 403 拒绝（API + 项目权益页）、B3 并发变更失败保留旧保障（API + 旧权益 active）、B4 真实 Charge→月结/关账/核销/发票/调整 + T14 金标浏览器渲染、B5 成本导入/分摊 2000:1000/期间关账/利润接口（页面渲染；利润页 D1 已由 `9923448`+`ff0701f` 修复，集合并在 main 重跑 `run-m5.mjs` **55/55 PASS**，利润页正常渲染、两张 profit 截图已替换为修复后画面）、B6 内部抵消对账页可见、B7 12 张截图入库 `docs/v2/acceptance/browser/screenshots/M5-*.jpg` + 轨迹 `web/tests/browser/run-m5.mjs`、B8 终止后 embeddings/batches 拒绝路径（正向由 Go 验收）。
+- **剩余**：B8 正向 embeddings/batches 无浏览器 UI（数据面契约）；B5 写链未逐按钮点击表单（真实 `/api/v2` 请求驱动 + 页面渲染）；后端独立列表端点（`/bill-periods`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations`）与 `bills` 的 `enterpriseId` 过滤仍缺（见 `M5-browser.md` §6）；下钻下拉未暴露 T16 新增维度。以 `M5-browser.md` 与 `docs/v2/evidence/M5-integration.md` 为准。

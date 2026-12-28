@@ -1,7 +1,7 @@
 # M5 集成验收（联验批次）· 最终定稿
 
-> 状态：**最终定稿**（QA 最终 `dd21888` 已合入 main；M5-D / M5-A / M5-P / 浏览器 QA / QA 验收矩阵全部就位，final main 全量复跑 PASS，T01–T20 19 通过 / 1 部分，缺口如实登记）。
-> 基线：M4 最终 main `eeb2fc6` → M5 阶段 1 checkpoint `ad42d3d` → QA 最终 `dd21888`（merge `5f67611`）→ 本证据定稿提交（最终 main HEAD 见 `git log -1` / 协调人回报）。
+> 状态：**M5 收口 checkpoint**（产品/架构评审缺口分支 T16 / 延迟优化 / M4-UI / M5 浏览器 QA / M5-D 已合入 main 并验证；QA 最终验收矩阵/报告更新待合入后定稿；§1–§8 为 QA `dd21888` 基线定稿，§9 为本次收口 checkpoint）。
+> 基线：M4 最终 main `eeb2fc6` → M5 阶段 1 checkpoint `ad42d3d` → QA 最终 `dd21888`（merge `5f67611`）→ 收口 checkpoint 提交（本证据定稿提交；最终 main HEAD 见 `git log -1` / 协调人回报）。
 > 约束：不新增 M6 功能、不引外部数据库/中间件/第三方 Go 依赖、不接审批/语义路由、不改 M0–M4 旧协议回归与 delta/压缩、不推送远端、不删 worktree、不碰仓库 `data/`。
 
 ## 1. 合并列表（均 `git merge --no-ff`，无冲突）
@@ -99,3 +99,72 @@ QA 在基线 `ad42d3d` 的复跑记录（保留不改写）：
 - 浏览器证据：`docs/v2/acceptance/browser/M4-M5-browser.md`、`web/tests/m5/README.md`。
 - 前序回归/口径：`docs/v2/acceptance/{m0,m1,m2,m3,m4}/M*-RESULTS.md`、`docs/v2/evidence/{M3-integration.md,M4-integration.md,M3-W-write-path.md}`。
 - README 链接：`docs/v2/README.md` 已更新 V2 当前状态与 M5 验收/证据链接。
+
+## 9. M5 收口 checkpoint（产品/架构评审缺口分支合并与验证）
+
+均以 `9f505ef` 为基、逐一 `git merge --no-ff` 合入 main，**无冲突**（T16 与 LAT 对 `gateway/m3*.go` 语义兼容：LAT 保留单次 Read hunk，T16 未改 gateway；`domain` 新增 omitempty 字段与 store scrub/delta 兼容；全量回归验证）。
+
+### 9.1 本次合并列表
+
+| 来源分支 / commit | 内容 | 合并提交 |
+|---|---|---|
+| `atorber/tf-v2-m5-t16` @ `2eb6719` | T16 收口：domain 受理快照字段、routing/m3integ 快照固化、costing P/D/transport/混合分池守恒、analytics 历史归属/unallocated、`M5-T16-AMENDMENTS.md`、`M5-T16-closure.md` | `e72b9ea` |
+| `atorber/tf-v2-m5-lat` @ `2dc5784` | 延迟优化：store 零拷贝 delta/原地 scrub/单次 marshal/去 Stat/组提交、pricing 单次快照复用、gateway 单次 Read；`M5-latency-opt.md` | `87501a4` |
+| `atorber/tf-v2-m4-ui` @ `ff0701f`（含 `9923448`） | M4-UI：利润/下钻单对象解析与移除 404 端点调用；Billing/EntConsole `bills/{id}` 包装对象/内嵌子资源/关账同步 200 | `bf0a2a3` |
+| `atorber/tf-v2-browser-qa` @ `19cc6a3` | M5 浏览器证据 B1–B8、12 张截图入库 `docs/v2/acceptance/browser/screenshots/M5-*.jpg`、种子扩展、`run-m5.mjs`、`M5-browser.md` | `281e9e7` |
+| `atorber/tf-v2-m5-deploy` @ `5f622f5` | 单机首期边界 §7/§8、`M5-deploy-gap-closure.md`、deploy/README、README | `c25bccc` |
+| 本次收口证据 | 复核日志/截图更新（2 张 profit 截图）、文档补记 | 本 checkpoint 提交（最终 main HEAD 见 `git log -1`） |
+
+### 9.2 main 复跑验证数字（全部 PASS / 0 fail / 0 skip）
+
+环境同上（macOS Apple Silicon arm64 · Go 1.24.3 · Node v26）。全部测试 `t.TempDir()`/临时库，未碰 `data/`。
+
+| 命令 | 结果 |
+|---|---|
+| `cd backend && go build ./... && go vet ./...` | PASS（clean，exit 0） |
+| `go test -count=1 ./...` | PASS（exit 0，全部包 ok，0 失败） |
+| `go test -race -count=1 ./...` | PASS（exit 0，全部包 ok，0 失败；store 33.0s，较合并前 54.3s 下降） |
+| `go test -race -count=1 -tags=m0 ./acceptance/m0/...` | PASS（44.4s，0 失败） |
+| `go test -race -count=1 -tags=m1 ./acceptance/m1/...` | PASS（54.5s，0 失败） |
+| `go test -race -count=1 -tags=m2 ./acceptance/m2/...` | PASS（6.4s，0 失败） |
+| `go test -race -count=1 -tags=m3 ./acceptance/m3/...` | PASS（5.8s，0 失败） |
+| `go test -race -count=1 -tags=m4 ./acceptance/m4/...` | PASS（7.1s，32 顶层函数 + 22 子测试，0 失败 / 0 跳过） |
+| `go test -race -count=1 -tags=m5 ./acceptance/m5/...` | PASS（10.7s，17 函数 / 23 叶 / 0 失败 / 0 跳过） |
+| 定向 `-race` T16/LAT/M5-A 单测 | PASS：routing `TestT16AcceptanceSnapshotFrozenAcrossSalesReassignAndLineRename`（1.5s）；costing 5 个 T16 测试（2.6s）；analytics `TestT16HistoricalSalesLineMachineTopologyAndUnallocated`（1.6s）；m3integ 7 函数含 T16/D2/V1Embeddings/LegacyBatch（3.6s）；store `TestGroupCommitIdempotentAndReplay` / `CrashRecovery`(3 子) / `FailureReportsNoSuccess` / `DeltaWriteAmplificationBounded` / `TestScrubKeepsLiveCredentialsButNotDisk`（6.2s） |
+| `cd web && npm install && npm run build` | PASS：tsc + vite，70 modules，JS 666.81KB（gzip 171.88KB） |
+| 浏览器复跑（合并后 main，临时种子 + 18080 + `web/dist`） | `node web/tests/browser/run-m5.mjs` → **55/55 PASS，0 FAIL**；B1–B7 接口与 11 页面 + admin 越权断言通过；利润/下钻页面无 `Cannot read properties` 报错，正常渲染 |
+| `TestM5Latency`（合并后 main，非 `-race`，392.2s） | PASS：详见 §9.4 与 `M5-latency-opt.md` §7 |
+
+### 9.3 T16 收口状态
+
+- **D1（P/D/transport 分池 + 混合线 QA/actualConsumed 权重 + 守恒/failureLoss）已完成**：`costing` 按阶段/角色/资源快照分池，P300+D150+T60=510 守恒、failureLoss 120 保留；QA factorA/B/C 180/120 与 engineActual 225/75 通过；跨机型不重复。
+- **D2（销售调岗/产线改名历史归属快照）已完成**：Request 受理快照固化（`salesId/customerId/channel/lineId/lineName/machineModel/topology/resourceGroupId/resourceBatchId/policyVersion` 等，`M5-T16-AMENDMENTS.md`）；调岗/改名后历史 Request/分摊/下钻不变；旧数据缺快照归 `unallocated` 不回填；analytics `/profits/drill` 支持 sales/customer/channel/line/machine/topology/stageRole/contract/policy/time 等维度。
+- **D3 `ProfitView/ProfitLine` 落库 + `DemandSupply` 仍未实现**（`/api/v2/profits` 查询时计算，`DemandSupply` 冻结占位），明确登记、不宣称已支持；不阻塞 T16 守恒/历史归属断言。
+- **T16 矩阵更新待后续 QA 最终验收**：当前收口预期 T16 的 D1/D2 缺口关闭（D3 作为登记残余）；`M5-ACCEPTANCE-REPORT.md` 仍为 QA `dd21888` 基线（T16 部分覆盖），由后续 QA commit 更新后合并定稿。
+- 风险/限制：混合线 `actualConsumed` 由分摊请求可选字段提供，尚无引擎遥测采集；`resourceBatchId` 取 M1 `Allocation.DeliveryID`；单期间分摊/关账口径不变；下钻 period 过滤沿用既有语义。
+
+### 9.4 延迟优化复核与 50ms 结论（原口径保留）
+
+- **原 M5-P 数据（`docs/v2/evidence/M5-latency.md`）与 M3 241.6ms 端到端口径保留不改写**；M5-lat 作为独立优化证据（`M5-latency-opt.md`）。
+- **合并后 main 复测 `TestM5Latency`**（非 `-race`，`t.TempDir()`；本次实测，分支报告数字保留在 `M5-latency-opt.md` §4/§7）：
+  - 上游延迟注入：0/50/200ms p50 = 542ns / 51.05ms / 201.06ms。
+  - 非流式单飞 0ms 附加（N=500）：**p50 88.0 / p95 260.8 / p99 324.7ms**，mean-added 101.3ms，吞吐 9.9 req/s（M5-P 基线 217 / 465 / 607ms，4.3 req/s；改善约 -59% p50 / -44% p95 / -47% p99，吞吐 2.3×）。
+  - 非流式单飞 200ms 附加（N=150）：p50 76.6 / p95 106.7 / p99 192.9ms（基线 110 / 187.6 / 353.2ms）。
+  - 流式单飞 0ms 附加（N=200）：**p50 45.0 / p95 70.9 / p99 135.0ms**，吞吐 21.0 req/s（基线 115 / 207 / 306ms，8.3 req/s）。
+  - 并发 8（N=800）：p50 775.3ms / **p95 3.006s** / p99 3.093s，7.5 req/s（基线 p95 4.8s，3.8 req/s）。
+  - 并发 32（N=800）：p50 2.433s / **p95 11.138s** / p99 11.810s，8.1 req/s（基线 p95 21.0s，3.6 req/s）。
+  - 批量行提交（N=1000）：p50 8.03 / **p95 9.16** / p99 10.87ms，125.1 row/s（基线 p95 32.1ms，56.2 row/s）**达标**。
+- **50ms 附加延迟结论（单列）**：**仍未达标**——非流式单飞 p95 260.8ms（≈5.2×预算；p50 88.0ms 仍 >50ms），流式 p95 70.9ms 略高于 50ms（p50 45.0ms 达标），批量行 p95 9.16ms 达标；并发尾部已减半但单写者串行 + 状态增长仍高（3.0s/11.1s）。根因残余：每请求 2 次 durable fsync（本机下界 ≈8–10ms）+ 剩余 O(state) 全量解码/encode（`store.current()` 约 8 次/请求、`publish` 2× encode、raw-delta 扫描）+ 累计状态增长。不得写成已达标。
+- 写路径基线：上一轮 QA（`dd21888`）记录 M4 bill-close p95 38.97ms / cost-import p95 44.94ms、M3-W 推理 p95 73.56ms / 批量 p95 21.94ms；本次收口复测（store race 54.3→33.0s、全量测试大幅提速）显示无退化方向，但本轮未单独重跑 `TestM3/M4WritePathBaseline`（如需终稿数值由 QA 或后续补跑；既有结论保留）。
+
+### 9.5 浏览器 / M4-UI / 部署边界复核
+
+- **浏览器（`M5-browser.md` + `run-m5.mjs`）**：B1–B7 已覆盖（三渠道写链/流水/用量/费用、终止后 `/v1` 三端点 403、并发变更旧保障、真实 Charge 喂线月结 T14 金标 65000/35000/8000/108000 + 重关/核销/发票/调整、成本导入/分摊 2000:1000/期间关账/利润接口、内部抵消对账页、12 张截图入库约 860KB + traceId/Idempotency-Key 轨迹）；**B8 部分**（终止拒绝路径已验，正向 embeddings/batches 无浏览器 UI，由 Go 验收覆盖）。合并后 main 重跑 `run-m5.mjs` 55/55 PASS；`M5-finance-profit.jpg`/`M5-owner-profit.jpg` 已替换为修复后截图。
+- **M4-UI 修复（`9923448`+`ff0701f`）**：`/profits`、`/profits/drill` 按单对象解析并移除 `/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations` GET 调用；`bills/{id}` 按 `{bill,lines,offsets,payments,invoices,adjustments}` 解析，移除不存在的 `/bills/{id}/lines|payments|invoices` 与 `/bill-periods` 调用，关账按同步 200 `{status:"completed",bill}` 处理；`npm run build` PASS，浏览器 55/55 PASS。
+- **仍缺（后端，如实记录）**：无独立 `GET /api/v2/bill-periods`、`/bills/{id}/lines|payments|invoices`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations` 列表端点；`GET /api/v2/bills` 不支持 `enterpriseId` 过滤（仅 period/contractId/status）；M4-UI 下钻下拉仅列 `bucket/resourceBatch/resourceGroup`，未暴露 T16 新增维度（后端已支持，归 UI 后续小改）；B5 写链经真实 `/api/v2` 请求而非逐按钮点击页面表单。
+- **M5-D 单机首期边界（`M5-deploy-gap-closure.md`/`DEPLOYMENT-CONTRACT.md` §7–§8）**：B1–B9（独立 cmd 入口/`/readyz`/告警/密钥引用/运行时 Mock/固定时钟/CORS/跨进程快照/多进程单写 store）为单机首期外或后续演进，代码未实现（不宣称支持）；B10–B16（备份恢复/旧库只读禁 apply/生产拒启/demo 种子/性能夹具/浏览器种子/数据隔离）已覆盖；L1 legacy `/v1/batches` 仅受理侧闭环（不落 Usage/Charge/Ledger），L2 行级计量/取消/重试/权限下载由 `/api/v2/batches` 覆盖，L3 `/v1/embeddings` 统一链路全步骤覆盖；M5-G7 embeddings legacy 回退仍为残余覆盖项。
+- **既有其它缺口不变**：D3 不落库；N1 浏览器 B8 部分/B5 表单点击；M5-G1 延迟未达标；M5-G3 部署缺口；M5-G5 轨迹持久化（B7 已入库截图与轨迹，长期证据规范仍可继续完善）；M5-G7。
+
+### 9.6 下一步
+
+- 协调人转 QA M5 更新验收矩阵/报告（T16 通过/残余 D3、延迟新数字与 50ms 仍不达标结论、浏览器/UI 复验、部署/legacy 边界），合并 QA 最终 commit 后定稿 `docs/v2/M5-ACCEPTANCE-REPORT.md`、本证据与 `docs/v2/README.md`。

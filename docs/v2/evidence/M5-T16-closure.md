@@ -77,3 +77,9 @@
 4. **resourceBatchId 口径**：取 M1 `Allocation.DeliveryID`（同资源组多交付时按 ID 排序取首个）；如需底座外部批次号（`Delivery.ExternalID`）可由后续契约补充映射，不改写既有快照。
 5. **多期间分摊/关账**：本轮保持既有单期间口径；`allocate` 仍限制同一成本期间不可重复分摊；`close` 的 productionCost 沿用既有跨条目汇总逻辑（未改共享语义）。如后续需要多期间隔离的 unitCost，建议在集成口独立评估。
 6. **下钻 period 过滤**：沿用既有 `/profits/drill` 口径（成本条目按当前维度汇总；Revenue 按 period 过滤）；本轮未改变既有过滤语义，多期间下钻如需严格按期间切分需另立契约。
+
+## 7. 集成复核（main 收口 checkpoint）
+
+- `atorber/tf-v2-m5-t16 @ 2eb6719` 已合入 main（merge `e72b9ea`，与并行的延迟优化 `2dc5784` 无冲突；`gateway/m3*.go` 0 改动，`m3integ.New` 的 `routing.WithAttributionReader(d.Store)` 保留）。
+- main 复跑：`go build ./...` / `go vet ./...` clean；`go test ./...` 与 `go test -race ./...` exit 0 无失败；T16 新增测试全部 PASS（`routing` 1.5s、`costing` 5 测试 2.6s、`analytics` 1.6s、`m3integ` T16+既有 7 函数 3.6s，`-race`）；M0–M5 验收套件全绿（m4 7.1s、m5 10.7s，17 函数/23 叶 0 fail/0 skip）。
+- 结论：D1（P/D/transport 分池 + 混合线 QA/actualConsumed 权重 + 守恒/failureLoss）与 D2（受理快照固化 + 历史归属 + 旧数据 unallocated 不回填）已完成；D3 `ProfitView/ProfitLine` 仍不落库、`DemandSupply` 占位（明确登记，不宣称已支持）。T01–T20 中 T16 的矩阵更新由后续 QA 最终验收完成（预期 D1/D2 缺口关闭；D3 作为明确登记的残余项，不阻塞 T16 守恒/历史归属断言）。

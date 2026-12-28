@@ -91,13 +91,19 @@ cd web/tests/browser && node run-m5.mjs   # 55/55 PASS，结果落 /tmp/tf-v2-m5
 
 | # | 严重级 | 归属 | 复现 / 期望 | 实际 | 文件 |
 |---|---|---|---|---|---|
-| D1 | **中** | 前端 M4-UI | 打开「利润与多维下钻」页应展示经营视图（收入/L1/L2/L3/毛利/下钻/缓存偏差/末期调整） | 页面报 `⚠️ Cannot read properties of undefined (reading '0')`：前端用 `m4List` 期望 `{items:[]}`，但后端 `/api/v2/profits` 返回单对象（`period,revenue,…`）、`/api/v2/profits/drill` 返回 `{dimension,period,totals,rows,cacheDeviations}`；另 `/api/v2/cache-deviations`、`/api/v2/final-adjustments` 后端 404（未注册）。接口数据本身正确（`GET /api/v2/profits?period=2026-01` 200 返回 108000/105000） | `web/src/m4/CostProfitPages.tsx:251-255`（`m4List(...).items[0]`）；`backend/internal/analytics/handlers.go`（单对象响应） |
+| D1 | **中**（**main 已修复**） | 前端 M4-UI | 打开「利润与多维下钻」页应展示经营视图（收入/L1/L2/L3/毛利/下钻/缓存偏差/末期调整） | 本轮录制时页面报 `⚠️ Cannot read properties of undefined (reading '0')`（`m4List` 期望 `{items:[]}` 而后端 `/profits`、`/profits/drill` 为单对象；`/cache-deviations`、`/final-adjustments` 后端 404）。**修复**：`9923448` 改为单对象解析并移除 404 调用；`ff0701f` 同步修正 `bills/{id}` 包装对象/内嵌子资源/关账同步 200 与移除不存在的子资源调用（见 §6 集成复核） | `web/src/m4/CostProfitPages.tsx`、`web/src/m4/SettlementBillPages.tsx`、`web/src/m4/EnterpriseConsolePages.tsx` |
 
 未发现后端 M3/M4/M5 验收阻断缺陷；M3 D1（终止未失效权益）与 M4 D1（finance 缺 bill.read）均已在 main 修复，本轮复验通过。
 
 ## 5. 未覆盖 / 说明
 
 - B5 写链（导入/分摊/期间关账/支付/发票/调整）以真实 `/api/v2` 请求驱动并逐项断言，页面仅验证数据渲染与“显示金额”开关（未逐按钮点击页面写表单）；页面写动作的后端入口与权限已由上述请求覆盖。
-- 利润页因 D1 未渲染数据（API 层已断言）。
+- 利润页本轮录制时因 D1 未渲染数据（API 层已断言）；D1 已由 main `9923448` 修复，并在 M5 收口 checkpoint 重新跑通浏览器脚本（55/55 PASS，利润页正常渲染，见 §6）；`M5-finance-profit.jpg`、`M5-owner-profit.jpg` 已替换为修复后截图。
 - B8 正向 embeddings/batches 无浏览器面（数据面契约，Go 验收覆盖）。
 - 演示模式下 admin 因 `legacyReadActions` 只读可见部分 M4 菜单（属 M0 演示种子设计，无写动作；写操作 403 已验）。
+
+## 6. 集成复核补记（M5 收口 checkpoint）
+
+- **D1 修复并入 main**：`9923448`（`web/src/m4/CostProfitPages.tsx`）将 `/api/v2/profits` 与 `/api/v2/profits/drill` 改为 `m4Get` 单对象解析（`ProfitPayload`/`DrillPayload`，缓存偏差取 `drill.cacheDeviations`），移除不存在的 `/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations` GET 调用；`ff0701f` 修正 `BillingPage`/`EntConsolePage` 对 `GET /api/v2/bills/{id}` 包装对象 `{bill,lines,offsets,payments,invoices,adjustments}` 的解析、移除 `/bills/{id}/lines|payments|invoices` 与 `/bill-periods` 的 404 调用，并将关账按同步 200 `{status:"completed",bill}` 处理（仅非 completed 才轮询 `/operations/{id}`）。
+- **构建与浏览器复核**：main 合并后复跑 `cd web && npm install && npm run build` **PASS**（tsc + vite，70 modules，JS 666.81KB / gzip 171.88KB）；并以同一 Go 种子（临时库，端口 18080，`WEB_DIST_DIR=web/dist`）在合并后的 main 上重跑 `cd web/tests/browser && node run-m5.mjs` → **SUMMARY passed=55/55（0 FAIL）**，B1–B7 接口与 11 个角色页面 + admin 越权断言全部 PASS；`m5-finance-profit` / `m5-owner-profit` 页面文本无 `Cannot read properties` 报错，利润视图/下钻正常渲染；两张截图已用本次结果替换为修复后画面（其余截图保留原分支录制）。
+- **未重新录制/剩余缺口（如实记录）**：三渠道/月结/成本/对账截图未逐张重拍（API 断言与页面渲染在本次 55/55 中复验）；B5 写链仍以真实 `/api/v2` 请求驱动（未逐按钮点击页面写表单）；后端无独立 `GET /api/v2/bill-periods`、`/bills/{id}/lines|payments|invoices`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations` 列表端点；`GET /api/v2/bills` 仅支持 `period/contractId/status`，不支持 `enterpriseId` 过滤（前端已不再调用不存在的端点）；T16 已让 `/api/v2/profits/drill` 后端支持 `sales/customer/channel/line/machine/topology/stageRole/contract/policy/time` 等维度，但当前 M4-UI 下钻下拉仍只列出 `bucket/resourceBatch/resourceGroup`（UI 尚未暴露 T16 新维度，归 UI 后续小改）；B8 正向 embeddings/batches 无浏览器 UI 面（数据面 Go 验收覆盖）。
