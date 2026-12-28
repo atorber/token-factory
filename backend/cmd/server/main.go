@@ -24,6 +24,7 @@ import (
 	"token-factory/internal/domain"
 	"token-factory/internal/gateway"
 	"token-factory/internal/identity"
+	"token-factory/internal/inventory"
 	"token-factory/internal/m3integ"
 	"token-factory/internal/metering"
 	"token-factory/internal/migration"
@@ -163,6 +164,21 @@ func run() (result error) {
 	costingSvc := costing.New(st, svc, st, st, costing.WithAuthenticator(mgr))
 	analyticsSvc := analytics.New(st, svc, analytics.WithAuthenticator(mgr))
 
+	// V2.1 phase-B (中心与节点) module assembly — the physical-supply vertical
+	// slice. Its aggregate image persists through the shared single-writer store
+	// (opaque `inventory` blob: same WAL/journal/recovery as M0–M4, additive and
+	// read-compatible with legacy V2.0 state.json; no auto-seed, old data is
+	// never upgraded or rewritten on open). Authorization reuses the identity
+	// policy engine (default-deny), subject resolution reuses the shared JWT
+	// manager, and routes mount via Server.RoutesWith per A-CONTRACTS §4.
+	invStore, err := inventory.NewPersistentStore(inventory.NewPlatformPersister(st))
+	if err != nil {
+		return err
+	}
+	invSvc := inventory.New(invStore,
+		inventory.IdentityAuthorizer{Authz: svc},
+		inventory.WithSubjectResolver(svc.SubjectFromRequest))
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := wk.Start(ctx)
@@ -174,7 +190,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}

@@ -50,6 +50,15 @@ type State struct {
 	Ledger           []domain.LedgerEntry         `json:"ledger"`
 	Alerts           []domain.Alert               `json:"alerts"`
 	AuditLogs        []domain.AuditLog            `json:"auditLogs"`
+
+	// Inventory is the V2.1 phase-B physical-supply aggregate image
+	// (中心/工厂/池/交付批次/节点/设备/租约/投建草稿). It is kept as an opaque
+	// JSON blob so the store package stays dependency-free of the inventory
+	// module (avoids a store<->inventory import cycle); the inventory module is
+	// solely responsible for encode/decode. The field is additive and omitted
+	// when empty, so legacy V2.0 state.json stays readable and is never rewritten
+	// or upgraded on open. It is only written when the inventory module commits.
+	Inventory json.RawMessage `json:"inventory,omitempty"`
 }
 
 // PersistedState mirrors State but keeps secret hashes when saving/loading JSON.

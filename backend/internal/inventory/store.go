@@ -54,6 +54,7 @@ type Store struct {
 	live     *State
 	receipts map[string]receiptEntry // scope+NUL+key -> {digest, result}
 	hook     FaultHook
+	persist  Persister
 	stopped  error
 }
 
@@ -68,6 +69,25 @@ func NewStoreWith(st *State) *Store {
 		st = newState()
 	}
 	return &Store{live: st, receipts: map[string]receiptEntry{}}
+}
+
+// NewPersistentStore builds a Store whose commits write through to the given
+// durable single-writer sink (shared WAL/journal/recovery with M0–M4) and whose
+// initial image is loaded from it. A nil Persister yields a plain in-memory
+// store (unit/acceptance fixtures). Load errors are returned so callers fail
+// fast at assembly time rather than silently starting empty.
+func NewPersistentStore(p Persister) (*Store, error) {
+	st := NewStore()
+	if p == nil {
+		return st, nil
+	}
+	if img, err := p.Load(); err != nil {
+		return nil, err
+	} else if img != nil {
+		st.live = img
+	}
+	st.persist = p
+	return st, nil
 }
 
 // SetFaultHook installs the write-fault injection knob (used by V21-01).
@@ -122,6 +142,15 @@ func (s *Store) Commit(ctx context.Context, op Operation, fn func(*State) (Resul
 			if err := s.hook(stage); err != nil {
 				return empty, errors.Join(ErrWriteFault, err)
 			}
+		}
+	}
+	// Durable single-writer sink: persist the next image BEFORE the live image is
+	// swapped. If the durable write fails the commit aborts and the live image is
+	// left untouched, so the in-memory view can never diverge from durable state
+	// (no orphan, no lost write).
+	if s.persist != nil {
+		if err := s.persist.Save(next); err != nil {
+			return empty, errors.Join(ErrUnavailable, err)
 		}
 	}
 	s.live = next
