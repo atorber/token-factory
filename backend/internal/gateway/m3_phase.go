@@ -80,6 +80,14 @@ func (g *Gateway) serveM3ChatPhased(w http.ResponseWriter, r *http.Request, key 
 	g.st.Read(func(st *store.State) {
 		siID, contractID, customerID = m3ServiceItem(st, sku)
 	})
+	// 准入收口（M2-B D1 撤销即时生效）：路由商品仍 active，但其 M2 服务项已
+	// 终止/失效（terminate→superseded、替换→superseded）时拒绝新增调用，不落入
+	// 路由/计量/扣款，也不产生 Request/Charge/Usage。
+	if siID == "" {
+		w.Header().Set("X-Request-Id", reqID)
+		writeOpenAIError(w, http.StatusForbidden, "service item is not active (contract terminated or superseded)", "service_item_unavailable")
+		return true
+	}
 
 	// Rate limiting first (no state change; rejected requests never commit).
 	if key != nil {

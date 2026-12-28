@@ -23,6 +23,7 @@ import (
 
 	"token-factory/internal/accounts"
 	"token-factory/internal/batch"
+	"token-factory/internal/commerce"
 	"token-factory/internal/domain"
 	"token-factory/internal/metering"
 	"token-factory/internal/platform"
@@ -362,6 +363,11 @@ func RegisterQuotaGrants(mux *http.ServeMux, raw *store.Store, authz platform.Au
 				}
 				for _, q := range m2.Quotas {
 					if tenantID != "" && projectTenant[q.ProjectID] != tenantID {
+						continue
+					}
+					// 终止/替换后权益与额度已置 expired，仅返回仍可消费的有效额度
+					// (commerce.QuotaEffective: status == active；终态/失效即时不上报).
+					if !commerce.QuotaEffective(q) {
 						continue
 					}
 					items = append(items, q)

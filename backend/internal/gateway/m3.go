@@ -111,6 +111,12 @@ func (g *Gateway) serveM3ChatStepwise(w http.ResponseWriter, r *http.Request, ke
 	g.st.Read(func(st *store.State) {
 		siID, contractID, customerID = m3ServiceItem(st, sku)
 	})
+	// 准入收口（M2-B D1 撤销即时生效）：M2 服务项已终止/失效时拒绝新增调用。
+	if siID == "" {
+		w.Header().Set("X-Request-Id", reqID)
+		writeOpenAIError(w, http.StatusForbidden, "service item is not active (contract terminated or superseded)", "service_item_unavailable")
+		return true
+	}
 
 	// 1. Budget pre-hold (Accountant.Hold) — best-effort estimate from the pure
 	// pricer on the estimated input tokens; 0/no account skips the hold.
