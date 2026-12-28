@@ -272,6 +272,8 @@ func (s *Service) handleReserve(w http.ResponseWriter, r *http.Request) {
 		WindowEnd     string `json:"windowEnd"`
 		InputTps      int64  `json:"inputTps"`
 		OutputTps     int64  `json:"outputTps"`
+		LineID        string `json:"lineId"`        // optional: bind to one stable supply (supplyId)
+		SupplyVersion string `json:"supplyVersion"` // optional: previewed supply version, re-verified in-commit
 		Reason        string `json:"reason"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
@@ -296,6 +298,18 @@ func (s *Service) handleReserve(w http.ResponseWriter, r *http.Request) {
 	op := platform.Operation{Scope: "planning:reservation:" + subject + ":POST", Key: idemKey, PayloadDigest: digest}
 
 	m1 := s.readM1()
+	// An idempotent replay returns the stored receipt without re-running the
+	// command, so the previewed supply version is re-verified up front as well
+	// (permission is re-verified by s.require); the in-commit check still runs
+	// for every first execution.
+	if req.LineID != "" && req.SupplyVersion != "" {
+		var m2 domain.M2State
+		s.db.ReadM2(func(st domain.M2State) { m2 = st })
+		if rej := rejectStale(req.SupplyVersion, deriveWriteSupply(&m2, m1, req.LineID, req.WindowStart, req.WindowEnd)); rej != nil {
+			writeResult(w, rejectionResult(rej, traceID), nil)
+			return
+		}
+	}
 	res, err := s.db.CommitM2(r.Context(), op, func(st *domain.M2State, tx platform.Tx) (platform.Result, error) {
 		ident := tx.Identity()
 		if !authorizeState(*ident, subject, "reservation.write", factoryScope()) {
@@ -311,17 +325,22 @@ func (s *Service) handleReserve(w http.ResponseWriter, r *http.Request) {
 			InputTps:      req.InputTps,
 			OutputTps:     req.OutputTps,
 		}}
-		reservations, touched, conflict, err := s.reserveCore(st, m1, subject, now, reqs)
+		reservations, touched, rej, err := s.reserveCoreBound(st, m1, subject, now, []reserveRequest{{
+			req:           reqs[0],
+			lineID:        req.LineID,
+			supplyVersion: req.SupplyVersion,
+		}})
 		if err != nil {
 			return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(errorBody(CodeInvalidArgument, err.Error(), traceID, false, nil))}, nil
 		}
-		if conflict != nil {
-			return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(errorBody(CodeCapacityConflict, "产能不足，最早冲突窗口", traceID, false, conflictDetails(conflict)))}, nil
+		if rej != nil {
+			return rejectionResult(rej, traceID), nil
 		}
 		for _, rv := range reservations {
 			if before[rv.ID] {
 				continue
 			}
+			version, eligible := ReservationSupply(st, m1, rv)
 			tx.Emit(event(platform.Event{Type: "ReservationLocked", Payload: marshalBody(map[string]any{
 				"contractId":      rv.ContractID,
 				"serviceItemId":   rv.ServiceItemID,
@@ -329,16 +348,14 @@ func (s *Service) handleReserve(w http.ResponseWriter, r *http.Request) {
 				"windowEnd":       rv.WindowEnd,
 				"lockedInputTps":  rv.LockedInputTps,
 				"lockedOutputTps": rv.LockedOutputTps,
+				"supplyVersion":   version,
+				"eligible":        eligible,
 			})}, rv.ID, rv.Version, now, traceID))
 		}
 		for _, l := range touched {
-			tx.Emit(event(platform.Event{Type: "CapacityLocked", Payload: marshalBody(map[string]any{
-				"lineId":            l.LineID,
-				"windowStart":       l.WindowStart,
-				"windowEnd":         l.WindowEnd,
-				"reservedInputTps":  l.ReservedInputTps,
-				"reservedOutputTps": l.ReservedOutputTps,
-			})}, l.ID, l.Version, now, traceID))
+			payload := ledgerEventPayload(st, m1, l)
+			payload["reservedInputTps"], payload["reservedOutputTps"] = l.ReservedInputTps, l.ReservedOutputTps
+			tx.Emit(event(platform.Event{Type: "CapacityLocked", Payload: marshalBody(payload)}, l.ID, l.Version, now, traceID))
 		}
 		target := ""
 		if len(reservations) > 0 {
@@ -484,9 +501,11 @@ func (s *Service) handleMoveReservation(w http.ResponseWriter, r *http.Request) 
 	}
 	id := r.PathValue("id")
 	var req struct {
-		WindowStart string `json:"windowStart"`
-		WindowEnd   string `json:"windowEnd"`
-		Reason      string `json:"reason"`
+		WindowStart   string `json:"windowStart"`
+		WindowEnd     string `json:"windowEnd"`
+		SupplyVersion string `json:"supplyVersion"` // optional: previewed supply version of the target window
+		LineID        string `json:"lineId"`        // optional: migrate to another stable supply (supplyId)
+		Reason        string `json:"reason"`
 	}
 	if err := decodeStrict(r, &req); err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "请求体非法或含未知字段", newTrace(), false, nil)
@@ -519,26 +538,25 @@ func (s *Service) handleMoveReservation(w http.ResponseWriter, r *http.Request) 
 		}
 		now := s.clock()
 		beforeRes := st.Reservations[idx]
-		moved, touched, conflict, err := s.moveCore(st, m1, id, subject, now, req.WindowStart, req.WindowEnd)
+		moved, touched, rej, err := s.moveCore(st, m1, id, subject, now, req.WindowStart, req.WindowEnd, req.SupplyVersion, req.LineID)
 		if err != nil {
 			return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(errorBody(CodeInvalidArgument, err.Error(), traceID, false, nil))}, nil
 		}
-		if conflict != nil {
-			return platform.Result{Status: http.StatusUnprocessableEntity, Body: marshalBody(errorBody(CodeCapacityConflict, "产能不足，移动失败保留旧分配", traceID, false, conflictDetails(conflict)))}, nil
+		if rej != nil {
+			return rejectionResult(rej, traceID), nil
 		}
+		version, eligible := ReservationSupply(st, m1, moved)
 		tx.Emit(event(platform.Event{Type: "ReservationMoved", Payload: marshalBody(map[string]any{
 			"reservationId": moved.ID,
 			"fromSliceIds":  beforeRes.SliceIDs,
 			"toSliceIds":    moved.SliceIDs,
+			"supplyVersion": version,
+			"eligible":      eligible,
 		})}, moved.ID, moved.Version, now, traceID))
 		for _, l := range touched {
-			tx.Emit(event(platform.Event{Type: "CapacityLocked", Payload: marshalBody(map[string]any{
-				"lineId":            l.LineID,
-				"windowStart":       l.WindowStart,
-				"windowEnd":         l.WindowEnd,
-				"reservedInputTps":  l.ReservedInputTps,
-				"reservedOutputTps": l.ReservedOutputTps,
-			})}, l.ID, l.Version, now, traceID))
+			payload := ledgerEventPayload(st, m1, l)
+			payload["reservedInputTps"], payload["reservedOutputTps"] = l.ReservedInputTps, l.ReservedOutputTps
+			tx.Emit(event(platform.Event{Type: "CapacityLocked", Payload: marshalBody(payload)}, l.ID, l.Version, now, traceID))
 		}
 		appendAudit(ident, now, subject, "reservation.move", moved.ID, req.Reason, traceID, beforeRes, moved)
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(moved)}, nil
