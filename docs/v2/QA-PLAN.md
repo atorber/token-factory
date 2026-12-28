@@ -340,9 +340,9 @@ cd ../web && npm run build                     # 前端构建（M4-UI 合并后�
 
 ### 6.5 M5 联验批次验收（T01–T20 全矩阵 + 三渠道 + 部署契约 + 延迟结论）
 
-M5 集成 checkpoint main `ad42d3d`（合并 M5-D `cd1f83c`、M5-A `d666c3d`、M5-P `f6f2074`、浏览器 QA `74b3bf6`、`api/server.go` legacy batches 接线、`identity` finance `bill.read` 修复）。M5 不新增功能；验收资产位于 `backend/acceptance/m5/**`（`//go:build m5`，真实断言、0 永久 skip）、`web/tests/m5/**`、`docs/v2/acceptance/m5/**`，最终报告 [`M5-ACCEPTANCE-REPORT.md`](M5-ACCEPTANCE-REPORT.md)。
+最终验收基线 **M5 收口集成 checkpoint main `10918b7`**（在 QA 首批 `dd21888`/`ad42d3d` 之上合并 T16 收口 `e72b9ea`、延迟优化 `87501a4`、M4-UI 修复 `bf0a2a3`、浏览器 M5 证据 `281e9e7`、部署/legacy 边界 `c25bccc`）。M5 不新增功能；验收资产位于 `backend/acceptance/m5/**`（`//go:build m5`，真实断言、0 永久 skip）、`web/tests/m5/**`、`docs/v2/acceptance/m5/**`，最终报告 [`M5-ACCEPTANCE-REPORT.md`](M5-ACCEPTANCE-REPORT.md)。
 
-- **T01–T20 映射**：T01 M2 回归 + M5 `TestM5T01EndToEndSpotCheck`；T02–T05 M1 回归；T06–T08 M2 回归；T09–T13/T18 M3 回归；T14–T16/T19 M4 回归 + M5 三渠道 E2E；T17/T20 M0 回归 + M5 `TestM5T17RoleRevocationSpotCheck`/`TestM5T20CrashRecoveryAndLegacyReadOnlySpotCheck`。M0–M4 全部在 M5 基线复跑（0 失败/0 回归）。
+- **T01–T20 映射**：T01 M2 回归 + M5 `TestM5T01EndToEndSpotCheck`；T02–T05 M1 回归；T06–T08 M2 回归；T09–T13/T18 M3 回归；T14/T15/T19 M4 回归 + M5 三渠道 E2E + 浏览器 M5 证据；**T16 M4 回归 + M5 `m5_t16_closure_test.go`（分池/混合权重/受理快照/历史归属/旧数据/零产量/失败尝试成本）**；T17/T20 M0 回归 + M5 抽验。M0–M4 全部在 `10918b7` 复跑（0 失败/0 回归）。
 - **M5 新代码**：`m5_embeddings_test.go`（`/v1/embeddings` 统一链路全步骤：Key/准入/终止 403/预算 402/Hold/Usage/Charge/Debit/Release/幂等/上游失败释放 Hold）；`m5_batches_test.go`（legacy `/v1/batches` 仅受理侧：鉴权/幂等/租户隔离/终止拒绝/402/敏感守卫，无行级计量/取消/重试/下载边界断言 + `/api/v2/batches` 覆盖矩阵 + `api.NewServer` 路由接线）；`m5_channels_test.go`（三渠道全链路 + 真实 Charge→月结守恒/重关幂等 + 账户独立）；`m5_termination_test.go`（真实 commerce 终止后三 `/v1` 端点 403 无幽灵消费；并发超容变更失败保留旧版本/服务项/权益/额度）；`m5_deploy_contract_test.go`（8 env、生产拒启/演示禁用、旧库只读/apply 拒绝、备份恢复、缺口核对）；`m5_identity_role_test.go`（finance `bill.read` 可授）；`m5_latency_evidence_test.go`（241.6ms 保留/50ms 结论单列一致性）。
 - **运行入口**：
 
@@ -355,12 +355,13 @@ go test -race -count=1 -tags=m1 ./acceptance/m1/...
 go test -race -count=1 -tags=m2 ./acceptance/m2/...
 go test -race -count=1 -tags=m3 ./acceptance/m3/...
 go test -race -count=1 -tags=m4 ./acceptance/m4/...
+go test -race -count=1 -tags=m5 ./acceptance/m5/... -run TestM5T16 -v
 go test -count=1 -tags=m4 ./acceptance/m4/... -run TestM4WritePathBaseline -v
 go test -count=1 -tags=m3 ./acceptance/m3/... -run TestM3WritePathBaseline -v
 go test -tags=m3 -count=1 ./acceptance/perf/... -run TestM5Latency -v
 ```
 
-- **结论**：M5 套件 17 函数 / 23 叶全绿；T01–T20 19 通过 / 1 部分（T16 因 D1/D2）；**50ms 网关附加延迟目标未达标**（p95 465ms，≈9.3×；并发 8/32 p95 4.8s/21s；批量行 p95 32.1ms 达标），**M3 原端到端 241.6ms 口径保留不改写**；部署契约缺口（无独立进程入口/readyz/告警/密钥引用/Mock 运行时注入/原样备份凭据受限）与浏览器未覆盖项（B1–B8）如实列入报告。
+- **结论（`10918b7` 最终）**：M5 套件 **22 函数 / 30 叶全绿**（新增 T16 收口 5 函数）；**T01–T20 20 项全部通过**（T16 D1/D2 关闭，D3 落库另列为剩余缺口）；**50ms 网关附加延迟目标仍未达标**（优化后非流式单飞 0ms 附加 p50 88.0 / p95 260.8 / p99 324.7ms、9.9 req/s；流式 p50 45.0 / p95 70.9ms；并发 8/32 p95 3.0s/11.1s；批量行 p95 9.16ms 达标），**M5-P 原数据与 M3 原端到端 241.6ms 口径保留不改写**；部署单机首期边界（B1–B9 首期外/B10–B16 已覆盖）与 legacy L1–L3 映射按 `M5-deploy-gap-closure.md` 如实登记；浏览器 B1–B7 覆盖（`run-m5.mjs` 55/55、12 图入库），仍缺 B8 正向无 UI、B5 表单未逐按钮、后端独立列表端点/`bills enterpriseId` 过滤、下钻 UI 未暴露 T16 维度；D3、M5-G7 等剩余缺口列入报告。
 
 
 ---
@@ -406,4 +407,4 @@ go test -tags=m3 -count=1 ./acceptance/perf/... -run TestM5Latency -v
 5. M1 生产批次：冻结面验收（`TestM1*` 幂等/守卫/事件审计同提交/空集合/容量）随 `4fc95cb` 契约冻结即可运行；业务用例（`TestT02–T05`/`TestR1`/`TestRelease`）在 M1-S/Q/P 集成 checkpoint 就绪后同步复跑定稿。
 6. M2 经营批次：冻结面验收（`TestM2*` 幂等/守卫/事件+审计+权益+跨 SKU 锁定同提交/空集合/容量）随 `9be7cb8` 契约冻结已绿；业务用例（`TestT01/T06/T07/T08/TestR2/TestContract/TestCapacity*` + 横切）在 M2-B/P/E 集成 checkpoint 就绪后去掉 `m2tracks` 标签复跑定稿，并复测 M2-E 容量 1000/5000 对比。
 7. M3 交付批次：冻结面验收（`TestM3*` 幂等/守卫/事件+审计同提交/21 集合空数组/领域 schema/写路径基线）随 `2cceaa4` 契约冻结已绿；业务用例（`TestT09–T13/T18/T19/TestR4/TestR5` + M2 收口 D1/D2）在 M3-R/F/UI 集成 checkpoint 就绪后去掉 `m3tracks` 标签复跑定稿，并同步定稿写路径性能结论与浏览器/端到端证据。
-8. M4 核算批次：`eeb2fc6` 最终 main，M4 32 函数/0 fail/0 skip；M5 联验：QA 最终 `dd21888`（基线 checkpoint `ad42d3d`，merge `5f67611`），M5 验收套件（17 函数/23 叶）+ M0–M4 全量复跑通过，T01–T20 19 通过/1 部分（T16 D1/D2），50ms 附加延迟未达标单列（241.6ms 原口径保留），部署契约缺口/浏览器未覆盖项如实登记；final main 复跑补齐 `npm install && npm run build` PASS（70 modules）并复核 pricing `EndAt`/套餐已接线（TestD2* 通过）。详见 `M5-ACCEPTANCE-REPORT.md` §11 与 `evidence/M5-integration.md`。
+8. M4 核算批次：`eeb2fc6` 最终 main，M4 32 函数/0 fail/0 skip；M5 联验最终 checkpoint `10918b7`（含 T16 `e72b9ea`、延迟优化 `87501a4`、M4-UI `bf0a2a3`、浏览器 `281e9e7`、部署边界 `c25bccc`）：M5 验收套件 22 函数/30 叶全绿（含 T16 收口 5 函数）+ M0–M4 全量复跑通过（0 fail/0 skip），T01–T20 20 通过（T16 D1/D2 关闭；D3 落库另列缺口），50ms 附加延迟仍未达标单列（优化后 p95 260.8ms；241.6ms 与 M5-P 原数据保留），部署首期边界/legacy L1–L3/浏览器 B1–B7 与剩余缺口如实登记。详见 `M5-ACCEPTANCE-REPORT.md` 与 `evidence/M5-integration.md`。
