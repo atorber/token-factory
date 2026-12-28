@@ -98,6 +98,8 @@ type SupplyEligibility struct {
 	Fingerprint    QualificationFingerprint `json:"fingerprint"`   // 评估时的资格指纹
 	Eligible       bool                     `json:"eligible"`
 	DisabledReason string                   `json:"disabledReason,omitempty"` // 资格禁用/维护/故障原因
+	Revision       uint64                   `json:"revision"`                 // 每供给单调递增，供 If-Match
+	UpdatedAt      string                   `json:"updatedAt,omitempty"`      // 最后变更时间（UTC RFC3339）
 }
 
 // Ineligible produces a disabled eligibility snapshot at a bumped supply version.

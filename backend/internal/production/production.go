@@ -11,6 +11,7 @@ import (
 
 	"token-factory/internal/domain"
 	"token-factory/internal/platform"
+	"token-factory/internal/routing/dstore"
 )
 
 // Line status enum (M1-CONTRACTS §2.3). Frozen values; the transition order is
@@ -55,6 +56,11 @@ type Service struct {
 
 	subject SubjectResolver
 	clock   func() time.Time
+
+	// placements is the D-track line-placement collection (cluster pinning,
+	// joint acceptance) — in-memory adapter until store.go grows the
+	// linePlacements slice (see backend/acceptance/d/WIRING.md).
+	placements *dstore.Collection[StoredLinePlacement]
 }
 
 // Option configures a Service.
@@ -70,6 +76,12 @@ func WithClock(fn func() time.Time) Option {
 	return func(s *Service) { s.clock = fn }
 }
 
+// WithPlacementsStore injects the D-track line-placement collection (default:
+// an in-memory adapter).
+func WithPlacementsStore(c *dstore.Collection[StoredLinePlacement]) Option {
+	return func(s *Service) { s.placements = c }
+}
+
 // New constructs the production line service. db must implement
 // platform.M1Store; rt is the runtime adapter (MockRuntime in M1).
 func New(db platform.M1Store, auth platform.Authorizer, rt platform.RuntimeAdapter, opts ...Option) *Service {
@@ -82,6 +94,9 @@ func New(db platform.M1Store, auth platform.Authorizer, rt platform.RuntimeAdapt
 	}
 	for _, o := range opts {
 		o(s)
+	}
+	if s.placements == nil {
+		s.placements = dstore.NewCollection[StoredLinePlacement](nil)
 	}
 	return s
 }

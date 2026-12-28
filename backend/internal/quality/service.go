@@ -15,6 +15,7 @@ import (
 	"token-factory/internal/auth"
 	"token-factory/internal/domain"
 	"token-factory/internal/platform"
+	"token-factory/internal/routing/dstore"
 )
 
 // Service owns recipes, QA baseline runs and baselines.
@@ -24,6 +25,10 @@ type Service struct {
 	authMgr *auth.Manager // optional bearer verifier; see WithAuthManager
 	runner  Runner
 	now     func() string
+
+	// eligibility is the D-track supply-version/eligibility collection
+	// (in-memory adapter until store.go grows the supplyEligibility slice).
+	eligibility *dstore.Collection[SupplyEligibility]
 }
 
 // Option configures a Service at construction time.
@@ -47,6 +52,12 @@ func WithNow(fn func() string) Option {
 	return func(s *Service) { s.now = fn }
 }
 
+// WithEligibilityStore injects the D-track supply-eligibility collection
+// (default: an in-memory adapter).
+func WithEligibilityStore(c *dstore.Collection[SupplyEligibility]) Option {
+	return func(s *Service) { s.eligibility = c }
+}
+
 // New constructs the quality service. db satisfies platform.M1Store
 // (*store.Store) and auth satisfies platform.Authorizer (identity.Service). Pass
 // WithAuthManager with the shared auth.Manager so handlers can authenticate.
@@ -59,6 +70,9 @@ func New(db platform.M1Store, authz platform.Authorizer, opts ...Option) *Servic
 	}
 	for _, o := range opts {
 		o(s)
+	}
+	if s.eligibility == nil {
+		s.eligibility = dstore.NewCollection[SupplyEligibility](nil)
 	}
 	return s
 }
