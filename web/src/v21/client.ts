@@ -2,6 +2,7 @@
 // Idempotency-Key / If-Match 引号格式与 403 回调）。C 接口未接线时（404/503）由
 // 页面侧以 safeGet/空态降级，绝不白屏。
 import { apiV2, ApiError, genIdempotencyKey, type Paged } from '../api';
+import type { TakeoverDetail } from './types';
 
 /** 列表读取：C 列表返回 {"items":[]}（无分页），空列表保持 [] 不改为 null。 */
 export function v21List<T>(path: string, opts?: { allowForbidden?: boolean }): Promise<Paged<T>> {
@@ -30,6 +31,28 @@ export function v21Write<T>(
 
 /** 生成新幂等键（页面侧按一次业务动作复用、成功后清除）。 */
 export const newIdem = () => genIdempotencyKey();
+
+/*
+ * C 阶段 required actions 清单（与 backend/internal/{fleet,clusters} 的 require /
+ * authorize 动作一一对应；集成侧挂到 App.tsx 的 *Actions 集合并做 grants 接线，
+ * 属于后续 nav/App/grants/route mount 集成项，本轮仅读面落地）：
+ *   GET  /api/v2/nodes/{nodeId}/takeover  → takeover.read
+ *   GET  /api/v2/agent-bindings           → takeover.read
+ *   GET  /api/v2/operations[/{id}]        → operation.read
+ *   POST /api/v2/node-operations          → operation.create
+ *   POST /api/v2/operations/{id}/retry    → operation.retry
+ *   POST /api/v2/operations/{id}/cancel   → operation.cancel
+ *   POST /api/v2/operations/{id}/reconcile→ operation.reconcile
+ *   GET/POST /api/v2/compute-clusters*     → cluster.read / cluster.manage / cluster.reconcile
+ *   GET/POST /api/v2/cluster-groups*       → clusterGroup.read / clusterGroup.manage
+ *   GET/POST /api/v2/placements*           → placement.read / placement.preview / placement.reserve
+ * 读面 403=SCOPE_DENIED / 404=NOT_FOUND（A-CONTRACTS §2.4），页面以 safeGet 空态降级。
+ */
+
+/** 节点接管详情读取（返回权限裁剪后的 takever 读面，含绑定/初始化进度/任务步骤）。 */
+export function takeoverDetail(nodeId: string): Promise<{ ok: boolean; status: number; data: TakeoverDetail | null }> {
+  return safeGet<TakeoverDetail>(`/api/v2/nodes/${encodeURIComponent(nodeId)}/takeover`);
+}
 
 /* ---------------- 统一错误分类（对齐 m1/client 语义） ---------------- */
 

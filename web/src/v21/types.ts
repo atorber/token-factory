@@ -154,3 +154,42 @@ export interface Operation {
   actorId: string;
   children?: ChildTask[];
 }
+
+/* ==================== 节点接管读面（fleet 权限裁剪投影） ==================== */
+
+export interface BindingView {
+  nodeId: string;
+  agentId: string;
+  generation: number;
+  state: string; // takeover axis
+  health: string; // health axis
+  version: string;
+  certRef: string; // 凭据/证书引用别名（非秘密）
+  hostFingerprint: string; // 虚拟主机指纹引用
+  lastSeen: string;
+  lastSeq: number;
+  missed: number; // 连续缺失心跳次数
+  createdAt: string;
+  updatedAt: string;
+  audit?: Array<{ at: string; generation: number; seq?: number; kind: string; message: string }>;
+}
+
+export interface BootstrapView {
+  nodeId: string;
+  allSteps: string[]; // fleet.BootstrapSteps 顺序
+  completedSteps: string[]; // 已完成检查点
+  failedStep?: string;
+  lastErrorCode?: string;
+  hostFingerprint?: string;
+}
+
+export interface TakeoverDetail {
+  nodeId: string;
+  state: string; // takeover axis
+  health: string; // health axis
+  managed: boolean;
+  binding?: BindingView | null;
+  bootstrap?: BootstrapView | null;
+  recentSteps?: ChildTask[];
+  operations?: Operation[];
+}

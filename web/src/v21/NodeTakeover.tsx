@@ -1,10 +1,11 @@
 // 节点接管视图（可嵌入算力池节点行，或独立展示）：接管状态 / Agent / 凭据引用 /
-// 初始化进度 / 任务详情。代理/凭据读面在 fleet 侧暂无 HTTP 读接口（GetBinding 等
-// 仅服务内方法），此处以真实运维任务推导接管状态，其余字段按「—」降级并显式标注。
+// 初始化进度 / 任务详情。读面以 GET /api/v2/nodes/{nodeId}/takeover 获取（fleet
+// 权限裁剪投影：仅引用别名，无秘密/原始凭据）；该端点未接线（404/403/503）时退回
+// 旧的 /operations 推导并保持空态降级，绝不白屏。
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PageProps } from '../pages/ComputeModelPages';
-import { safeGet } from './client';
-import { Operation } from './types';
+import { safeGet, takeoverDetail } from './client';
+import { Operation, TakeoverDetail, BindingView, BootstrapView } from './types';
 import { C21Empty, SimNote, V21Tag, fmtTime, kindLabel } from './common';
 
 /** 接管初始化固定步骤顺序（与 fleet.BootstrapSteps 对齐）。 */
@@ -17,7 +18,7 @@ const BOOTSTRAP_STEPS: { key: string; label: string }[] = [
   { key: 'revoke_bootstrap_cred', label: '撤销引导凭据' },
 ];
 
-/** 由该节点的运维任务推导接管状态（无任务时回退 unmanaged）。 */
+/** 由该节点的运维任务推导接管状态（无任务时回退 unmanaged，用于读面未接线降级）。 */
 export function takeoverStateOf(ops: Operation[]): string {
   let latest: Operation | null = null;
   for (const op of ops) if (!latest || op.createdAt >= latest.createdAt) latest = op;
@@ -36,25 +37,53 @@ export function TakeoverStateTag({ ops }: { ops: Operation[] }) {
   return <V21Tag status={takeoverStateOf(ops)} />;
 }
 
+/** 单一字段行（Agent 卡片用，缺省显示「—」）。 */
+function Field({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <>
+      <span>{label}</span>
+      <span>{value ?? '—'}</span>
+    </>
+  );
+}
+
 export function NodeTakeoverPanel({ nodeId, notify }: { nodeId: string; notify: PageProps['notify'] }) {
-  const [ops, setOps] = useState<Operation[]>([]);
+  const [detail, setDetail] = useState<TakeoverDetail | null>(null);
+  // 读面未接线时的降级数据（沿用旧 /operations 推导）。
+  const [fallbackOps, setFallbackOps] = useState<Operation[]>([]);
+  const [readStatus, setReadStatus] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const r = await safeGet<{ items: Operation[] }>('/api/v2/operations');
-    if (r.ok && Array.isArray(r.data?.items)) {
-      const all = r.data.items;
-      setOps(all.filter(op => (op.targetRefs || []).some(t => t.id === nodeId)));
+    const r = await takeoverDetail(nodeId);
+    if (r.ok && r.data) {
+      setDetail(r.data);
+      setReadStatus(200);
+      setFallbackOps([]);
     } else {
-      setOps([]);
+      setDetail(null);
+      setReadStatus(r.status);
+      // 降级：读面未接线（404/403/503）→ 退回 /operations 推导接管状态与任务。
+      const o = await safeGet<{ items: Operation[] }>('/api/v2/operations');
+      if (o.ok && Array.isArray(o.data?.items)) {
+        setFallbackOps(o.data.items.filter(op => (op.targetRefs || []).some(t => t.id === nodeId)));
+      } else {
+        setFallbackOps([]);
+      }
     }
     setLoading(false);
   }, [nodeId]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const state = takeoverStateOf(ops);
+  const binding: BindingView | null = detail?.binding ?? null;
+  const bootstrap: BootstrapView | null = detail?.bootstrap ?? null;
+  // 已接线时用读面返回的 state/health；未接线时退回任务推导 + 「—」。
+  const state = detail ? detail.state : takeoverStateOf(fallbackOps);
+  const health = detail ? detail.health : undefined;
+  const ops = detail ? (detail.operations ?? []) : fallbackOps;
+
   const latest = useMemo(() => {
     let l: Operation | null = null;
     for (const op of ops) if (!l || op.createdAt >= l.createdAt) l = op;
@@ -67,6 +96,12 @@ export function NodeTakeoverPanel({ nodeId, notify }: { nodeId: string; notify: 
         <span className="cell-main">节点 {nodeId}</span>
         <span className="sub">接管状态</span>
         <V21Tag status={state} />
+        {health && (
+          <>
+            <span className="sub">健康</span>
+            <V21Tag status={health} />
+          </>
+        )}
         {latest && (
           <>
             <span className="sub">最近任务</span>
@@ -81,15 +116,15 @@ export function NodeTakeoverPanel({ nodeId, notify }: { nodeId: string; notify: 
           <div className="card-h"><span className="ct">Agent 与凭据引用</span></div>
           <div className="card-b">
             <div className="sub" style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 12px', fontSize: 13 }}>
-              <span>Agent ID</span><span>—</span>
-              <span>代次</span><span>—</span>
-              <span>版本</span><span>—</span>
-              <span>凭据引用 / 证书</span><span>—</span>
-              <span>最近心跳</span><span>—</span>
-              <span>主机指纹</span><span>—</span>
+              <Field label="Agent ID" value={binding?.agentId} />
+              <Field label="代次" value={binding ? String(binding.generation) : undefined} />
+              <Field label="版本" value={binding?.version} />
+              <Field label="凭据引用 / 证书" value={binding?.certRef} />
+              <Field label="最近心跳" value={binding?.lastSeen ? fmtTime(binding.lastSeen) : undefined} />
+              <Field label="主机指纹" value={binding?.hostFingerprint} />
             </div>
             <div className="sub" style={{ marginTop: 10 }}>
-              代理与凭据读面待接线：fleet 的 GetBinding/NodeHealth 仅在服务内，未暴露 HTTP 读接口，此处按「—」降级。
+              代理/凭据读面连接后展示；仅引用别名，管理地址与原始凭据不落库、不回传。
             </div>
           </div>
         </div>
@@ -97,14 +132,26 @@ export function NodeTakeoverPanel({ nodeId, notify }: { nodeId: string; notify: 
         <div className="card">
           <div className="card-h"><span className="ct">初始化进度</span></div>
           <div className="card-b">
-            {BOOTSTRAP_STEPS.map((s, i) => (
-              <div key={s.key} className="flex-c" style={{ gap: 8, marginBottom: 6 }}>
-                <span className="sub" style={{ width: 20 }}>{i + 1}</span>
-                <span style={{ flex: 1 }}>{s.label}</span>
-                <span className="tag ghost"><i className="dot" />—</span>
-              </div>
-            ))}
-            <div className="sub" style={{ marginTop: 8 }}>初始化检查点由 BootstrapState 持久化，读面待接线后展示已完成/失败步骤。</div>
+            {BOOTSTRAP_STEPS.map((s, i) => {
+              const done = bootstrap ? bootstrap.completedSteps.includes(s.key) : false;
+              const failed = bootstrap?.failedStep === s.key;
+              return (
+                <div key={s.key} className="flex-c" style={{ gap: 8, marginBottom: 6 }}>
+                  <span className="sub" style={{ width: 20 }}>{i + 1}</span>
+                  <span style={{ flex: 1 }}>{s.label}</span>
+                  {bootstrap ? (
+                    failed
+                      ? <span className="tag err"><i className="dot" />失败</span>
+                      : done
+                        ? <span className="tag ok"><i className="dot" />已完成</span>
+                        : <span className="tag ghost"><i className="dot" />待执行</span>
+                  ) : <span className="tag ghost"><i className="dot" />—</span>}
+                </div>
+              );
+            })}
+            <div className="sub" style={{ marginTop: 8 }}>
+              {bootstrap ? '初始化检查点由 BootstrapState 持久化，中断后从最后核实步骤续跑。' : '初始化检查点读面未接线，此处按「—」降级。'}
+            </div>
           </div>
         </div>
       </div>
@@ -130,7 +177,7 @@ export function NodeTakeoverPanel({ nodeId, notify }: { nodeId: string; notify: 
                   </tbody>
                 </table>
               </div>
-            ) : <C21Empty title="暂无任务" desc="该节点暂无接管/隔离/升级等运维任务。" />}
+            ) : <C21Empty title="暂无任务" desc={readStatus > 0 ? `接读面未接线或无权访问（${readStatus}），已降级为空态。` : '该节点暂无接管/隔离/升级等运维任务。'} />}
         </div>
       </div>
 

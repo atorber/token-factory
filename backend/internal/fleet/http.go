@@ -19,6 +19,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/operations/{id}/retry", s.handleRetryOperation)
 	mux.HandleFunc("POST /api/v2/operations/{id}/cancel", s.handleCancelOperation)
 	mux.HandleFunc("POST /api/v2/operations/{id}/reconcile", s.handleReconcileOperation)
+	// read-only node-takeover surface (field-cropped; no secret/raw credential).
+	mux.HandleFunc("GET /api/v2/nodes/{nodeId}/takeover", s.handleGetTakeover)
+	mux.HandleFunc("GET /api/v2/agent-bindings", s.handleListAgentBindings)
 }
 
 // resolveSubject resolves the authenticated subject from the request (nil resolver
