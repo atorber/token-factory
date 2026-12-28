@@ -135,6 +135,18 @@
 | QA 总计划 | `docs/v2/QA-PLAN.md` §6.5 |
 | 本轮日志（不入库） | `/tmp/m5qa2/*.log`（module、module-race、m0–m5、web-build） |
 
+## 10. 集成终稿补记（QA 最终复验 `75b98c1` 合并后）
+
+- **合并与最终 main**：QA 最终复验 `atorber/tf-v2-m5-qa @ 75b98c1b8679da389322117f02dae1a1c6cf7a9e`（基于 main `10918b7`，仅 QA 测试/文档）已无冲突并入 main（merge `c293dce`）；**最终 main HEAD 为本补记所在本地提交（`git log -1` / 协调人回报）**，工作树干净、未推送远端。QA 报告原始运行基线 `10918b7` 保留；合并仅新增 QA 文档/测试，生产与前端代码与 `10918b7` 一致。
+- **final main 全量复跑（集成独立执行，全部 PASS / 0 fail / 0 skip）**：
+  - `cd backend && go build ./... && go vet ./... && go vet -tags=m5 ./acceptance/m5/...`：clean（exit 0）。
+  - `go test -count=1 ./...` 与 `go test -race -count=1 ./...`：exit 0，全部包 ok，0 失败（-race store 33.5s）。
+  - `go test -race -count=1 -tags=m5 ./acceptance/m5/...`：**22 测试函数 / 30 叶 / 0 失败 / 0 跳过 / 0 pending（18.5s）**（顶层 PASS 22 + 子测试 PASS 11，含 T16 收口 5 函数）。
+  - `m0` PASS 44.1s；`m1` PASS 87.3s（并行负载；QA 单跑 73.8s）；`m2` PASS 10.8s；`m3` PASS 7.9s；`m4` PASS 7.6s（32 顶层 + 22 子测试，0 fail/0 skip）。
+  - `cd web && npm install && npm run build`：**PASS（70 modules，JS 666.81KB / gzip 171.88KB）**——补齐 QA worktree 缺 `node_modules` 项（M5-G6 关闭）。
+  - `node web/tests/browser/run-m5.mjs`（final main，临时种子 + 18080 + `web/dist`）：**SUMMARY passed=55/55，0 FAIL**（B1–B7 接口与 11 页面 + admin 越权断言全 PASS，利润/下钻页无报错）。
+- **结论一致性**：T01–T20 20 通过 / 0 部分 / 0 业务缺口失败；T16 D1/D2 关闭（M5 `m5_t16_closure_test.go` 5 函数独立断言），D3 `ProfitView/ProfitLine` 不落库与 `DemandSupply` 占位保留为剩余缺口；50ms 附加延迟仍未达标（main `10918b7` 集成复测非流式单飞附加 p50 88.0/p95 260.8/p99 324.7ms、流式 p95 70.9ms、并发 8/32 p95 3.0s/11.1s、批量 p95 9.16ms 达标；M5-P 原数据与 241.6ms 原端到端口径保留不改写）；其余缺口（部署首期外项、后端独立列表端点/`bills enterpriseId`、UI 下钻下拉、B5 表单/B8 正向无 UI、M5-G7、T16 残余口径）均按 §8 如实登记，不宣称已支持。详见 `docs/v2/evidence/M5-integration.md` §10。
+
 ---
 
-**签收说明**：M5 最终复验（基线 `10918b7`）自动化验收全绿；T01–T20 20 项全部通过（T16 D1/D2 关闭并有 M5 独立断言）；剩余缺口（D3 不落库、50ms 附加延迟未达标、部署单机首期外项、后端列表端点/bills enterpriseId 过滤、UI 下钻下拉未暴露 T16 维度、B5 表单未逐按钮/B8 部分、M5-G7、T16 残余口径限制）均如实登记，不作为「已支持」宣称，由协调人转集成 worker 合并 QA 分支并做最终收口。
+**签收说明**：M5 最终复验（基线 `10918b7`，已合入 final main）自动化验收全绿；T01–T20 20 项全部通过（T16 D1/D2 关闭并有 M5 独立断言）；剩余缺口（D3 不落库、50ms 附加延迟未达标、部署单机首期外项、后端列表端点/bills enterpriseId 过滤、UI 下钻下拉未暴露 T16 维度、B5 表单未逐按钮/B8 部分、M5-G7、T16 残余口径限制）均如实登记，不作为「已支持」宣称；QA 环境的 web build 缺项已由集成在 final main 复跑补齐（PASS 70 modules），浏览器矩阵 55/55 PASS。

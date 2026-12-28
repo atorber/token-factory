@@ -1,7 +1,7 @@
 # M5 集成验收（联验批次）· 最终定稿
 
-> 状态：**M5 收口 checkpoint**（产品/架构评审缺口分支 T16 / 延迟优化 / M4-UI / M5 浏览器 QA / M5-D 已合入 main 并验证；QA 最终验收矩阵/报告更新待合入后定稿；§1–§8 为 QA `dd21888` 基线定稿，§9 为本次收口 checkpoint）。
-> 基线：M4 最终 main `eeb2fc6` → M5 阶段 1 checkpoint `ad42d3d` → QA 最终 `dd21888`（merge `5f67611`）→ 收口 checkpoint 提交（本证据定稿提交；最终 main HEAD 见 `git log -1` / 协调人回报）。
+> 状态：**最终定稿**（QA 最终复验 `75b98c1` 已合入 main；T01–T20 20 通过 / 0 部分 / 0 业务缺口失败，T16 D1/D2 关闭且有 M5 独立断言；§1–§8 为 QA `dd21888` 基线定稿，§9 为收口 checkpoint，§10 为最终验收定稿）。
+> 基线：M4 最终 main `eeb2fc6` → M5 阶段 1 checkpoint `ad42d3d` → QA 首批 `dd21888`（merge `5f67611`）→ M5 定稿 `9f505ef` → 收口 checkpoint `10918b7` → QA 最终复验 `75b98c1`（merge `c293dce`）→ 本证据定稿提交（最终 main HEAD 见 `git log -1` / 协调人回报）。
 > 约束：不新增 M6 功能、不引外部数据库/中间件/第三方 Go 依赖、不接审批/语义路由、不改 M0–M4 旧协议回归与 delta/压缩、不推送远端、不删 worktree、不碰仓库 `data/`。
 
 ## 1. 合并列表（均 `git merge --no-ff`，无冲突）
@@ -165,6 +165,38 @@ QA 在基线 `ad42d3d` 的复跑记录（保留不改写）：
 - **M5-D 单机首期边界（`M5-deploy-gap-closure.md`/`DEPLOYMENT-CONTRACT.md` §7–§8）**：B1–B9（独立 cmd 入口/`/readyz`/告警/密钥引用/运行时 Mock/固定时钟/CORS/跨进程快照/多进程单写 store）为单机首期外或后续演进，代码未实现（不宣称支持）；B10–B16（备份恢复/旧库只读禁 apply/生产拒启/demo 种子/性能夹具/浏览器种子/数据隔离）已覆盖；L1 legacy `/v1/batches` 仅受理侧闭环（不落 Usage/Charge/Ledger），L2 行级计量/取消/重试/权限下载由 `/api/v2/batches` 覆盖，L3 `/v1/embeddings` 统一链路全步骤覆盖；M5-G7 embeddings legacy 回退仍为残余覆盖项。
 - **既有其它缺口不变**：D3 不落库；N1 浏览器 B8 部分/B5 表单点击；M5-G1 延迟未达标；M5-G3 部署缺口；M5-G5 轨迹持久化（B7 已入库截图与轨迹，长期证据规范仍可继续完善）；M5-G7。
 
-### 9.6 下一步
+### 9.6 下一步（已完成，见 §10）
 
 - 协调人转 QA M5 更新验收矩阵/报告（T16 通过/残余 D3、延迟新数字与 50ms 仍不达标结论、浏览器/UI 复验、部署/legacy 边界），合并 QA 最终 commit 后定稿 `docs/v2/M5-ACCEPTANCE-REPORT.md`、本证据与 `docs/v2/README.md`。
+
+## 10. 最终验收定稿（QA 最终复验 `75b98c1` 合并后）
+
+### 10.1 合并与基线
+
+- **QA 最终复验**：`atorber/tf-v2-m5-qa @ 75b98c1b8679da389322117f02dae1a1c6cf7a9e`（基于 main `10918b7`；仅 QA 目录：新增 `backend/acceptance/m5/m5_t16_closure_test.go`、扩展 `m5_latency_evidence_test.go`、定稿 `M5-ACCEPTANCE-REPORT.md`/`M5-RESULTS.md`/`README.md`/`web/tests/m5/README.md`/`QA-PLAN.md`；未改生产代码/未推送）→ 合入 main merge `c293dce`，无冲突。
+- **最终 main HEAD**：本证据定稿所在本地提交（`git log -1` / 协调人回报），工作树干净，未推送远端、未删 worktree、未碰仓库 `data/`。QA 报告基线 `10918b7` 保留；QA 合并仅新增文档/测试，生产/前端代码与 `10918b7` 一致。
+
+### 10.2 final main 全量复跑数字（全部 PASS / 0 fail / 0 skip）
+
+| 命令 | 结果 |
+|---|---|
+| `cd backend && go build ./... && go vet ./... && go vet -tags=m5 ./acceptance/m5/...` | PASS（clean，exit 0） |
+| `go test -count=1 ./...` | PASS（exit 0，全部包 ok，0 失败） |
+| `go test -race -count=1 ./...` | PASS（exit 0，全部包 ok，0 失败；store 33.5s） |
+| `go test -race -count=1 -tags=m0 ./acceptance/m0/...` | PASS（44.1s，0 失败；并行负载，QA 单跑 62.7s） |
+| `go test -race -count=1 -tags=m1 ./acceptance/m1/...` | PASS（87.3s，0 失败；并行负载，QA 单跑 73.8s） |
+| `go test -race -count=1 -tags=m2 ./acceptance/m2/...` | PASS（10.8s，0 失败） |
+| `go test -race -count=1 -tags=m3 ./acceptance/m3/...` | PASS（7.9s，0 失败） |
+| `go test -race -count=1 -tags=m4 ./acceptance/m4/...` | PASS（7.6s，32 顶层函数 + 22 子测试，0 失败 / 0 跳过） |
+| `go test -race -count=1 -tags=m5 ./acceptance/m5/...` | PASS（18.5s）：**22 测试函数 / 30 叶 / 0 失败 / 0 跳过 / 0 pending**（`--- PASS` 顶层 22 + 子测试 PASS 11，0 FAIL/0 SKIP）；含 T16 收口 5 函数 |
+| `cd web && npm install && npm run build` | PASS：tsc + vite，70 modules，JS 666.81KB（gzip 171.88KB）——QA worktree 缺 `node_modules` 项已由集成补齐 |
+| 浏览器矩阵（final main，临时种子 + 18080 + `web/dist`） | `node web/tests/browser/run-m5.mjs` → **SUMMARY passed=55/55，0 FAIL**；B1–B7 接口与 11 页面 + admin 越权断言全 PASS，利润/下钻页无报错 |
+
+### 10.3 验收结论与缺口（与 QA 报告 `M5-ACCEPTANCE-REPORT.md` 一致）
+
+- **T01–T20：20 通过 / 0 部分 / 0 业务缺口失败**。T16 D1（P/D/transport 分池守恒、混合线 QA/actualConsumed 权重、failureLoss 保留）与 D2（受理快照冻结、调岗/改名历史归属不变、旧数据 `unallocated` 不回填）已由 T16 收口 + M5 独立黑盒断言（`m5_t16_closure_test.go` 5 函数）关闭；**D3 `ProfitView`/`ProfitLine` 不落库、`DemandSupply` 占位仍为明确登记的剩余缺口**。
+- **50ms 网关附加延迟仍未达标（单列）**：main `10918b7` 集成复测（非 `-race`）非流式单飞 0ms 附加 p50 88.0 / p95 260.8 / p99 324.7ms（9.9 req/s，p95 ≈5.2×预算）；200ms 附加 76.6/106.7/192.9ms；流式 p50 45.0 / p95 70.9ms（21.0 req/s）；并发 8/32 p95 3.006s / 11.138s；批量行 p50 8.03 / p95 9.16 / p99 10.87ms（125.1 row/s）**达标**。相对 M5-P 基线：非流式 p50 217→88.0（-59%）/ p95 465→260.8（-44%）/ p99 607→324.7（-47%），流式 p95 207→70.9，并发 p95 4.8s/21.0s→3.0s/11.1s，批量 p95 32.1→9.16ms。**M5-P 原数据（`M5-latency.md`）与 M3 241.6ms 端到端口径（p50 138.6/p95 241.6/p99 305.0ms、7.1 req/s，N=300）保留不改写**，由 `TestM5LatencyEvidenceConsistency` 校验。残余根因：每请求 2 次 durable fsync（本机下界 ≈8–10ms）+ 剩余 O(state) 解码/encode/raw-delta 扫描 + 单写者串行与状态增长（后续建议见 `M5-latency-opt.md` §7）。
+- **浏览器/UI**：B1–B7 覆盖（三渠道写链、终止 403、并发旧保障、真实 Charge 月结金标、成本/分摊/期间关账、内部抵消对账页），12 张截图入库约 860KB（profit 两张为修复后画面），`run-m5.mjs` 55/55 PASS；**B8 部分**（正向 embeddings/batches 无浏览器 UI，Go 验收覆盖）；B5 写链经真实 `/api/v2` 请求非逐按钮点击表单。
+- **部署 / legacy 边界**：B1–B9（独立 cmd 入口、`/readyz`、告警/指标、密钥引用、运行时 Mock、固定时钟/CORS、跨进程快照、多进程单写 store、原样备份凭据受限）为单机首期外/后续演进，代码未实现、不宣称支持；B10–B16 已覆盖；legacy `/v1/batches` 仅受理侧闭环（L1），行级计量/取消/重试/权限下载由 `/api/v2/batches` 覆盖（L2），`/v1/embeddings` 统一链路全步骤覆盖（L3）；M5-G7 legacy 回退未新增独立断言仍为残余覆盖项。
+- **剩余缺口清单（不写成已支持）**：D3 不落库；M5-G1 50ms 未达标；M5-G3 部署首期外项；M5-G7；M5-G8 后端独立列表端点缺失（`/bill-periods`、`/bills/{id}/lines|payments|invoices`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations`）与 `GET /api/v2/bills` 不支持 `enterpriseId` 过滤；M5-G9 T16 下钻维度 UI 下拉未暴露（后端已支持）；M5-G10 T16 残余口径限制（`actualConsumed` 入参无遥测、主资源组单值、`resourceBatchId` 取 `DeliveryID`、单期间、drill 成本未按 period 严格切分）；B5 表单点击/B8 正向无浏览器 UI；写路径终稿数值未在 final main 单独重跑（沿用 QA `ad42d3d` 记录：M4 bill-close p95 38.97ms / cost-import 44.94ms；M3-W 推理 73.56ms / 批量 21.94ms，建议后续补测）。
+- **QA 报告一致性**：`docs/v2/M5-ACCEPTANCE-REPORT.md` §1–§9 与 `M5-RESULTS.md` 为 QA 在 `10918b7` 的最终复验结论，与 final main 复跑一致；`M5-ACCEPTANCE-REPORT.md` §10 为集成终稿补记（记录 QA `75b98c1` 合并、final main 复跑数字与 web build 补齐）。
