@@ -46,7 +46,7 @@ func (s *Service) handleCapacitySummary(w http.ResponseWriter, r *http.Request) 
 
 	summary := capacitySummary{WindowStart: ws, WindowEnd: we, BySupply: []ledgerPoint{}}
 	for _, ln := range m1.Lines {
-		sup := deriveWriteSupply(&m2, m1, ln.ID, ws, we)
+		sup := s.deriveWriteSupply(&m2, m1, ln.ID, ws, we)
 		if sup.window.Feasible == nil && !supplyHoldsLocks(&m2, ln.ID, ws, we) {
 			continue // no certified capacity and nothing locked: not part of the window
 		}

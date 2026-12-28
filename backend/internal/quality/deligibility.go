@@ -270,6 +270,14 @@ func (s *Service) currentEligibility(supplyID string) (SupplyEligibility, bool) 
 	return cur, found
 }
 
+// CurrentEligibility returns the latest committed supply-eligibility snapshot
+// for a supply. Integration wiring uses it to feed the planning write/read path
+// (planning.WithSupplyQualifier): a disabled eligibility yields NOT_ELIGIBLE and a
+// bumped SupplyVersion makes a prior preview SUPPLY_VERSION_STALE.
+func (s *Service) CurrentEligibility(supplyID string) (SupplyEligibility, bool) {
+	return s.currentEligibility(supplyID)
+}
+
 // emitSupplyChanged emits the frozen SupplyChanged event (aggregate = supplyId).
 func emitSupplyChanged(tx platform.Tx, e platform.Event) { tx.Emit(e) }
 

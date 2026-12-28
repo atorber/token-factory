@@ -305,7 +305,7 @@ func (s *Service) handleReserve(w http.ResponseWriter, r *http.Request) {
 	if req.LineID != "" && req.SupplyVersion != "" {
 		var m2 domain.M2State
 		s.db.ReadM2(func(st domain.M2State) { m2 = st })
-		if rej := rejectStale(req.SupplyVersion, deriveWriteSupply(&m2, m1, req.LineID, req.WindowStart, req.WindowEnd)); rej != nil {
+		if rej := rejectStale(req.SupplyVersion, s.deriveWriteSupply(&m2, m1, req.LineID, req.WindowStart, req.WindowEnd)); rej != nil {
 			writeResult(w, rejectionResult(rej, traceID), nil)
 			return
 		}

@@ -130,16 +130,31 @@ func run() (result error) {
 	// consumes it for contract activation. Both read M1 baselines/offers through
 	// the shared *store.Store and resolve the caller via the shared JWT manager
 	// (commerce) / identity SubjectFromRequest (planning), mirroring M1 wiring.
-	planningSvc := planning.New(st, svc, planning.WithM1Store(st), planning.WithSubjectResolver(svc.SubjectFromRequest))
-	// V2.1 phase-E shared bottleneck budgets (A-CONTRACTS §3.3 C3): the option
-	// planning.WithBottleneckBudgets(budgets, members) declares ceilings shared
-	// across several stable supplyIds and is enforced on the write path. It is
-	// deliberately NOT wired here yet — phase E ships the declaration option and
-	// the joint-accounting enforcement, but there is no persisted/configured
-	// source of declared budgets in main (DIFF-3 known gap). A nil declaration is
-	// safe: the lock path then applies per-supply independent accounting only.
-	// The C/D track is expected to add budget declaration + persistence before
-	// wiring this option.
+	planningSvc := planning.New(st, svc,
+		planning.WithM1Store(st),
+		planning.WithSubjectResolver(svc.SubjectFromRequest),
+		// D/E integration (A-CONTRACTS §3.3 C2 / DIFF-3): the D-track supply
+		// eligibility snapshot is authoritative for the E write/read path — a
+		// disabled supply fails NOT_ELIGIBLE and a bumped supply version makes a
+		// prior preview SUPPLY_VERSION_STALE. Absent a D record the planning path
+		// falls back to its line-status/SHA derivation unchanged.
+		planning.WithSupplyQualifier(func(supplyID string) (string, bool, bool) {
+			e, ok := qualitySvc.CurrentEligibility(supplyID)
+			if !ok {
+				return "", false, false
+			}
+			return e.SupplyVersion, e.Eligible, true
+		}),
+	)
+	// V2.1 phase-E shared bottleneck budgets (A-CONTRACTS §3.3 C3): the planning
+	// option WithBottleneckBudgets/WithBottleneckGroups declares ceilings shared
+	// across several stable supplyIds and is enforced on the write path (joint
+	// accounting / unified deduction). The D→E adapter (planning.WithBottleneckGroups)
+	// converts the D-track routing.SharedBottleneckGroups closure into membership;
+	// what is still missing in main is a persisted/configured source of the
+	// bottleneck CEILINGS (DIFF-3 remaining gap), so no budget is declared here and
+	// the lock path applies per-supply independent accounting only until a budget
+	// source is configured. A nil declaration is safe.
 	commerceSvc := commerce.New(st, svc, commerce.WithCapacityLocker(planningSvc), commerce.WithM1Store(st), commerce.WithAuthenticator(mgr))
 
 	// M3 (交付批次) module assembly — routing/batch (M3-R) and pricing/accounts/

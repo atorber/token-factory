@@ -204,7 +204,7 @@ func (s *Service) planBound(st *domain.M2State, m1 domain.M1State, actorID, now 
 	if _, ok := findLine(m1, rr.lineID); !ok {
 		return empty, nil, errNotFound("供应产线不存在")
 	}
-	sup := deriveWriteSupply(st, m1, rr.lineID, ws, we)
+	sup := s.deriveWriteSupply(st, m1, rr.lineID, ws, we)
 	if rej := rejectStale(rr.supplyVersion, sup); rej != nil {
 		return empty, rej, nil
 	}
@@ -252,7 +252,16 @@ func (s *Service) planAcrossSupplies(st *domain.M2State, m1 domain.M1State, acto
 			}
 			continue
 		}
-		sup := deriveWriteSupply(st, m1, ln.ID, ws, we)
+		sup := s.deriveWriteSupply(st, m1, ln.ID, ws, we)
+		if !sup.window.Eligible {
+			// A D-track eligibility disable takes the supply out of the untargeted
+			// pool as well (the line status is still serving, so only the qualify
+			// axis can turn it ineligible here).
+			if hasOverlappingSnapshot(m1, ln.ID, ws, we) {
+				ineligible++
+			}
+			continue
+		}
 		if sup.window.Feasible == nil && !sup.blocked {
 			continue // no certified capacity evidence for this window
 		}

@@ -121,6 +121,25 @@ func deriveWriteSupply(st *domain.M2State, m1 domain.M1State, lineID, ws, we str
 	return wsup
 }
 
+// deriveWriteSupply builds the write-path supply window and then applies the
+// D-track supply qualifier, if wired. A D record overrides the eligibility axis
+// (a disabled supply reads NOT_ELIGIBLE even while the line is serving) and folds
+// the D supply version into the window version (a bumped version makes a prior
+// preview SUPPLY_VERSION_STALE). ok=false leaves the pure derivation unchanged,
+// so pre-D callers keep their behaviour.
+func (s *Service) deriveWriteSupply(st *domain.M2State, m1 domain.M1State, lineID, ws, we string) writeSupply {
+	sup := deriveWriteSupply(st, m1, lineID, ws, we)
+	if s.supplyQualifier != nil {
+		if ver, eligible, ok := s.supplyQualifier(lineID); ok {
+			sup.window.Eligible = sup.window.Eligible && eligible
+			if ver != "" {
+				sup.window.Version = sup.window.Version + "#" + ver
+			}
+		}
+	}
+	return sup
+}
+
 func findLine(m1 domain.M1State, id string) (domain.Line, bool) {
 	for _, ln := range m1.Lines {
 		if ln.ID == id {

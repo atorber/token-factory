@@ -26,6 +26,13 @@ type Service struct {
 	// Declared shared bottleneck budgets (C3): budget id → budget, line id → budget.
 	budgets  map[string]BottleneckBudget
 	budgetOf map[string]string
+
+	// supplyQualifier overrides a supply's write-path eligibility/supply version
+	// from the D-track eligibility snapshot (quality.SupplyEligibility). It returns
+	// (version, eligible, ok) for a stable supplyId; ok=false means "no D record,
+	// fall back to the line-status/SHA derivation". A disabled D eligibility wins
+	// over a serving line; a bumped D supply version makes a prior preview stale.
+	supplyQualifier func(supplyID string) (version string, eligible bool, ok bool)
 }
 
 // var _ platform.CapacityLocker = (*Service)(nil) — planning is the sole owner of
@@ -64,6 +71,14 @@ func WithAuthenticator(mgr *auth.Manager) Option {
 // WithClock fixes the service clock (RFC3339 UTC) for deterministic timestamps.
 func WithClock(fn func() string) Option {
 	return func(s *Service) { s.clock = fn }
+}
+
+// WithSupplyQualifier injects the D-track supply eligibility/version resolver so
+// the planning write/read path honours a disabled or bumped supply (A-CONTRACTS
+// §3.3 C2 / DIFF-3). ok=false falls back to the pre-D line-status/SHA
+// derivation, so existing callers without D data behave unchanged.
+func WithSupplyQualifier(fn func(supplyID string) (version string, eligible bool, ok bool)) Option {
+	return func(s *Service) { s.supplyQualifier = fn }
 }
 
 // New constructs the planning service. db must satisfy platform.M2Store

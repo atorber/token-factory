@@ -49,11 +49,20 @@ type ledgerPoint struct {
 	Version            uint64 `json:"version"`
 }
 
-// ledgerPointOf derives the point of one ledger. L counts every live lock on the
-// supply over the window (the ledger's own plus locks from overlapping windows on
-// the same supplyId), so S and gap reflect what is actually sold.
+// ledgerPointOf derives the point of one ledger (pure, no D qualifier). Callers
+// inside a Service method should use s.ledgerPointOf so a D-track eligibility
+// snapshot is honoured.
 func ledgerPointOf(st *domain.M2State, m1 domain.M1State, l domain.CapacityLedger) ledgerPoint {
-	sup := deriveWriteSupply(st, m1, l.LineID, l.WindowStart, l.WindowEnd)
+	return pointFromSupply(st, m1, l, deriveWriteSupply(st, m1, l.LineID, l.WindowStart, l.WindowEnd))
+}
+
+// ledgerPointOf is the D-qualified variant used by the Service read endpoints.
+func (s *Service) ledgerPointOf(st *domain.M2State, m1 domain.M1State, l domain.CapacityLedger) ledgerPoint {
+	return pointFromSupply(st, m1, l, s.deriveWriteSupply(st, m1, l.LineID, l.WindowStart, l.WindowEnd))
+}
+
+// pointFromSupply assembles a ledger point from a pre-derived write supply.
+func pointFromSupply(st *domain.M2State, m1 domain.M1State, l domain.CapacityLedger, sup writeSupply) ledgerPoint {
 	w := sup.window
 	p := ledgerPoint{
 		SupplyID: l.LineID, SupplyVersion: w.Version, Eligible: w.Eligible && !sup.blocked,
@@ -162,7 +171,7 @@ func (s *Service) handleListLedgerPoints(w http.ResponseWriter, r *http.Request)
 		if ws != "" && we != "" && !intervalOverlap(l.WindowStart, l.WindowEnd, ws, we) {
 			continue
 		}
-		items = append(items, withBudgetLabel(ledgerPointOf(&m2, m1, l), l.LineID, s))
+		items = append(items, withBudgetLabel(s.ledgerPointOf(&m2, m1, l), l.LineID, s))
 	}
 	page, next := paginate(items, r.URL.Query().Get("cursor"), limit,
 		func(x ledgerPoint) string { return x.WindowStart },
@@ -181,7 +190,7 @@ func (s *Service) handleGetLedgerPoint(w http.ResponseWriter, r *http.Request) {
 	for _, l := range m2.CapacityLedgers {
 		if l.ID == id {
 			m1 = s.readM1()
-			writeJSON(w, http.StatusOK, withBudgetLabel(ledgerPointOf(&m2, m1, l), l.LineID, s))
+			writeJSON(w, http.StatusOK, withBudgetLabel(s.ledgerPointOf(&m2, m1, l), l.LineID, s))
 			return
 		}
 	}
@@ -276,7 +285,7 @@ func (s *Service) handleListSupply(w http.ResponseWriter, r *http.Request) {
 			if ws != "" && (a < ws || b > we) {
 				continue
 			}
-			sup := deriveWriteSupply(&m2, m1, ln.ID, a, b)
+			sup := s.deriveWriteSupply(&m2, m1, ln.ID, a, b)
 			if sup.window.Feasible == nil {
 				continue // no certified capacity over this window
 			}

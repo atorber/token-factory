@@ -13,6 +13,29 @@ type BottleneckBudget struct {
 	Feasible  []v21.FeasiblePoint `json:"feasible,omitempty"` // optional joint points; default = the budget vector
 }
 
+// BottleneckGroup is a neutral membership carrier (bottleneckId → distinct
+// supplyIds). The D-track routing.SharedBottleneckGroups resolution (over
+// ServiceBinding → EndpointSupply closures) converts into this shape so planning
+// stays free of a routing import; WithBottleneckGroups turns it into the members
+// map of WithBottleneckBudgets.
+type BottleneckGroup struct {
+	BottleneckID string
+	SupplyIDs    []string
+}
+
+// WithBottleneckGroups declares shared bottleneck budgets from resolved groups:
+// budgets maps a bottleneck id to its ceiling; groups carries the membership
+// (which supplies share each bottleneck). A group without a declared ceiling is
+// ignored. This is the minimal D→E adapter for C3 shared-bottleneck accounting
+// (显式共同核算/统一扣减).
+func WithBottleneckGroups(budgets map[string]BottleneckBudget, groups []BottleneckGroup) Option {
+	members := map[string][]string{}
+	for _, g := range groups {
+		members[g.BottleneckID] = append(members[g.BottleneckID], g.SupplyIDs...)
+	}
+	return WithBottleneckBudgets(budgets, members)
+}
+
 // WithBottleneckBudgets declares shared bottleneck budgets. budgets maps a budget
 // id to its ceiling; members maps a budget id to the line ids (stable supplyIds)
 // that share it.
