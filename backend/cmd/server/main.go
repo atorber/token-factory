@@ -18,10 +18,12 @@ import (
 	"token-factory/internal/auth"
 	"token-factory/internal/billing"
 	"token-factory/internal/capacity"
+	"token-factory/internal/clusters"
 	"token-factory/internal/commerce"
 	"token-factory/internal/compute"
 	"token-factory/internal/costing"
 	"token-factory/internal/domain"
+	"token-factory/internal/fleet"
 	"token-factory/internal/gateway"
 	"token-factory/internal/identity"
 	"token-factory/internal/inventory"
@@ -208,6 +210,31 @@ func run() (result error) {
 		inventory.IdentityAuthorizer{Authz: svc},
 		inventory.WithSubjectResolver(svc.SubjectFromRequest))
 
+	// V2.1 phase-C (接管与集群) module assembly — the fleet/clusters vertical
+	// slice. Its aggregate image persists through the shared single-writer store
+	// (opaque `fleet` / `clusterState` blobs: same WAL/journal/recovery as
+	// M0–M4, additive and read-compatible with legacy V2.0 state.json; no
+	// auto-seed, old data is never upgraded or rewritten on open; no data/
+	// touch). Authorization reuses the identity policy engine (default-deny),
+	// subject resolution reuses the shared JWT manager, the fleet takeover/agent
+	// state feeds the clusters join gate via ManagedProbe, and routes mount via
+	// Server.RoutesWith per A-CONTRACTS §4.
+	fleetStore, err := fleet.NewPersistentStore(fleet.NewPlatformPersister(st))
+	if err != nil {
+		return err
+	}
+	clusterStore, err := clusters.NewPersistentStore(clusters.NewPlatformPersister(st))
+	if err != nil {
+		return err
+	}
+	fleetSvc := fleet.New(fleetStore, fleet.NewMockBootstrap(), fleet.NewMockOperations(),
+		fleet.WithAuthorizer(svc),
+		fleet.WithSubjectResolver(svc.SubjectFromRequest))
+	clusterSvc := clusters.New(clusterStore, clusters.NewMockCluster(),
+		clusters.WithAuthorizer(svc),
+		clusters.WithSubjectResolver(svc.SubjectFromRequest),
+		clusters.WithManagedProbe(fleetSvc))
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := wk.Start(ctx)
@@ -219,7 +246,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, fleetSvc.Register, clusterSvc.Register, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}

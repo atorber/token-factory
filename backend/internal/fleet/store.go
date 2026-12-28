@@ -30,13 +30,37 @@ func newState() *state {
 // Store is fleet's single-writer in-memory persistence. It deliberately does NOT
 // touch store.State or data/: fleet owns its aggregates end-to-end (A-CONTRACTS
 // §4). Snapshot/Restore provide the isolated temp-storage image used to simulate
-// a process restart in crash-recovery tests (V21-08/V21-24).
+// a process restart in crash-recovery tests (V21-08/V21-24). An optional
+// Persister (integration-owned, see persist.go) lifts the committed image onto
+// the production single-writer after each successful Update; the nil path keeps
+// the self-contained in-memory fixture behaviour byte-for-byte unchanged.
 type Store struct {
-	mu sync.RWMutex
-	st *state
+	mu      sync.RWMutex
+	st      *state
+	persist Persister
 }
 
 func NewStore() *Store { return &Store{st: newState()} }
+
+// NewPersistentStore builds a Store backed by a durable Persister. Assembly
+// loads the committed image at open time; Load errors fail fast so callers never
+// start empty silently.
+func NewPersistentStore(p Persister) (*Store, error) {
+	s := &Store{st: newState(), persist: p}
+	if p == nil {
+		return s, nil
+	}
+	raw, err := p.Load()
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 0 {
+		if err := s.Restore(raw); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
 
 // View runs fn against a shared read image. fn must not retain the pointer.
 func (s *Store) View(fn func(*state)) {
@@ -45,11 +69,28 @@ func (s *Store) View(fn func(*state)) {
 	fn(s.st)
 }
 
-// Update runs fn as one atomic writer transaction. Returning an error aborts.
+// Update runs fn as one atomic writer transaction. Returning an error aborts and
+// discards the mutation (the in-memory image is left as-is). With a Persister,
+// a successful mutation is then serialized and durably written through the
+// single writer; a durable-write failure propagates as the returned error and
+// the in-memory image may run ahead of the durable image (recovered in full on
+// the next restart from the last durable commit).
 func (s *Store) Update(fn func(*state) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return fn(s.st)
+	if err := fn(s.st); err != nil {
+		return err
+	}
+	if s.persist != nil {
+		b, err := json.Marshal(s.st)
+		if err != nil {
+			return err
+		}
+		if err := s.persist.Save(b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Snapshot serializes the committed image (simulates a checkpoint).

@@ -74,11 +74,11 @@ func (s *Server) RoutesWith(modules ...platform.RegisterRoutes) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "time": domain.NowDateTimeStr(), "demo": s.demo})
 	})
 
-	// M4 accounting task status (月结/分摊/对账, M4-CONTRACTS.md §4.1). All M4
-	// accounting writes execute synchronously under the single writer and return a
-	// completed receipt inline, so an operation id resolves to "completed" without a
-	// separate task registry (minimal integration probe; UI m4Task polls this).
-	mux.HandleFunc("GET /api/v2/operations/{id}", s.requireAuth(s.handleGetOperation))
+	// M4 accounting task status note: M4 accounting writes execute synchronously
+	// under the single writer and return a completed receipt inline, so no
+	// separate task registry is needed. GET /api/v2/operations/{id} is owned by
+	// the V2.1 fleet operation registry (C track), which truthfully reports the
+	// operation task (A-CONTRACTS §2.2).
 
 	// Auth & Session
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
@@ -320,19 +320,6 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 			"embed":  store.DemoEmbedAPIKey,
 		},
 	})
-}
-
-// handleGetOperation resolves an M4 accounting task id to its status. The M4
-// write path (bills close / cost import/allocate / reconciliation) commits
-// synchronously under the single writer and returns a completed receipt inline,
-// so the task is always already complete by the time a caller polls it.
-func (s *Server) handleGetOperation(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if id == "" {
-		writeError(w, http.StatusNotFound, "任务不存在")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": id, "status": "completed"})
 }
 
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {

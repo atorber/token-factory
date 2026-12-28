@@ -26,7 +26,7 @@ seed.go、domain/、platform/、v21/、data/）。
 | GET | `/api/v2/line-placements/{id}` | 选址详情 | production |
 | POST | `/api/v2/line-placements/{id}/accept` | 联合验收（acceptanceRef + PlacementConfirmed） | production |
 | POST | `/api/v2/line-placements/{id}/migrate-check` | 跨集群迁移分类（needNewRevision） | production |
-| POST | `/api/v2/placement-previews` | V21-11 卡位/整机/专属隔离预览（只读） | production |
+| POST | `/api/v2/line-placements/preview` | V21-11 卡位/整机/专属隔离预览（只读） | production |
 | GET | `/api/v2/line-endpoints` | 端点技术视图（读 M1 LineEndpoints） | production |
 | POST | `/api/v2/line-endpoints/{id}/withdraw` | 端点摘流（EndpointWithdrawn） | production |
 
@@ -145,4 +145,5 @@ D 页面组件已在 `web/src/m1/ServiceBindingPages.tsx` 实现（浅色风格�
 3. **前端未联调浏览器**：页面组件已 `tsc` 通过、`npm run build` 通过，但导航接线/走查由
    B+集成执行（V21-25/26 为 F 阶段）。
 4. **产线部署命令**（实际设备占用）沿用既有 M1-P 生命周期，D 只提供只读
-   `/api/v2/placement-previews` 卡位预览，不改部署写路径。
+   `/api/v2/line-placements/preview` 卡位预览，不改部署写路径。路由裁定：`/api/v2/placement-previews`
+   归 C 物理分配（A-CONTRACTS §2.2），D 预览挂 `/line-placements/preview`。

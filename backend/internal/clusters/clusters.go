@@ -95,12 +95,35 @@ func newState() *state {
 }
 
 // Store is clusters' single-writer in-memory persistence (isolated from store.State).
+// An optional Persister (integration-owned, see persist.go) lifts the committed
+// image onto the production single-writer after each successful Update; the nil
+// path keeps the self-contained in-memory fixture behaviour unchanged.
 type Store struct {
-	mu sync.RWMutex
-	st *state
+	mu      sync.RWMutex
+	st      *state
+	persist Persister
 }
 
 func NewStore() *Store { return &Store{st: newState()} }
+
+// NewPersistentStore builds a Store backed by a durable Persister. Assembly
+// loads the committed image at open time; Load errors fail fast.
+func NewPersistentStore(p Persister) (*Store, error) {
+	s := &Store{st: newState(), persist: p}
+	if p == nil {
+		return s, nil
+	}
+	raw, err := p.Load()
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 0 {
+		if err := s.Restore(raw); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
 
 func (s *Store) View(fn func(*state)) {
 	s.mu.RLock()
@@ -111,7 +134,19 @@ func (s *Store) View(fn func(*state)) {
 func (s *Store) Update(fn func(*state) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return fn(s.st)
+	if err := fn(s.st); err != nil {
+		return err
+	}
+	if s.persist != nil {
+		b, err := json.Marshal(s.st)
+		if err != nil {
+			return err
+		}
+		if err := s.persist.Save(b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) Snapshot() ([]byte, error) {

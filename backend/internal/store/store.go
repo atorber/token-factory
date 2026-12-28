@@ -72,6 +72,18 @@ type State struct {
 	ServiceBindings     json.RawMessage `json:"serviceBindings,omitempty"`
 	SupplyEligibilities json.RawMessage `json:"supplyEligibilities,omitempty"`
 	LinePlacements      json.RawMessage `json:"linePlacements,omitempty"`
+
+	// Fleet / ClusterState are the V2.1 phase-C aggregate images (舰队接管 /
+	// 集群与资源组与物理分配). Like Inventory and the D blobs they are opaque JSON
+	// blobs so the store package stays dependency-free of the fleet/clusters
+	// modules (which import store in their persist adapters — importing them back
+	// would form a cycle). The fleet/clusters modules are solely responsible for
+	// encode/decode through Store.ReadC / Store.CommitC. The fields are additive
+	// and omitted when empty, so legacy V2.0 state.json stays read-compatible and
+	// is never rewritten or upgraded on open; they are only written when a C
+	// module commits.
+	Fleet       json.RawMessage `json:"fleet,omitempty"`
+	ClusterState json.RawMessage `json:"clusterState,omitempty"`
 }
 
 // PersistedState mirrors State but keeps secret hashes when saving/loading JSON.
