@@ -17,7 +17,6 @@ import (
 	"token-factory/internal/platform"
 	"token-factory/internal/pricing"
 	"token-factory/internal/routing"
-	"token-factory/internal/store"
 )
 
 // m3RoutePhase is the routing.Service capability used to fold Request+Route +
@@ -53,9 +52,10 @@ type m3SettleAttempt struct {
 // Idempotency is preserved at the request level (each commit is keyed by the
 // requestId/Idempotency-Key and payload digest, so a replay returns the cached
 // receipt without re-applying or double charging).
-func (g *Gateway) serveM3ChatPhased(w http.ResponseWriter, r *http.Request, key *domain.APIKey, tenant *domain.Tenant, bodyBytes []byte, req ChatCompletionRequest, estIn int64, product domain.RoutingProduct, rp m3RoutePhase, ap m3AccountPhase) bool {
+func (g *Gateway) serveM3ChatPhased(w http.ResponseWriter, r *http.Request, key *domain.APIKey, tenant *domain.Tenant, bodyBytes []byte, req ChatCompletionRequest, estIn int64, mc m3Context, rp m3RoutePhase, ap m3AccountPhase) bool {
 	ctx := r.Context()
 	commiter := rp.Commiter()
+	product := mc.product
 	if commiter == nil {
 		return g.serveM3ChatStepwise(w, r, key, tenant, bodyBytes, req, estIn, product)
 	}
@@ -73,13 +73,9 @@ func (g *Gateway) serveM3ChatPhased(w http.ResponseWriter, r *http.Request, key 
 	}
 	acceptedAt := g.m3Now().Format(time.RFC3339)
 
-	var accountID string
-	g.st.Read(func(st *store.State) { accountID = m3FindAccount(st.M3, tenantID) })
-	var siID, contractID, customerID string
+	accountID := mc.accountID
+	siID, contractID, customerID := mc.siID, mc.contractID, mc.customerID
 	sku := product.SKUCode
-	g.st.Read(func(st *store.State) {
-		siID, contractID, customerID = m3ServiceItem(st, sku)
-	})
 	// 准入收口（M2-B D1 撤销即时生效）：路由商品仍 active，但其 M2 服务项已
 	// 终止/失效（terminate→superseded、替换→superseded）时拒绝新增调用，不落入
 	// 路由/计量/扣款，也不产生 Request/Charge/Usage。

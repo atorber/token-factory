@@ -50,7 +50,14 @@ func (g *Gateway) m3Now() time.Time {
 // the caller falls back to the legacy gateway path.
 func (g *Gateway) serveM3Chat(w http.ResponseWriter, r *http.Request, key *domain.APIKey, tenant *domain.Tenant, bodyBytes []byte, req ChatCompletionRequest, estIn int64) bool {
 	var product domain.RoutingProduct
+	var accountID, siID, contractID, customerID string
 	found := false
+	tenantID := "t-unknown"
+	if tenant != nil {
+		tenantID = tenant.ID
+	}
+	// One committed-state snapshot resolves the product plus the account and
+	// active M2 service item for the phased path (avoids repeated full decodes).
 	g.st.Read(func(st *store.State) {
 		for _, p := range st.M3.RoutingProducts {
 			if p.Status != "active" {
@@ -62,19 +69,31 @@ func (g *Gateway) serveM3Chat(w http.ResponseWriter, r *http.Request, key *domai
 				break
 			}
 		}
+		if found {
+			accountID = m3FindAccount(st.M3, tenantID)
+			siID, contractID, customerID = m3ServiceItem(st, product.SKUCode)
+		}
 	})
 	if !found {
 		return false // legacy path
 	}
+	ctx := m3Context{product: product, accountID: accountID, siID: siID, contractID: contractID, customerID: customerID}
 	// Prefer the combined two-commit phased path (D1: acceptance = Route+Hold,
 	// settlement = Attempt+Usage+Charge+Debit+Release) when the wired services
 	// expose the phase helpers; otherwise fall back to the stepwise path.
 	if rp, ok := g.m3.Router.(m3RoutePhase); ok {
 		if ap, ok2 := g.m3.Accountant.(m3AccountPhase); ok2 {
-			return g.serveM3ChatPhased(w, r, key, tenant, bodyBytes, req, estIn, product, rp, ap)
+			return g.serveM3ChatPhased(w, r, key, tenant, bodyBytes, req, estIn, ctx, rp, ap)
 		}
 	}
 	return g.serveM3ChatStepwise(w, r, key, tenant, bodyBytes, req, estIn, product)
+}
+
+// m3Context holds the committed-state lookups resolved once per request.
+type m3Context struct {
+	product                      domain.RoutingProduct
+	accountID                    string
+	siID, contractID, customerID string
 }
 
 // serveM3ChatStepwise handles one chat/completion request through the M3 chain
