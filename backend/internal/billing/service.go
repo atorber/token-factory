@@ -92,6 +92,7 @@ func (s *Service) nowStr() string { return s.now().Format(time.RFC3339) }
 // Register mounts the frozen /api/v2 billing surface (§4.1).
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/bills/close", s.handleBillsClose)
+	mux.HandleFunc("POST /api/v2/bills/feed-consumption", s.handleFeedConsumption)
 	mux.HandleFunc("GET /api/v2/bills", s.handleListBills)
 	mux.HandleFunc("GET /api/v2/bills/{id}", s.handleGetBill)
 	mux.HandleFunc("POST /api/v2/bills/{id}/adjustments", s.handleAdjustment)

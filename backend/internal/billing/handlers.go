@@ -33,9 +33,10 @@ func (s *Service) handleBillsClose(w http.ResponseWriter, r *http.Request) {
 	now := s.nowStr()
 	traceID := traceFromRequest(r)
 	m2 := s.readM2()
+	m3 := s.readM3()
 	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
 	res, err := s.db.CommitM4(r.Context(), platform.Operation{Scope: "bill-close", Key: idem, PayloadDigest: digest}, func(st *domain.M4State, tx platform.Tx) (platform.Result, error) {
-		bill, transitioned, err := s.applyClose(st, m2, req, actor, traceID, now)
+		bill, transitioned, err := s.applyClose(st, m2, m3, req, actor, traceID, now)
 		if err != nil {
 			return failResult(err), nil
 		}
@@ -47,6 +48,45 @@ func (s *Service) handleBillsClose(w http.ResponseWriter, r *http.Request) {
 		taskID := auth.RandomID("op")
 		body := marshalBody(map[string]any{"taskId": taskID, "status": "completed", "bill": bill})
 		return platform.Result{Status: http.StatusOK, Body: body}, nil
+	})
+	s.writeResult(w, res, err)
+}
+
+// ---- POST /api/v2/bills/feed-consumption ----
+
+type feedConsumptionReq struct {
+	BillPeriodID string `json:"billPeriodId"`
+	Reason       string `json:"reason"`
+}
+
+func (s *Service) handleFeedConsumption(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.require(w, r, "bill.close", domain.Scope{FactoryID: factoryID})
+	if !ok {
+		return
+	}
+	idem, ok := idempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	var req feedConsumptionReq
+	if err := decodeStrict(r, &req); err != nil {
+		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "请求体非法或含未知字段", newTrace(), false, nil)
+		return
+	}
+	if req.BillPeriodID == "" || req.Reason == "" {
+		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "billPeriodId 与 reason 必填", newTrace(), false, nil)
+		return
+	}
+	traceID := traceFromRequest(r)
+	m2 := s.readM2()
+	m3 := s.readM3()
+	digest := requestDigest(r.Method, r.URL.Path, "", r.URL.Query(), req)
+	res, err := s.db.CommitM4(r.Context(), platform.Operation{Scope: "bill-feed-consumption", Key: idem, PayloadDigest: digest}, func(st *domain.M4State, tx platform.Tx) (platform.Result, error) {
+		out, err := s.applyFeedWithTx(st, tx, m2, m3, req.BillPeriodID, actor, req.Reason, traceID)
+		if err != nil {
+			return failResult(err), nil
+		}
+		return platform.Result{Status: http.StatusOK, Body: marshalBody(out)}, nil
 	})
 	s.writeResult(w, res, err)
 }
