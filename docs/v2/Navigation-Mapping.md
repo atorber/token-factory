@@ -375,8 +375,26 @@ DATA_FILE=/tmp/tf-nav-smoke-data/state.json OBJECT_DIR=/tmp/tf-nav-smoke-data/ob
 
 ### 9.5 剩余风险 / 需后端点
 
-1. **后端租户 scope 修复待合入 main**：当前分支 `atorber/tf-v2-nav-backend`（`7ea82f0`）未并入 main；合入后请复验 guosen/cmb 与 tenant_finance 的 `/console/monthly-bills` 返回真实账单列表（当前 main 上前端已按 403 本地提示处理，无白屏/全局踢出）。合并前后端 `GET /api/v2/bills` 对租户仍 403，属已知后端点。
+1. **后端租户 scope 修复已合入 main（集成 checkpoint `e0a8dc0`）**：`atorber/tf-v2-nav-backend @ 7ea82f0` 已无冲突并入 main `5b3ba6e`（含 T16/延迟优化/M4-UI/浏览器/部署边界收口）；集成实测 guosen/cmb/tenant_finance `GET /api/v2/bills?limit=50` 200 且仅本租户、跨租户详情 403、企业角色 `/console/monthly-bills` 正常渲染真实账单（见 §10）。原「待合入」表述保留为历史记录。
 2. **后端列表端点/字段缺口延续**：M5 登记缺口（`/bill-periods`、`/bills/{id}/lines|payments|invoices` 等独立 GET、成本/对账分析维度 UI 下拉）未在本次前端整改中新增依赖；不伪造数据，空态/降级文案保持。
 3. **QA 旧脚本标签漂移**：`web/tests/**` 未修改（任务约束）；旧选择器需按 §2/§9 更新（入口名称、页内 Tab、`费用行→费用明细`、`低命中压力→缓存压力测试`、最终 7 组、默认仅当前组展开需先点击组头/入口、企业入口按角色过滤、个人中心/搜索/通知新 DOM）。
 4. **写操作按钮级全量回归**：本次以构建、路由/权限/字段边界/角色页面渲染与关键 Tab/搜索/通知/移动端冒烟为主；既有写业务逻辑未重写，仍沿用原组件与后端事务校验；Owner/Finance 等按动作隐藏写按钮（如价格发布只读、成本导入/关账按动作门控）。
 5. **视觉仅覆盖侧栏/顶栏/表格/按钮/卡片基础风格**：页面内部既有 emoji 图标未逐一替换为 SVG（设计重点与要求为侧栏；如需全站去 emoji 可后续统一清扫），产能台账保持真实数据与字段未照搬设计示例。
+
+## 10. 集成复核（导航后端 `7ea82f0` 合入 main 后）
+
+- **合并**：`atorber/tf-v2-nav-backend @ 7ea82f073400381a1729ceee9c49ef542a9d30be` 无冲突并入 main `5b3ba6e`（merge `e0a8dc0`，未推送、未删 worktree、未碰 `data/`）；前端最终导航 5b3ba6e 与后端租户解析/租户域 scope（identity claims tenant scope、billing/accounts/commerce/m3integ 租户归属过滤、seed 动作契约对齐）共同生效；`backend/acceptance/browser/seed/main.go` 保留双方动作对齐（ops 增加 routing.*/batch.*/usage.read/profit.export，commerce 增加 package.manage）。
+- **全量验证（main `e0a8dc0`）**：
+  - `cd backend && go build ./... && go vet ./... && go vet -tags=m5 ./acceptance/m5/...` clean（exit 0）。
+  - `go test -count=1 ./...` 与 `go test -race -count=1 ./...` exit 0，全部包 ok，0 失败（-race store 32.7s）；新增 `identity`/`billing`/`accounts` 租户 scope 测试与 `TestRoleActionsContractAlignment` 全过。
+  - 验收 -race：m0 PASS 45.8s、m1 PASS 55.0s、m2 PASS 6.5s、m3 PASS 5.9s、m4 PASS 7.3s（32 顶层 + 22 子测试，0 fail/0 skip）、m5 PASS 15.7s（22 函数 / 30 叶，0 fail/0 skip）。
+  - `cd web && npm install && npm run build` PASS：71 modules，JS 687.72KB / gzip 178.01KB，CSS 32.49KB / gzip 7.21KB。
+- **真实进程 + 浏览器种子冒烟（临时库/临时二进制；browser seed）**：
+  - 先用 factory-wide finance 经真实 API 关账 `bp-2026-01`（t-gx）与 `bp-ent`（t-enterprise）生成两张账单；随后：
+    - guosen（登录 `/api/v1/auth/login`，tid=t-gx）`GET /api/v2/bills?limit=50` → **200**，仅含 `bill-*:c-bill`（本租户），不含 enterprise 账单；`GET /api/v2/bills/{ent}` → **403**；`GET /api/v2/bills/{gx}` → **200**。
+    - cmb（登录，tid=t-cmb）`GET /api/v2/bills?limit=50` → **200**，列表为空（无本租户账单，不含 gx/enterprise）；`GET /api/v2/bills/{gx}` → **403**。
+    - tenant_finance（token tid=t-gx）`GET /api/v2/bills?limit=50` → **200**，仅含本租户 `bill-*:c-bill`；跨租户 `GET /bills/{ent}` → **403**。
+  - **admin 无隐式财务权**：生产模式 fresh 库 admin（`usr-admin`）`GET /api/v2/bills?limit=50` → **403**、`POST /api/v2/bills/close` → **403**；demo 种子 admin 因 `legacyReadActions` 只读 `bill.read` 可 200，但 `POST /bills/close` → **403**（写权仍拒绝，非生产例外）。
+  - **企业角色入口无白屏**：guosen 冷启动 `/` 自动落到允许页 `/console/market`（`企业控制台` 独立导航 5 项：商品市场/我的订单/API Key 管理/用量与账户/账单与结算），市场卡片与额度/账户正常渲染，无 JS 报错/权限拒绝；`/console/monthly-bills` 直接打开显示真实本租户月结账单（`bp-2026-01`、净消费 ¥65,000.00、保障费 ¥8,000.00、已关账），无 403 提示、无白屏。
+  - 说明：旧浏览器脚本 `web/tests/**` 标签/选择器漂移未在本次修改（按任务约束留 QA 更新）；本轮集成冒烟使用临时脚本，不改 QA 脚本。
+- **仍缺 / 风险**：后端列表端点缺口延续（`/bill-periods`、`/bills/{id}/lines|payments|invoices`、`/cache-deviations`、`/final-adjustments`、`/cost-import-batches`、`/allocation-rules`、`/cost-allocations`，`bills` 不支持 `enterpriseId` 过滤）；T16 下钻维度 UI 下拉未暴露；M5-G7 / 50ms 延迟未达标 / 部署首期外项等 M5 登记缺口不变；QA 旧脚本需按 §2/§9 更新；写操作按钮级全量回归与 61 页逐页写链未在本次导航整改中扩展（既有 M0–M5 验收与浏览器 M5 矩阵仍通过）。
