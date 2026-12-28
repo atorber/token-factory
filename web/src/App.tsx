@@ -36,6 +36,10 @@ import {
 import {
   BillingPage, ReconciliationPage as M4ReconciliationPage, CostPage, ProfitPage, EntConsolePage as M4EntConsolePage,
 } from './m4';
+import {
+  ComputeCentersPage, ComputePoolPage, ComputeDemandsPage, ComputeGroupsPage,
+  ComputeOperationsPage, ServiceBindingsPage, BuildWizardPage, LegacyCompatPage,
+} from './v21/ComputePages';
 
 interface ToastItem {
   id: number;
@@ -111,6 +115,19 @@ const m4Actions: Record<string, string[]> = {
   'm4-cost': ['cost.read'],
   'm4-profit': ['profit.read'],
   'm4-ent-bill': ['bill.read'],
+};
+
+// V2.1 算力中心/算力池等入口动作映射：沿用 V2.0 既有动作并兼容 V2.1 新域动作，不新增放宽。
+const v21Actions: Record<string, string[]> = {
+  'compute-centers': ['factory.read', 'center.read'],
+  'compute-build': ['factory.read', 'build.write', 'center.manage'],
+  'compute-pool': ['capacity.read', 'inventory.read'],
+  'compute-groups': ['capacity.read', 'inventory.read'],
+  'compute-demands': ['offer.read', 'demand.read'],
+  'compute-operations': ['line.read', 'inventory.read'],
+  'service-bindings': ['line.read', 'routing.policy'],
+  'legacy-cluster-detail': ['capacity.read'],
+  'legacy-pool-detail': ['capacity.read'],
 };
 
 // 企业控制台入口按后端 handlers/legacy rules 实际所需动作精确过滤。
@@ -481,6 +498,7 @@ export default function App() {
     if (m2Actions[id]) return actionReadable(access, user.sub, m2Actions[id]);
     if (m3Actions[id]) return actionReadable(access, user.sub, m3Actions[id]);
     if (m4Actions[id]) return actionReadable(access, user.sub, m4Actions[id]);
+    if (v21Actions[id]) return actionReadable(access, user.sub, v21Actions[id]);
     // 旧版平台运营页面：仅平台运营角色可见。
     return isOps;
   }, [access, demo, isEnterpriseRole, isOps, user]);
@@ -816,6 +834,15 @@ export default function App() {
       case 'm4-cost': return <CostPage {...commonProps} />;
       case 'm4-profit': return <ProfitPage {...commonProps} />;
       case 'm4-ent-bill': return <M4EntConsolePage {...commonProps} />;
+      case 'compute-centers': return <ComputeCentersPage {...commonProps} />;
+      case 'compute-pool': return <ComputePoolPage {...commonProps} />;
+      case 'compute-demands': return <ComputeDemandsPage {...commonProps} />;
+      case 'compute-groups': return <ComputeGroupsPage {...commonProps} />;
+      case 'compute-operations': return <ComputeOperationsPage {...commonProps} />;
+      case 'service-bindings': return <ServiceBindingsPage {...commonProps} />;
+      case 'compute-build': return <BuildWizardPage {...commonProps} />;
+      case 'legacy-cluster-detail': return <LegacyCompatPage {...commonProps} kind="cluster" />;
+      case 'legacy-pool-detail': return <LegacyCompatPage {...commonProps} kind="pool" />;
       default: return route === '' ? <div className="empty">正在加载当前身份的工作台…</div> : <div className="alert warn">当前权限无法访问此页面，请从左侧选择其他页面。</div>;
     }
   };
@@ -968,6 +995,7 @@ export default function App() {
               </React.Fragment>
             ))}
           </div>
+          {demo && <span className="sim-badge" title="模拟环境：内置模拟底座，未接触真实机器、凭据或外部调用">模拟环境</span>}
           <div className="sp" />
 
           {/* 导航搜索 */}
