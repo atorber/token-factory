@@ -15,6 +15,7 @@
 | [部署契约与测试环境适配器（M5-D）](DEPLOYMENT-CONTRACT.md) | 单机/独立部署契约、配置清单、Mock 适配器注入与缺口、备份恢复/迁移回滚 |
 | [M5 最终验收报告](M5-ACCEPTANCE-REPORT.md) | 联验批次 T01–T20 结论、三渠道全链路/部署契约/延迟结论与剩余缺口 |
 | [M5 集成证据](evidence/M5-integration.md) | M5 最终 main、合并列表、接线/修复、最终验证数字与缺口归属 |
+| [M5 部署缺口逐项收口](evidence/M5-deploy-gap-closure.md) | 单机首期边界逐项裁定（首期外/已覆盖/阻塞）、legacy `/v1/batches` 与 `/v1/embeddings` 边界收口 |
 | [M5 延迟测量](evidence/M5-latency.md) | 上游耗时与网关附加延迟分离；50ms 目标未达标，241.6ms 原口径保留 |
 
 ## 当前实施状态（本地 main）

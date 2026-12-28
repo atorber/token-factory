@@ -217,3 +217,51 @@
 | ARCHITECTURE §3「PostgreSQL/Redis/Kafka/MinIO/ClickHouse 演进映射」 | 全为演进目标，当前零外部依赖 | 一致（均未引入） |
 
 > 本文档中标注为「缺口/未来项」的内容均未在代码中实现，QA/验收不得据此宣称已支持；M5 证据与 QA 注意事项随 M5-D 回报一并给出（见协调人回报）。
+
+---
+
+## 7. 单机首期交付边界——逐项状态表
+
+产品/架构评审结论：首期以**单机单进程**为交付边界，下列「独立部署形态」相关项一律为**单机首期范围外/后续演进**（不虚报已支持，也不当作阻塞）；「影响实际交付」的项已由现有机制覆盖并给出证据。逐项核对（证据均位于 M5 最终 main `9f505ef`）：
+
+| 项 | 现状 | 单机首期裁定 | 证据或阻塞 | 后续建议 |
+|---|---|---|---|---|
+| 独立 `cmd/gateway` / `cmd/worker` / `cmd/analytics` 进程入口 | 不存在（逻辑均在 `cmd/server` 单进程内装配） | **首期外** | 阻塞：多进程前必先替换本地单写 store（见 §1.2 目录独占锁）；`acceptance/m5/m5_deploy_contract_test.go` 断言这些目录不存在即契约一致 | 拆分顺序见 §5.1：先固化接口/事件契约 → 替换事务存储与共享配额 → 独立网关/Worker/分析 |
+| `GET /healthz` 仅 liveness、无 `/readyz` | `/healthz` 只回 `{status,time,demo}`，不探 store 可写 | **首期外**（`/healthz` 已够单机冒烟） | 阻塞：就绪无法探 store；`api/server.go` 无 `/readyz` 路由 | 加 store 可写/待核对数就绪探测 |
+| 外部告警通道/运行时指标端点 | 仅进程内 `log.Printf`（recovery 隔离/中止）；无指标端点 | **首期外** | 证据：`store/recovery.go` `log.Printf("store recovery halted/quarantined…")`；无 Prometheus/告警 | 按 05 §5 接告警/积压/落盘耗时监控 |
+| 外部凭据引用服务（密钥引用/broker） | 凭据落盘被 `store.publish` 清空（`AccessKey/SecretKey/Upstream.APIKey/HasAPIKey/ExtraHeaders`），仅进程内可读 | **首期外**（单机「进程内可读、落盘清空」已覆盖当前交付） | 证据：`store/store.go` `publish()` 清理块；`HasAPIKey` 标记 | 生产接密钥引用服务获取底座/上游凭据 |
+| 运行时 Mock 注入（故障/延迟/缺用量） | Marketplace/Runtime/Upstream knobs 仅代码/测试层注入；`state.MockUpstreams` 字段存在但未接线 | **首期外**（测试覆盖已闭环） | 阻塞：无法经 env/API 运行时注入故障；证据：`main.go` `NewMarketplace(Config{空})`/`NewMockRuntime`/`NewMockUpstream(nil)` | 补 `MARKETPLACE_JSON`/`MOCK_UPSTREAM_CONFIGS`/`MOCK_RUNTIME_BEHAVIORS`（见 §3.8） |
+| 固定时钟 | 未注入，生产用真实时间；测试/QA 经 `WithClock/Now/SetBehavior` 注入 | **首期外**（测试层已固定） | 证据：`main.go` 装配用 `time.Now`；测试用固定时钟 | 补 `CLOCK_FIXED`（测试用） |
+| CORS 按域收紧 | `withCORS` 全源 `*` 硬编码 | **首期外** | 证据：`api/server.go` `withCORS`；无 `CORS_ORIGINS` env | 补 `CORS_ORIGINS` |
+| 跨进程控制面快照发布 / 在途固定版本 / 撤销 Key 即时失效 | 单进程内存态即发布即生效，无跨进程通道 | **首期外** | 阻塞：独立部署前提；单机内不影响正确性 | 拆分序第 1 步固化该边界 |
+| 多进程共享单写 store | 目录 `Flock` 独占锁，第二写者拒启 | **首期约束（非缺陷）** | 证据：`store/disk.go` `OpenWithSeed` `LOCK_EX|LOCK_NB`；`TestM5T20` 断言第二写者拒启 | 多进程前替换 PostgreSQL/Redis（§5.1） |
+| 备份/恢复 | `cmd/migrate backup/rollback` + `manifest.json` 校验、逐字节还原 | **已覆盖（影响交付）** | 证据：`cmd/migrate/main.go` + `migration.Backup/Restore`；`m5_deploy_contract_test.go` §3 逐字节还原断言 | — |
+| 旧库只读预检（禁 apply） | `migrate --mode check/dry-run`；`--mode apply` 拒绝；源目录只读不建 `m0/` | **已覆盖（影响交付）** | 证据：`cmd/migrate/main.go` apply 拒绝；`TestM5T20`/`TestServerProductionSelfCheckAndDemoDisabled` 断言源 sha256 不变、不建 `m0/` | — |
+| 生产自检/拒启 | `JWT_SECRET≥32` 非 dev secret、`BOOTSTRAP_ADMIN_PASSWORD≥12`、`ENABLE_DEMO≠true`（demo 仅 `APP_ENV=development && ENABLE_DEMO=true`） | **已覆盖（影响交付）** | 证据：`TestServerProductionSelfCheckAndDemoDisabled` 真实二进制验证三拒启 + demo:true + 生产 switch-demo 禁用 + admin 登录 | — |
+| `ENABLE_DEMO=true` dev 种子（演示账号/Key/旧基线） | demo 分支 `DefaultSeedState`；生产 fresh 仅单个 admin | **已覆盖（影响交付）** | 证据：`main.go` demo 分支 `store.Open` + `SeedDemoIdentities`；`identity/bootstrap.go` | 生产继承数据需旋转残余演示主体/Key |
+| Go 性能/写路径/延迟夹具 | `perfprobe` + `acceptance/perf/m5_latency_test.go` + `TestM3/M4WritePathBaseline` | **已覆盖（影响交付）** | 证据：临时目录、不触碰 `data/`；`docs/v2/evidence/M5-latency.md`（50ms 未达标如实单列） | 性能优化后续 |
+| 浏览器种子夹具 | `acceptance/browser/seed`（`--data <空目录>`），合同经真实 `/api/v2` 走通 | **已覆盖（影响交付）** | 证据：`backend/acceptance/browser/seed/main.go`（只写指定空目录，不接生产路径） | — |
+| 测试数据隔离 | `t.TempDir()`/临时 `DATA_DIR`；禁止写仓库 `data/` | **已覆盖（影响交付）** | 证据：全 M0–M5 acceptance + `perfprobe`；`migrate.guardDataDir` 拒写默认 `data/` | — |
+
+## 8. M5-A 端到端证据路径（legacy `/v1/batches` 与 `/v1/embeddings`）
+
+评审要求明确 legacy 路径的能力边界与归属，避免重复实现。结论：**不新增重复实现**——legacy `/v1/batches` 仅做受理侧，行级能力由 `/api/v2/batches`（M3 批量任务检查点/权限）覆盖。
+
+### 8.1 legacy `/v1/batches`（`POST /v1/batches`、`GET /v1/batches/{id}`）——受理侧
+
+- 代码：`backend/internal/gateway/m3_batch_legacy.go`（`HandleLegacyBatchCreateV1`/`HandleLegacyBatchGetV1`），接线于 `backend/internal/api/server.go`（`POST /v1/batches`/`GET /v1/batches/{id}`）。
+- 已覆盖（受理侧）：Key 鉴权（401）、模型映射 active M3 商品时校验有效 ServiceItem（终止 403 `service_item_unavailable`）与有效账户（402）、`Idempotency-Key` 幂等创建（重放同 ID 单 job）、同租户 GET 200 且 `SamplePrompts` 置空（敏感守卫）、跨租户 GET 404、legacy 未映射模型保留旧行为、响应形态保持。
+- 证据：`backend/acceptance/m5/m5_batches_test.go` `TestM5LegacyBatchesAdmissionIdempotencyIsolation`、`TestM5APIServerLegacyBatchWiring`（真实 `api.NewServer().Routes()`）；`backend/internal/m3integ/m5_legacy_test.go` `TestLegacyBatchUnifiedAdmissionAndIsolation`。
+- **明确边界（不虚报）**：legacy `/v1/batches` 无行执行，故**不做行级计量/扣款**，且 `cancel|retry|output|result` 子路径 404/405，创建批次后 M3 Usage/Charge/Ledger 均为 0。
+
+### 8.2 行级计量 / 取消 / 重试 / 下载 —— 由 `/api/v2/batches` 覆盖
+
+- 代码：M3 `batch.Service` + `ChainRowRunner`（`backend/internal/m3integ/chainrunner.go`），权限经 M3 授权链。
+- 覆盖矩阵证据：`backend/acceptance/m5/m5_batches_test.go` `TestM5V2BatchSurfaceCoverageMatrix`（submit 202/幂等/缺 Idem 422；rows；cancel 路由；retry 200；output 授权 200 / stranger 拒绝）＋ M3 回归 `backend/acceptance/m3/m3_tracks_test.go` `TestT12BatchRestartRetryCancelPermission`（取消 3 待执行行、重试 no-op 不报错、按权限下载）。
+- 结论：行级能力归 `/api/v2/batches`，与 legacy `/v1/batches`（受理侧）职责不重叠，**无需再新增实现**。
+
+### 8.3 `/v1/embeddings` 统一链路（全步骤）
+
+- 代码：`backend/internal/gateway/m3_embed.go` `serveM3Embeddings`（模型命中 active M3 RoutingProduct 时走 M3 统一链：准入 → `Accountant.Hold` → 限流 → `Router.Route` → Mock 上游 → Usage(embeddings 口径，输入计费/输出 0) → Price → Charge → Debit/Release；两段组合提交 + 请求级幂等；未命中 M3 商品回退 legacy M0–M2 路径）。
+- 证据：`backend/acceptance/m5/m5_embeddings_test.go` `TestM5EmbeddingsFullChain`（200/上游 m3/Charge 精确/Debit/Release/幂等重放不重复扣费）、`TestM5EmbeddingsRejectionGates`（Key 401/终止 403/预算 402 事务回滚）、`TestM5EmbeddingsUpstreamFailureReleasesHold`（上游失败 502 无 Charge、hold+release 等额恢复）；`backend/internal/m3integ/m5_legacy_test.go` `TestV1EmbeddingsUnifiedChain`、`TestV1EmbeddingsBudgetAndTermination`。
+- 结论：`/v1/embeddings` 统一链路全步骤已由 M5-A + M5 QA 覆盖，无新增缺口（回退 legacy 路径未新增独立断言见 `M5-ACCEPTANCE-REPORT.md` M5-G7，属残余覆盖项）。

@@ -2,7 +2,9 @@
 
 本目录为 M5-D 交付物：无密钥的配置模板（占位符）、开发/生产/测试示例配置、单机启动与验证脚本说明。所有模板只含占位符，**不含真实密钥/数据**；脚本一律把 `DATA_FILE` 指向 `/tmp` 或独立目录，**不写仓库 `data/`**。
 
-详细契约与缺口清单见 [`docs/v2/DEPLOYMENT-CONTRACT.md`](../docs/v2/DEPLOYMENT-CONTRACT.md)。
+详细契约与缺口清单见 [`docs/v2/DEPLOYMENT-CONTRACT.md`](../docs/v2/DEPLOYMENT-CONTRACT.md)；单机首期边界的逐项裁定（首期外/已覆盖/阻塞）与 legacy `/v1/batches`、`/v1/embeddings` 边界收口见 [`docs/v2/evidence/M5-deploy-gap-closure.md`](../docs/v2/evidence/M5-deploy-gap-closure.md)。
+
+> M5-A 边界（不新增重复实现）：legacy `POST/GET /v1/batches` 仅受理侧（Key 鉴权/有效 ServiceItem/账户准入/幂等/同租户隔离/敏感守卫/终止 403），**不落行级 Usage/Charge/Ledger**；行级计量/取消/重试/权限化下载由 `/api/v2/batches`（M3 批量任务检查点/权限）覆盖。`/v1/embeddings` 走 M3 统一链路（准入→Hold→限流→Route→Mock 上游→Usage→Price→Charge→Debit/Release + 幂等）。
 
 ## 文件
 
