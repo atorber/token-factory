@@ -25,6 +25,32 @@ const SIM_SNAPSHOT: CapacitySnapshot = {
   sellableInputTps: 5100, sellableOutputTps: 3800,
 };
 
+function normalizeSnapshot(raw: any): CapacitySnapshot {
+  const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const jointPoints = Array.isArray(raw?.jointPoints)
+    ? raw.jointPoints.filter((p: any) => p && typeof p === 'object').map((p: any) => ({
+      inputTps: num(p.inputTps),
+      outputTps: num(p.outputTps),
+      kvThroughputTps: p.kvThroughputTps === null || p.kvThroughputTps === undefined || p.kvThroughputTps === '' ? undefined : num(p.kvThroughputTps),
+    }))
+    : [];
+  return {
+    ...(raw || {}),
+    id: raw?.id || '',
+    lineId: raw?.lineId || '',
+    scenario: raw?.scenario || '',
+    topology: raw?.topology || '',
+    bottleneck: raw?.bottleneck || '',
+    start: raw?.start || '',
+    end: raw?.end || '',
+    inputTps: num(raw?.inputTps),
+    outputTps: num(raw?.outputTps),
+    sellableInputTps: num(raw?.sellableInputTps ?? raw?.inputTps),
+    sellableOutputTps: num(raw?.sellableOutputTps ?? raw?.outputTps),
+    jointPoints,
+  } as CapacitySnapshot;
+}
+
 export function CapacityPage({ notify }: PageProps) {
   const [lineId, setLineId] = useState('');
   const [snap, setSnap] = useState<CapacitySnapshot | null>(null);
@@ -37,17 +63,26 @@ export function CapacityPage({ notify }: PageProps) {
     setSim(false);
     setLoading(true);
     setErr('');
-    try { setSnap(await m1Get<CapacitySnapshot>(`/api/v2/capacity/lines/${id.trim()}`)); }
-    catch (e) { setErr(errText(e)); setSnap(null); }
+    try {
+      // 后端 GET /api/v2/capacity/lines/{id} 返回 {items:[snapshots],nextCursor}（兼容单对象/数组信封）。
+      const res = await m1Get<any>(`/api/v2/capacity/lines/${id.trim()}`, { allowForbidden: true });
+      const list: any[] = Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : (res && (res.id || res.lineId) ? [res] : []);
+      const valid = list.filter((x: any) => x && typeof x === 'object');
+      const latest = valid.length
+        ? [...valid].sort((a: any, b: any) => String(a?.start || '').localeCompare(String(b?.start || '')))[valid.length - 1]
+        : null;
+      setSnap(latest ? normalizeSnapshot(latest) : null);
+    } catch (e) { setErr(errText(e)); setSnap(null); }
     finally { setLoading(false); }
   }, [notify]);
 
-  const cur = sim ? SIM_SNAPSHOT : snap;
+  const cur = sim ? normalizeSnapshot(SIM_SNAPSHOT) : snap;
+  const points = Array.isArray(cur?.jointPoints) ? cur.jointPoints : [];
 
   return (
     <>
       <M1Head title="容量管理" desc="产线容量快照：输入/输出 Token/s、联合瓶颈、可售净额与场景切换" />
-      <Card title="读取容量快照" desc="按产线 ID 读取（lineId, scenario, start, end）联合瓶颈与可售净额" className="mb16">
+      <Card title="读取容量快照" desc="按产线 ID 读取联合瓶颈与可售净额，支持模拟场景预览" className="mb16">
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 280 }} placeholder="产线 ID" value={lineId} onChange={e => setLineId(e.target.value)} />
           <button className="btn pri" disabled={loading} onClick={() => load(lineId)}>读取快照</button>
@@ -78,7 +113,7 @@ export function CapacityPage({ notify }: PageProps) {
           <Card title="联合瓶颈" desc="分离线 = min(P、D、KV 传输)；D 不健康或 KV 饱和时不得按 P 峰值新增保障" className="mb16">
             <div className="flex-c gap12">
               {(() => { const b = BOTTLENECK[cur.bottleneck] || { tone: 'ghost' as const, label: cur.bottleneck }; return <span className={`tag ${b.tone}`}>{b.label}</span>; })()}
-              <span className="sub">拓扑：{cur.topology === 'split' ? '分离' : '混合'} · 场景：<span className="mono">{cur.scenario}</span></span>
+              <span className="sub">拓扑：{cur.topology === 'split' ? 'PD 分离' : cur.topology === 'mixed' ? 'PD 混合' : (cur.topology || '-')} · 场景：<span className="mono">{cur.scenario}</span></span>
               {sim && <M1Tag kind="mock" />}
             </div>
             <div className="dl mt12">
@@ -88,19 +123,19 @@ export function CapacityPage({ notify }: PageProps) {
           </Card>
 
           <Card title="联合可行点" desc="同时达标的输入/输出点；分离线含 KV 传输带宽；禁止把两条互不连通的混合线分别当 P 和 D" noPad>
-            {cur.jointPoints && cur.jointPoints.length === 0 ? (
+            {points.length === 0 ? (
               <EmptyBox icon="∅" title="无样本" desc="零输入或未产生联合可行点" />
             ) : (
               <div className="tbl-wrap">
                 <table className="tbl">
-                  <thead><tr><th className="num">inputTps</th><th className="num">outputTps</th><th className="num">kvThroughputTps</th><th>备注</th></tr></thead>
+                  <thead><tr><th className="num">输入 Token/s</th><th className="num">输出 Token/s</th><th className="num">KV 传输带宽</th><th>备注</th></tr></thead>
                   <tbody>
-                    {cur.jointPoints.map((p, i) => (
+                    {points.map((p, i) => (
                       <tr key={i}>
-                        <td className="num">{p.inputTps}</td>
-                        <td className="num">{p.outputTps}</td>
-                        <td className="num">{p.kvThroughputTps ?? '-'}</td>
-                        <td className="sub">{p.kvThroughputTps === undefined ? <M1Tag kind="missing" /> : 'KV 带宽'}</td>
+                        <td className="num">{(Number(p.inputTps) || 0).toLocaleString('zh-CN')}</td>
+                        <td className="num">{(Number(p.outputTps) || 0).toLocaleString('zh-CN')}</td>
+                        <td className="num">{p.kvThroughputTps === undefined || p.kvThroughputTps === null ? '-' : Number(p.kvThroughputTps).toLocaleString('zh-CN')}</td>
+                        <td className="sub">{p.kvThroughputTps === undefined || p.kvThroughputTps === null ? <M1Tag kind="missing" /> : 'KV 带宽'}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -72,7 +72,8 @@ export function UsagePage({ notify }: PageProps) {
 
 /* ==================== 费用明细（待入账/已入账/已冲正、冲正引用、尾差） ==================== */
 
-export function ChargePage({ notify }: PageProps) {
+export function ChargePage({ notify, can }: PageProps) {
+  const canToggleFinance = !can || can('billing.read') || can('charge.read');
   const [items, setItems] = useState<Charge[] | null>(null);
   const [err, setErr] = useState('');
   const [requestId, setRequestId] = useState('');
@@ -89,7 +90,7 @@ export function ChargePage({ notify }: PageProps) {
   return (
     <>
       <M3Head title="费用明细" desc="待入账/已入账/已冲正、冲正引用原行（不改原价）、舍入尾差单列；金额按授权展示" />
-      <Card title="查询费用明细" className="mb16">
+      <Card title="查询费用明细" className="mb16" actions={canToggleFinance ? <label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示金额（已获财务分授）</label> : undefined}>
         <div className="flex gap8 wrap">
           <input className="inp" style={{ width: 240 }} placeholder="请求 requestId" value={requestId} onChange={e => setRequestId(e.target.value)} />
           <select className="inp" value={status} onChange={e => setStatus(e.target.value)}>
@@ -136,7 +137,8 @@ const RISK_TEMPLATES: Record<string, { action: string; impacts: string[]; confir
   release: { action: '冲正/释放', impacts: ['按 requestId 释放预占/冲正', '负向冲正引用原行、不改原价', '操作留痕，需操作人确认与原因'], confirmLabel: '确认释放' },
 };
 
-export function AccountPage({ notify }: PageProps) {
+export function AccountPage({ notify, can }: PageProps) {
+  const canToggleFinance = !can || can('account.read') || can('account.manage');
   const [items, setItems] = useState<Account[] | null>(null);
   const [err, setErr] = useState('');
   const [channel, setChannel] = useState('');
@@ -201,7 +203,7 @@ export function AccountPage({ notify }: PageProps) {
   return (
     <>
       <M3Head title="账户（三渠道）" desc="开放平台/内部/企业三渠道独立 · 余额/信用/预算/预占/可用 · 充值/预占/扣款/释放/冲正 · 流水（渠道追踪）；金额按授权展示" />
-      <Card title="账户列表" className="mb16">
+      <Card title="账户列表" className="mb16" actions={canToggleFinance ? <label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示金额（已获财务分授）</label> : undefined}>
         <div className="flex gap8 wrap">
           <select className="inp" value={channel} onChange={e => setChannel(e.target.value)}>
             {ACCOUNT_CHANNELS.map(c => <option key={c} value={c}>{c ? ({ open: 'open 开放平台', internal: 'internal 内部成本中心', enterprise: 'enterprise 企业月结' } as any)[c] : '全部渠道'}</option>)}
@@ -301,7 +303,8 @@ export function AccountPage({ notify }: PageProps) {
 
 /* ==================== 对账差异（含内部收入抵消数据） ==================== */
 
-export function ReconciliationPage({ notify }: PageProps) {
+export function ReconciliationPage({ notify, can }: PageProps) {
+  const canToggleFinance = !can || can('billing.read') || can('usage.read');
   const [items, setItems] = useState<Reconciliation[] | null>(null);
   const [err, setErr] = useState('');
   const [channel, setChannel] = useState('');
@@ -320,7 +323,7 @@ export function ReconciliationPage({ notify }: PageProps) {
   return (
     <>
       <M3Head title="对账差异" desc="对账/差异项（含内部收入抵消数据）；金额按授权展示" />
-      <Card title="查询对账" className="mb16">
+      <Card title="查询对账" className="mb16" actions={canToggleFinance ? <label className="chk-row" style={{ margin: 0 }}><input type="checkbox" checked={canSeeFinance} onChange={e => setCanSeeFinance(e.target.checked)} /> 显示金额（已获财务分授）</label> : undefined}>
         <div className="flex gap8 wrap">
           <select className="inp" value={channel} onChange={e => setChannel(e.target.value)}>
             {ACCOUNT_CHANNELS.map(c => <option key={c} value={c}>{c ? ({ open: 'open', internal: 'internal', enterprise: 'enterprise' } as any)[c] : '全部渠道'}</option>)}
