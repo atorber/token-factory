@@ -251,7 +251,10 @@ func (s *Store) Close() error {
 	}
 	var err error
 	if s.journal != nil {
-		err = s.journal.Close()
+		if s.dir != "" {
+			err = s.mark(s.image.Checkpoint)
+		}
+		err = errors.Join(err, s.journal.Close())
 	}
 	return errors.Join(err, s.lock.Close())
 }
@@ -314,7 +317,7 @@ func (s *Store) publish(st *State, next platform.Snapshot, events []platform.Eve
 	if next.Receipts == nil {
 		next.Receipts = []platform.Receipt{}
 	}
-	record := platform.Commit{SchemaVersion: next.SchemaVersion, Sequence: next.Checkpoint, State: next.State, Events: events, Receipts: next.Receipts, Outbox: next.Outbox, Inbox: next.Inbox}
+	record := s.buildCommit(next, events)
 	if err = s.appendRecord(record); err != nil {
 		return err
 	}
@@ -324,4 +327,62 @@ func (s *Store) publish(st *State, next platform.Snapshot, events []platform.Eve
 	s.mu.Unlock()
 	s.maybeCompact()
 	return nil
+}
+
+// buildCommit emits a delta commit (Base+Delta over a combined state+receipts+
+// outbox+inbox document, State=null) when a smaller diff exists, otherwise a
+// full-image commit. The first commit (seed) and any fallback are full-image so
+// a delta chain always has a recoverable full anchor.
+func (s *Store) buildCommit(next platform.Snapshot, events []platform.Event) platform.Commit {
+	full := platform.Commit{
+		SchemaVersion: next.SchemaVersion,
+		Sequence:      next.Checkpoint,
+		State:         next.State,
+		Events:        events,
+		Receipts:      next.Receipts,
+		Outbox:        next.Outbox,
+		Inbox:         next.Inbox,
+	}
+	if s.image.Checkpoint == 0 || len(s.image.State) == 0 {
+		return full
+	}
+	delta := computeDelta(docOf(s.image), docOf(next))
+	if delta == nil {
+		delta = map[string]any{}
+	}
+	db, err := json.Marshal(delta)
+	if err != nil || len(db) >= len(next.State) {
+		return full
+	}
+	return platform.Commit{
+		SchemaVersion: next.SchemaVersion,
+		Sequence:      next.Checkpoint,
+		Base:          s.image.Checkpoint,
+		Delta:         db,
+		State:         json.RawMessage("null"),
+		Events:        events,
+		Receipts:      []platform.Receipt{},
+		Outbox:        []platform.Outbox{},
+		Inbox:         []platform.Inbox{},
+	}
+}
+
+// docOf materializes the snapshot's combined recoverable document (business
+// state plus the receipt/outbox/inbox indexes) as a decoded value tree so the
+// generic diff/apply can express appends and in-place Delivered mutations lossily
+// efficiently (append-tail) without losing the Ack flag.
+func docOf(s platform.Snapshot) map[string]any {
+	state, _ := decodeAny(s.State)
+	return map[string]any{
+		"state":    state,
+		"receipts": toAnySlice(s.Receipts),
+		"outbox":   toAnySlice(s.Outbox),
+		"inbox":    toAnySlice(s.Inbox),
+	}
+}
+
+func toAnySlice[T any](s []T) any {
+	b, _ := json.Marshal(s)
+	v, _ := decodeAny(b)
+	return v
 }

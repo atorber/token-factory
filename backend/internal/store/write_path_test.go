@@ -77,7 +77,7 @@ func TestM3WritePathPerf(t *testing.T) {
 		t.Skip("set TF_M3W_PERF=1 to run the M3-W write-path perf harness (non-race)")
 	}
 	n := 1000
-	fmt.Printf("M3-W write-path harness (hash index ON, delta NOT yet implemented): N=%d\n", n)
+	fmt.Printf("M3-W write-path harness (delta commit + deferred head ON, N=%d): N=%d\n", n, n)
 	fmt.Printf("%-9s | %12s | %12s | %11s | %9s | %9s | %9s | %8s\n",
 		"load", "journal-B", "per-commit", "snapshot-B", "p50", "p95", "p99", "recover")
 	for _, load := range []string{"inference", "batch"} {
