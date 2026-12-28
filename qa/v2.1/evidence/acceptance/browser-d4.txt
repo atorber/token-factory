@@ -1,0 +1,99 @@
+2026/12/28 23:33:43 seeded V2.1 browser state at /tmp/tf-v21-browser-d4.3Evt3A/data/state.json
+[browser-d4] 隔离演示服务已启动 http://127.0.0.1:18081 (DATA_FILE=/tmp/tf-v21-browser-d4.3Evt3A/data/state.json)
+PASS | MANIFEST.1 61 条旧路由清单计数 | count=61
+PASS | MANIFEST.2 61 条旧路由 → 规范路径与 nav.ts 一致 | unique=61 mismatch=[]
+PASS | MANIFEST.3 61 条旧路由全部可解析（routeMeta 或 FLOW_ROUTE 特例） | missing=
+PASS | MANIFEST.4 V2.1 新增入口路径均存在于导航模型 | missing=
+PASS | NAV.MODEL8 八项一级导航顺序与名称（D-01） | groups=["经营总览","商务管理","算力管理","模型管理","生产管理","Token 服务","财务管理","系统管理"]
+PASS | NAV.ENTERPRISE 企业控制台独立导航（D-01） | enterprise=["企业控制台"]
+PASS | NAV.ROLE.admin 角色期望导航与无空组（admin） | expected=["item:经营总览","group:商务管理","group:算力管理","item:模型仓库","group:生产管理","group:Token 服务","group:财务管理","group:系统管理"] actual=["item:经营总览","group:商务管理","group:算力管理","item:模型仓库","group:生产管理","group:Token 服务","group:财务管理","group:系统管理"]
+PASS | NAV.ROLE.planner 角色期望导航与无空组（planner） | expected=["item:客户与商机","group:算力管理","group:生产管理"] actual=["item:客户与商机","group:算力管理","group:生产管理"]
+PASS | NAV.ROLE.ops 角色期望导航与无空组（ops） | expected=["group:算力管理","group:生产管理","group:Token 服务","group:财务管理"] actual=["group:算力管理","group:生产管理","group:Token 服务","group:财务管理"]
+PASS | NAV.ROLE.finance 角色期望导航与无空组（finance） | expected=["group:商务管理","group:财务管理"] actual=["group:商务管理","group:财务管理"]
+PASS | NAV.ROLE.guosen 角色期望导航与无空组（guosen） | expected=["group:企业控制台"] actual=["group:企业控制台"]
+PASS | LEGACY.ops-overview 旧深链 /ops-overview → /overview（query/hash 保留） | role=admin path=/overview q=?q=v21&x=1#sec-a crumb=经营总览/经营总览 issues=[]
+PASS | LEGACY.ops-flow 旧深链 /ops-flow → /help/flow（query/hash 保留） | role=planner path=/help/flow q=?q=v21&x=1#sec-a crumb=帮助 / 流程演示/流程演示 issues=[]
+PASS | LEGACY.m2-customer 旧深链 /m2-customer → /customers/clients（query/hash 保留） | role=commerce path=/customers/clients q=?q=v21&x=1#sec-a crumb=商务管理 / 客户与商机 / 客户/商务管理/客户与商机/客户 issues=[]
+PASS | LEGACY.m2-opportunity 旧深链 /m2-opportunity → /customers/opportunities（query/hash 保留） | role=commerce path=/customers/opportunities q=?q=v21&x=1#sec-a crumb=商务管理 / 客户与商机 / 商机/商务管理/客户与商机/商机 issues=[]
+PASS | LEGACY.m2-requirement 旧深链 /m2-requirement → /customers/requirements（query/hash 保留） | role=planner path=/customers/requirements q=?q=v21&x=1#sec-a crumb=客户与商机 / 需求/客户与商机/需求 issues=[]
+PASS | LEGACY.ops-tenant 旧深链 /ops-tenant → /customers/enterprises（query/hash 保留） | role=admin path=/customers/enterprises q=?q=v21&x=1#sec-a crumb=商务管理 / 客户与商机 / 企业客户/商务管理/客户与商机/企业客户 issues=[]
+PASS | LEGACY.m2-quote 旧深链 /m2-quote → /sales/quotes（query/hash 保留） | role=commerce path=/sales/quotes q=?q=v21&x=1#sec-a crumb=商务管理 / 报价与合同 / 报价/商务管理/报价与合同/报价 issues=[]
+PASS | LEGACY.m2-contract 旧深链 /m2-contract → /sales/contracts（query/hash 保留） | role=finance path=/sales/contracts q=?q=v21&x=1#sec-a crumb=商务管理 / 报价与合同 / 合同与开通/商务管理/报价与合同/合同与开通 issues=[]
+PASS | LEGACY.m2-project 旧深链 /m2-project → /sales/projects（query/hash 保留） | role=commerce path=/sales/projects q=?q=v21&x=1#sec-a crumb=商务管理 / 报价与合同 / 项目与权益/商务管理/报价与合同/项目与权益 issues=[]
+PASS | LEGACY.goods-list 旧深链 /goods-list → /catalog/products（query/hash 保留） | role=admin path=/catalog/products q=?q=v21&x=1#sec-a crumb=商务管理 / 商品管理/商务管理/商品管理 issues=[]
+PASS | LEGACY.m3-package 旧深链 /m3-package → /catalog/packages（query/hash 保留） | role=finance path=/catalog/packages q=?q=v21&x=1#sec-a crumb=商务管理 / 商品管理 / 套餐与额度/商务管理/商品管理/套餐与额度 issues=[]
+PASS | LEGACY.goods-package 旧深链 /goods-package → /catalog/product-packages（query/hash 保留） | role=admin path=/catalog/product-packages q=?q=v21&x=1#sec-a crumb=商务管理 / 商品管理 / 商品套餐/商务管理/商品管理/商品套餐 issues=[]
+PASS | LEGACY.m2-price 旧深链 /m2-price → /pricing/bases（query/hash 保留） | role=finance path=/pricing/bases q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 价格基础/商务管理/价格与折扣/价格基础 issues=[]
+PASS | LEGACY.goods-price 旧深链 /goods-price → /pricing/management（query/hash 保留） | role=admin path=/pricing/management q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 定价管理/商务管理/价格与折扣/定价管理 issues=[]
+PASS | LEGACY.m3-price-publish 旧深链 /m3-price-publish → /pricing/publish（query/hash 保留） | role=finance path=/pricing/publish q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 价格发布/商务管理/价格与折扣/价格发布 issues=[]
+PASS | LEGACY.m3-discount 旧深链 /m3-discount → /pricing/discounts（query/hash 保留） | role=sales path=/pricing/discounts q=?q=v21&x=1#sec-a crumb=商务管理 / 价格与折扣 / 折扣授权/商务管理/价格与折扣/折扣授权 issues=[]
+PASS | LEGACY.res-node 旧深链 /res-node → /compute/nodes（query/hash 保留） | role=admin path=/compute/nodes q=?q=v21&x=1#sec-a crumb=算力管理 / 算力池 / 节点/算力管理/算力池/节点 issues=[]
+PASS | LEGACY.res-cluster 旧深链 /res-cluster → /compute/cluster（query/hash 保留） | role=admin path=/compute/cluster q=?q=v21&x=1#sec-a crumb=算力管理 / 集群管理/算力管理/集群管理 issues=[]
+PASS | LEGACY.m1-supply 旧深链 /m1-supply → /supply/supply（query/hash 保留） | role=planner path=/supply/supply q=?q=v21&x=1#sec-a crumb=算力管理 / 算力申请 / 供应与试租/算力管理/算力申请/供应与试租 issues=[]
+PASS | LEGACY.model-list 旧深链 /model-list → /models/repository（query/hash 保留） | role=admin path=/models/repository q=?q=v21&x=1#sec-a crumb=模型仓库/模型仓库 issues=[]
+PASS | LEGACY.model-eval 旧深链 /model-eval → /models/evaluation（query/hash 保留） | role=admin path=/models/evaluation q=?q=v21&x=1#sec-a crumb=模型仓库 / 模型评测/模型仓库/模型评测 issues=[]
+PASS | LEGACY.m1-quality 旧深链 /m1-quality → /quality/quality（query/hash 保留） | role=qa path=/quality/quality q=?q=v21&x=1#sec-a crumb=配方与评测/配方与评测 issues=[]
+PASS | LEGACY.m1-line 旧深链 /m1-line → /production-line/lines（query/hash 保留） | role=ops path=/production-line/lines q=?q=v21&x=1#sec-a crumb=生产管理 / 产线管理/生产管理/产线管理 issues=[]
+PASS | LEGACY.model-deploy 旧深链 /model-deploy → /production-line/deploy（query/hash 保留） | role=admin path=/production-line/deploy q=?q=v21&x=1#sec-a crumb=生产管理 / 产线管理 / 模型部署/生产管理/产线管理/模型部署 issues=[]
+PASS | LEGACY.model-endpoint 旧深链 /model-endpoint → /production-line/endpoints（query/hash 保留） | role=admin path=/production-line/endpoints q=?q=v21&x=1#sec-a crumb=生产管理 / 产线管理 / 推理服务 Endpoint/生产管理/产线管理/推理服务 Endpoint issues=[]
+PASS | LEGACY.m2-plan 旧深链 /m2-plan → /planning/plans（query/hash 保留） | role=planner path=/planning/plans q=?q=v21&x=1#sec-a crumb=生产管理 / 生产计划/生产管理/生产计划 issues=[]
+PASS | LEGACY.m2-lowhit 旧深链 /m2-lowhit → /planning/cache-stress（query/hash 保留） | role=planner path=/planning/cache-stress q=?q=v21&x=1#sec-a crumb=生产管理 / 生产计划 / 缓存压力测试/生产管理/生产计划/缓存压力测试 issues=[]
+PASS | LEGACY.m2-capacity 旧深链 /m2-capacity → /capacity/ledger（query/hash 保留） | role=planner path=/capacity/ledger q=?q=v21&x=1#sec-a crumb=生产管理 / 产能台账/生产管理/产能台账 issues=[]
+PASS | LEGACY.m2-reservation 旧深链 /m2-reservation → /capacity/locks（query/hash 保留） | role=planner path=/capacity/locks q=?q=v21&x=1#sec-a crumb=生产管理 / 产能台账 / 产能锁定/生产管理/产能台账/产能锁定 issues=[]
+PASS | LEGACY.m1-capacity 旧深链 /m1-capacity → /capacity/snapshot（query/hash 保留） | role=planner path=/capacity/snapshot q=?q=v21&x=1#sec-a crumb=生产管理 / 产能台账 / 容量管理/生产管理/产能台账/容量管理 issues=[]
+PASS | LEGACY.prod-capacity 旧深链 /prod-capacity → /capacity/overview（query/hash 保留） | role=admin path=/capacity/overview q=?q=v21&x=1#sec-a crumb=生产管理 / 产能台账 / 产能总览/生产管理/产能台账/产能总览 issues=[]
+PASS | LEGACY.prod-realtime 旧深链 /prod-realtime → /dispatch/realtime（query/hash 保留） | role=admin path=/dispatch/realtime q=?q=v21&x=1#sec-a crumb=Token 服务 / 在线生产 / 在线 Token 生产/Token 服务/在线生产/在线 Token 生产 issues=[]
+PASS | LEGACY.m3-trace 旧深链 /m3-trace → /dispatch/trace（query/hash 保留） | role=ops path=/dispatch/trace q=?q=v21&x=1#sec-a crumb=Token 服务 / 在线生产 / 请求追踪/Token 服务/在线生产/请求追踪 issues=[]
+PASS | LEGACY.m3-batch 旧深链 /m3-batch → /dispatch/batch-tasks（query/hash 保留） | role=ops path=/dispatch/batch-tasks q=?q=v21&x=1#sec-a crumb=Token 服务 / 批量任务/Token 服务/批量任务 issues=[]
+PASS | LEGACY.prod-batch 旧深链 /prod-batch → /dispatch/batch-legacy（query/hash 保留） | role=admin path=/dispatch/batch-legacy q=?q=v21&x=1#sec-a crumb=Token 服务 / 批量任务 / 批量 Token 生产/Token 服务/批量任务/批量 Token 生产 issues=[]
+PASS | LEGACY.prod-route 旧深链 /prod-route → /dispatch/routing（query/hash 保留） | role=admin path=/dispatch/routing q=?q=v21&x=1#sec-a crumb=Token 服务 / 智能调度/Token 服务/智能调度 issues=[]
+PASS | LEGACY.m3-policy 旧深链 /m3-policy → /dispatch/policies（query/hash 保留） | role=ops path=/dispatch/policies q=?q=v21&x=1#sec-a crumb=Token 服务 / 智能调度 / 策略版本/Token 服务/智能调度/策略版本 issues=[]
+PASS | LEGACY.m3-replay 旧深链 /m3-replay → /dispatch/replay（query/hash 保留） | role=ops path=/dispatch/replay q=?q=v21&x=1#sec-a crumb=Token 服务 / 智能调度 / 路由回放/Token 服务/智能调度/路由回放 issues=[]
+PASS | LEGACY.m3-usage 旧深链 /m3-usage → /settlement/usage（query/hash 保留） | role=ops path=/settlement/usage q=?q=v21&x=1#sec-a crumb=财务管理 / 用量与费用 / 用量查询/财务管理/用量与费用/用量查询 issues=[]
+PASS | LEGACY.m3-charge 旧深链 /m3-charge → /settlement/fees（query/hash 保留） | role=finance path=/settlement/fees q=?q=v21&x=1#sec-a crumb=财务管理 / 用量与费用 / 费用明细/财务管理/用量与费用/费用明细 issues=[]
+PASS | LEGACY.m3-export 旧深链 /m3-export → /settlement/export（query/hash 保留） | role=finance path=/settlement/export q=?q=v21&x=1#sec-a crumb=财务管理 / 用量与费用 / 导出/财务管理/用量与费用/导出 issues=[]
+PASS | LEGACY.m3-account 旧深链 /m3-account → /settlement/accounts（query/hash 保留） | role=finance path=/settlement/accounts q=?q=v21&x=1#sec-a crumb=财务管理 / 账户管理/财务管理/账户管理 issues=[]
+PASS | LEGACY.m4-bill 旧深链 /m4-bill → /settlement/bills（query/hash 保留） | role=finance path=/settlement/bills q=?q=v21&x=1#sec-a crumb=财务管理 / 账单结算 / 账单与保底月结/财务管理/账单结算/账单与保底月结 issues=[]
+PASS | LEGACY.m3-reconcile 旧深链 /m3-reconcile → /settlement/reconciliation（query/hash 保留） | role=finance path=/settlement/reconciliation q=?q=v21&x=1#sec-a crumb=财务管理 / 账单结算 / 对账差异/财务管理/账单结算/对账差异 issues=[]
+PASS | LEGACY.m4-reconcile 旧深链 /m4-reconcile → /settlement/cost-reconciliation（query/hash 保留） | role=finance path=/settlement/cost-reconciliation q=?q=v21&x=1#sec-a crumb=财务管理 / 账单结算 / 底座/渠道对账/财务管理/账单结算/底座/渠道对账 issues=[]
+PASS | LEGACY.m4-cost 旧深链 /m4-cost → /cost/cost（query/hash 保留） | role=ops path=/cost/cost q=?q=v21&x=1#sec-a crumb=财务管理 / 成本核算/财务管理/成本核算 issues=[]
+PASS | LEGACY.m4-profit 旧深链 /m4-profit → /profit/profit（query/hash 保留） | role=ops path=/profit/profit q=?q=v21&x=1#sec-a crumb=财务管理 / 利润分析/财务管理/利润分析 issues=[]
+PASS | LEGACY.identity-factory 旧深链 /identity-factory → /system/factory（query/hash 保留） | role=admin path=/system/factory q=?q=v21&x=1#sec-a crumb=系统管理 / 组织与权限 / 工厂/系统管理/组织与权限/工厂 issues=[]
+PASS | LEGACY.identity-departments 旧深链 /identity-departments → /system/departments（query/hash 保留） | role=admin path=/system/departments q=?q=v21&x=1#sec-a crumb=系统管理 / 组织与权限 / 部门/系统管理/组织与权限/部门 issues=[]
+PASS | LEGACY.identity-members 旧深链 /identity-members → /system/members（query/hash 保留） | role=admin path=/system/members q=?q=v21&x=1#sec-a crumb=系统管理 / 组织与权限 / 人员/系统管理/组织与权限/人员 issues=[]
+PASS | LEGACY.identity-roles 旧深链 /identity-roles → /system/roles（query/hash 保留） | role=admin path=/system/roles q=?q=v21&x=1#sec-a crumb=系统管理 / 组织与权限 / 角色与授权/系统管理/组织与权限/角色与授权 issues=[]
+PASS | LEGACY.ops-alert 旧深链 /ops-alert → /system/alerts（query/hash 保留） | role=admin path=/system/alerts q=?q=v21&x=1#sec-a crumb=系统管理 / 告警中心/系统管理/告警中心 issues=[]
+PASS | LEGACY.identity-audit 旧深链 /identity-audit → /system/audit（query/hash 保留） | role=admin path=/system/audit q=?q=v21&x=1#sec-a crumb=系统管理 / 审计日志 / 授权审计/系统管理/审计日志/授权审计 issues=[]
+PASS | LEGACY.ops-audit 旧深链 /ops-audit → /system/audit/ops（query/hash 保留） | role=admin path=/system/audit/ops q=?q=v21&x=1#sec-a crumb=系统管理 / 审计日志 / 运营审计/系统管理/审计日志/运营审计 issues=[]
+PASS | LEGACY.ent-market 旧深链 /ent-market → /console/market（query/hash 保留） | role=guosen path=/console/market q=?q=v21&x=1#sec-a crumb=企业控制台 / 商品市场/企业控制台/商品市场 issues=[]
+PASS | LEGACY.ent-order 旧深链 /ent-order → /console/orders（query/hash 保留） | role=guosen path=/console/orders q=?q=v21&x=1#sec-a crumb=企业控制台 / 我的订单/企业控制台/我的订单 issues=[]
+PASS | LEGACY.ent-key 旧深链 /ent-key → /console/keys（query/hash 保留） | role=guosen path=/console/keys q=?q=v21&x=1#sec-a crumb=企业控制台 / API Key 管理/企业控制台/API Key 管理 issues=[]
+PASS | LEGACY.ent-usage 旧深链 /ent-usage → /console/usage（query/hash 保留） | role=guosen path=/console/usage q=?q=v21&x=1#sec-a crumb=企业控制台 / 用量与账户 / 用量分析/企业控制台/用量与账户/用量分析 issues=[]
+PASS | LEGACY.m3-ent-account 旧深链 /m3-ent-account → /console/account-usage（query/hash 保留） | role=guosen path=/console/account-usage q=?q=v21&x=1#sec-a crumb=企业控制台 / 用量与账户 / 企业账户/用量/企业控制台/用量与账户/企业账户/用量 issues=[]
+PASS | LEGACY.ent-bill 旧深链 /ent-bill → /console/bills（query/hash 保留） | role=guosen path=/console/bills q=?q=v21&x=1#sec-a crumb=企业控制台 / 账单与结算 / 账单与充值/企业控制台/账单与结算/账单与充值 issues=[]
+PASS | LEGACY.m4-ent-bill 旧深链 /m4-ent-bill → /console/monthly-bills（query/hash 保留） | role=guosen path=/console/monthly-bills q=?q=v21&x=1#sec-a crumb=企业控制台 / 账单与结算 / 企业月结账单/企业控制台/账单与结算/企业月结账单 issues=[]
+PASS | LEGACY.SUM 61 条旧深链逐条通过 61/61 | pass=61/61
+PASS | NEW.compute-centers 新增入口 /compute/centers（算力中心·算力中心） | role=admin path=/compute/centers crumb=算力管理 / 算力中心 issues=[]
+PASS | NEW.compute-build 新增入口 /compute/build（算力中心·投建向导） | role=admin path=/compute/build crumb=算力管理 / 算力中心 / 投建向导 issues=[]
+PASS | NEW.compute-pool 新增入口 /compute/pool（算力池·算力池） | role=planner path=/compute/pool crumb=算力管理 / 算力池 issues=[]
+PASS | NEW.compute-groups 新增入口 /compute/groups（资源组管理·资源组管理） | role=planner path=/compute/groups crumb=算力管理 / 资源组管理 issues=[]
+PASS | NEW.compute-demands 新增入口 /compute/demands（算力申请·算力申请） | role=planner path=/compute/demands crumb=算力管理 / 算力申请 issues=[]
+PASS | NEW.compute-operations 新增入口 /compute/operations（运维任务·运维任务） | role=planner path=/compute/operations crumb=算力管理 / 运维任务 issues=[]
+PASS | NEW.service-bindings 新增入口 /services/bindings（服务接入·服务接入） | role=ops path=/services/bindings crumb=Token 服务 / 服务接入 issues=[]
+PASS | NEW.line-placement 新增入口 /production-line/placement（产线管理·选址与联合验收） | role=ops path=/production-line/placement crumb=生产管理 / 产线管理 / 选址与联合验收 issues=[]
+PASS | NEW.endpoint-tech 新增入口 /production-line/endpoint-tech（产线管理·端点技术视图） | role=ops path=/production-line/endpoint-tech crumb=生产管理 / 产线管理 / 端点技术视图 issues=[]
+PASS | NEW.SUM V2.1 新增入口可达 9/9 | pass=9/9
+PASS | VIEWPORT.desktop 1440px 无横向溢出 | {"innerW":1440,"docW":1440,"bodyW":1440,"textLen":1530}
+PASS | VIEWPORT.768 768px 无横向溢出且页面可渲染 | {"innerW":768,"docW":768,"bodyW":768,"textLen":215}
+PASS | VIEWPORT.360 360px 无横向溢出且移动导航按钮可见 | {"innerW":360,"docW":360,"bodyW":360,"mobileBtn":true,"desktopBtnVisible":false,"textLen":1456}
+PASS | VIEWPORT.360.drawer 360px 抽屉导航可打开且有遮罩 | {"open":true,"left":0,"mask":true,"scrollable":false}
+PASS | VIEWPORT.360.drawer-nav 360 抽屉点击导航项可达 /compute/centers | clicked=true path=/compute/centers
+PASS | ENT.NAV 企业账号仅企业控制台导航（与 oracle 一致） | expected=["企业控制台"] actual=["企业控制台"]
+PASS | ENT.LEAK 企业商品市场页面不泄露内部标识/物理拓扑 | leaks=[]
+PASS | ENT.LEGACY7 企业 7 条旧深链重定向/渲染 7/7 | pass=7/7
+PASS | CAP.FALLBACK 产能台账无快照行显示「不可售」而非权威可售 | found=true row=line-ghost line-ghost · 2027/1/1 ~ 2027/2/1 - - 2027/1/1 ~ 2027/2/1 7,000 / 3,000 2,000 / 1,000 不可售 0 / 0 不可售（资格失效/维护） 详情 ⋯
+PASS | ROLE.DENY 单项角色无权限直达被拒（无白屏/越权） | path=/system/members textLen=23 text=当前权限无法访问此页面，请从左侧选择其他页面。
+
+结果: 93/93 通过，失败 0；旧深链 61/61；新入口 9/9
+结果 JSON: /tmp/tf-v21-browser-shots/v21-browser-results.json；截图目录: /tmp/tf-v21-browser-shots
+[browser-d4] 完成；临时目录已清理（结果 JSON: /tmp/tf-v21-browser-shots/v21-browser-results.json；截图: /tmp/tf-v21-browser-shots）

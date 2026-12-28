@@ -12,10 +12,14 @@
 | D-B-01 | **High** | B 读接口/算力池页面无 `factoryId` 查询恒 403（页面恒空态） | B 集成 / 身份作用域 | [`b-http-acceptance.json`](evidence/acceptance/b-http-acceptance.json) `B-FINDING.1..3`；[`browser-pages.json`](evidence/browser/browser-pages.json) `E2E.B.pool`；截图[`03-compute-pool.png`](evidence/browser/shots/03-compute-pool.png) |
 | D-B-01b | **High** | 身份授权 API 仅允许默认工厂作用域，新建工厂无法被授权读/写 | B 集成 / identity | [`b-http-acceptance.json`](evidence/acceptance/b-http-acceptance.json) `B-FINDING.4` |
 | D-B-02 | **High** | 空库 `/overview` 运营总览页崩溃（`productsRanking`/`alerts` 为 `null` → `.map` TypeError，页面空白） | V2.0 API/Web（既有实现，V2.1 空库首装路径暴露） | [`browser-pages.json`](evidence/browser/browser-pages.json) `E2E.OVERVIEW`；截图[`00-overview-empty.png`](evidence/browser/shots/00-overview-empty.png) |
+| D-DE-01 | **High** | 真实 server `main.go` 未接 `routing.WithSupplyResolver`：服务绑定创建成功但 `supplyId` 恒为空，binding→placement 稳定供给闭包在真实运行时缺失（DIFF-4/C3） | D/F 集成接线 | [`v21qa.txt`](evidence/acceptance/v21qa.txt) `GAP-1 observed: binding supplyId=""`；`backend/cmd/server/main.go:170-177`（仅 `WithBindingsStore`） |
+| D-DE-02 | **High** | 真实 server 未声明共享瓶颈预算/成员来源：不同 supplyId 共享瓶颈未统一扣减，X 7 单元后 Y 4 单元仍 201；集成测试仅在显式 `WithBottleneckGroups` 时通过 | D/E/F 集成接线 | [`v21qa.txt`](evidence/acceptance/v21qa.txt) `GAP-2 observed: ... Y 4 units → HTTP 201`；`backend/cmd/server/main.go:149-158` 注释明示缺口 |
 | D-B-03 | **Low** | 空库下存量 `factory-default` 不在 inventory 状态，`bind-factory` 返回 404 | B 集成 / 迁移夹具 | [`b-http-acceptance.json`](evidence/acceptance/b-http-acceptance.json) `B-02.2b` |
 | D-E-01 | **Low** | E 产能台账页缺少「模拟环境」标识（B/D 页均有） | E Web | [`browser-pages.json`](evidence/browser/browser-pages.json) `E2E.E.mockMark`；截图[`09-capacity-ledger.png`](evidence/browser/shots/09-capacity-ledger.png) |
+| D-E-02 | **Low** | V21-04「认证后重算交期和成本」当前为调用方传值回显（`RecomputedDate/Cost` 原样写回），未与成本/交付模型联动重算 | B+E（待复核） | `backend/internal/inventory/inventory.go:290-294`；`acceptance/b/v21_b_test.go:326-334` |
+| D-QA-01 | **Low** | 既有 `qa/scripts/baseline-smoke.sh` 在当前 main 无法启动（非演示配置校验 + 预建非空 `data/objects`）；V2.1 修正版 8/8 通过 | QA/F 脚本维护 | [`baseline-smoke.txt`](evidence/acceptance/baseline-smoke.txt)；`qa/scripts/baseline-smoke.sh:15,22-35` |
 
-未发现 **Blocker** 级缺陷；D/E 集成真实写入口金标（G-1..G-6 覆盖项）、B 核心业务主链路（V21-01/02B/03/04B/20B）与既有 V2.0 回归（m0–m5 / internal）均通过（见 [QA-REPORT.md](QA-REPORT.md)）。
+未发现 **Blocker** 级缺陷；D/E 集成真实写入口金标（G-1..G-6 覆盖项）、B 核心业务主链路（V21-01/02B/03/04B/20B）与既有 V2.0 回归（m0–m5 / internal）均通过（见 [QA-REPORT.md](QA-REPORT.md)）。但 **D-DE-01/D-DE-02 表明两项 C3/DIFF-4 能力在真实 server 接线中尚未生效**（仅在注入选项的集成测试中成立），对外宣称前须补齐并复验。
 
 ---
 
@@ -133,3 +137,70 @@ PORT=18790 bash qa/v2.1/scripts/run-browser.sh   # E2E.E.mockMark mockMarker=fal
 - **V21-05..10、19、23、24、25、27、28(F)** 待 C 合入 / 待 F，见 [QA-PLAN.md](QA-PLAN.md) §2。
 - **2 条 internal SKIP** 为显式门控性能 harness（`TF_M2E_CAP=1`、`TF_M3W_PERF=1`），非缺陷；V21-27 另行启用。
 - **`GET /api/v2/operations/{id}` 恒 completed** 既有登记项（[QA-PLAN.md](QA-PLAN.md) §7.3），待 C/F。
+
+---
+
+## D-DE-01（High）真实 server 的 ServiceBinding 无法解析稳定 supplyId（DIFF-4/C3）
+
+**现象**
+- 真实隔离 server（`cmd/server` 二进制）上先 `POST /api/v2/line-placements`（`lineRevisionId=rev-1, clusterId=cluster-a` 201），再 `POST /api/v2/service-bindings`（`lineRevisionId=rev-1, endpointId=ep-gap` 201）→ 创建响应与 `GET /api/v2/service-bindings/{id}` 的 `supplyId` 均为空串（`omitempty` 缺省）。
+- 集成套件 `acceptance/integration` 通过手工注入 `routing.WithSupplyResolver(...)`（`harness_test.go:172-176`）得到 `cluster-a:rev-1`，该注入**不存在于 `cmd/server/main.go`**。
+
+**根因**
+- `backend/cmd/server/main.go:170-177`：`m3integ.Deps.RoutingOptions` 仅传 `routing.WithBindingsStore(...)`，未传 `WithSupplyResolver`。
+- `backend/internal/routing/service.go:154-156`：未注入时默认 `EndpointSupply{}`，`resolveSupplyID` 恒空（文件注释自述「identity not established; never counted sellable」）。
+- 后果：C3「稳定供给标识去重」与 `SharedBottleneckGroups`（依赖 `EndpointSupply.BottleneckID`）在真实 server 运行时无输入，绑定影响摘要与供给去重退化为按产线/时窗；DIFF-4 不能被真实写路径验证。
+
+**复现命令**
+```sh
+cd backend && go test -count=1 -tags=v21qa -v ./acceptance/qa/ -run TestQA_GapTripwires
+# 观测：GAP-1 observed: binding supplyId="" (placement cluster-a:rev-1 exists)
+```
+
+**期望**：`main.go` 注入 binding→placement→EndpointSupply 解析（或由 D 提供持久化 placement 闭包），绑定返回稳定 `supplyId`/`bottleneckId`。
+
+---
+
+## D-DE-02（High）真实 server 共享瓶颈预算未接线，C3 联合扣减不生效
+
+**现象**
+- 真实隔离 server 上两条不同 supplyId 的产线（ln-x/ln-y，快照 `Bottleneck=kv-north`，各 10 单元）：ln-x 锁 7 单元 201，随后 ln-y 锁 4 单元仍 **201**（若共享 10 单元瓶颈预算应拒并报 `shortfall`）；供给读面 `bottleneckBudgetId` 均为空。
+- 集成套件 `TestIntegrationSharedBottleneckFromDSupplyClosure` / `TestE_SharedBottleneckBudgetJointlyAccounted` 通过的唯一原因是测试 harness 显式传入 `planning.WithBottleneckGroups/WithBottleneckBudgets`（`acceptance/integration/harness_test.go:148-156`、`acceptance/e/e_write_path_test.go:440-443`）；真实 `main.go` 未声明任何预算来源。
+
+**根因**
+- `backend/cmd/server/main.go:149-158` 注释明示：缺少 persisted/configured 的 bottleneck CEILINGS 来源（DIFF-3 remaining gap），故未调用 `WithBottleneckGroups`，锁路径按 per-supply 独立核算。
+- 后果：A-CONTRACTS §3.3 C3「共享同一瓶颈预算且未显式共同核算 → 时窗排他或统一扣减」在真实 server 无法保证，存在跨供给超卖风险。
+
+**复现命令**
+```sh
+cd backend && go test -count=1 -tags=v21qa -v ./acceptance/qa/ -run TestQA_GapTripwires
+# 观测：GAP-2 observed: after X 7 units on shared bottleneck kv-north, Y 4 units → HTTP 201
+```
+
+**期望**：D/E 集成提供瓶颈预算持久化/配置来源并接入 `planning.WithBottleneckGroups`（或将未显式共同核算的共享瓶颈时窗排他），补真实 server HTTP 验收。
+
+---
+
+## D-E-02（Low）V21-04 替代机型「认证后重算」为调用方传值回显
+
+**现象**
+- `POST /api/v2/substitutes` 认证通过后，`recomputedDate`/`recomputedCost` 直接取请求体字段并写回结果（`inventory.go:290-294`），未触发任何成本/交期重算模型；`acceptance/b` 的断言也只是校验回显值（`v21_b_test.go:326-334`）。
+- 影响：V21-04 状态机（拒绝/试租/替换）已达标，但「认证后重算交期和成本」的数值来源不是系统推导；对外口径需注明由计划员/上游传入。
+
+---
+
+## D-QA-01（Low）既有 V2.0 baseline-smoke 在当前 main 无法启动
+
+**现象**
+- `bash qa/scripts/baseline-smoke.sh` 在当前 main 失败：`require JWT_SECRET (32+ bytes), BOOTSTRAP_ADMIN_PASSWORD (12+ bytes) and demo disabled`；即使补环境变量，脚本预建 `$TMP/data/objects` 会使 `store.Open` 报 `refusing seed in nonempty data directory`。
+- `qa/v2.1/scripts/baseline-smoke.sh` 以隔离演示模式 + 独立 `OBJECT_DIR` 修正后 **8/8 OK**（见 `evidence/acceptance/baseline-smoke.txt`）。原脚本未改，供 F 收口时同步维护。
+
+---
+
+## 覆盖口径更正（QA 自查，不计入产品缺陷）
+
+- `backend/acceptance/qa/fixtures` 自检为 **11/11**（非 10）。
+- **V21-12**：仅 D2 纯函数（`SellableIncrements(6,4)`/资格版本门），缺 D3 预热失败增量释放/分离线扩容/事件断言。
+- **V21-16 / V21-17**：D 套件为 D2 纯函数；`RetryAllowed`/`BatchRowReusable`/`DesignatedModelOK` 在 production 无调用点；真实数据面护栏由 V2.0 m3 回归覆盖，V2.1 级 HTTP 回放/流式/批量/跨集群幂等待补。
+- **V21-21**：本阶段 e 套件未包含；仅 V2.0 M5-T16 归属快照回归通过。
+- **V21-22**：整机 80 元拆分/去重/守恒 D3；零产量单位成本 D2（internal/costing）；跨期调整未验。
