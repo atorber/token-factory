@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"token-factory/internal/auth"
 	"token-factory/internal/domain"
 )
 
@@ -142,7 +143,17 @@ func unionFields(grants []domain.RoleGrant) map[string]struct{} {
 }
 
 // Authorize implements platform.Authorizer against the latest committed state.
-func (s *Service) Authorize(_ context.Context, subject, action string, scope domain.Scope, fields []string) error {
+// When the caller is tenant-bound (token carries a non-ops tid, injected by
+// Wrap / the request resolvers) and the handler passes a scope without tenantId
+// ("不适用"), the request scope is evaluated inside the caller's own tenant so
+// tenant-scoped grants match while factory-wide grants keep their wildcard
+// semantics (M0-CONTRACTS: "企业必须指定租户，其余空串表示该层不适用或全选").
+func (s *Service) Authorize(ctx context.Context, subject, action string, scope domain.Scope, fields []string) error {
+	if scope.TenantID == "" {
+		if t := auth.TenantScope(ctx); t != "" {
+			scope.TenantID = t
+		}
+	}
 	var err error
 	s.db.ReadIdentity(func(st domain.IdentityState) {
 		err = authorizeState(st, subject, action, scope, fields)

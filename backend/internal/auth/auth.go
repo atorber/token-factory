@@ -178,3 +178,16 @@ func ClaimsFromContext(ctx context.Context) *Claims {
 	}
 	return nil
 }
+
+// TenantScope returns the tenant boundary carried by the authenticated caller's
+// token claims, or "" when the caller is not tenant-bound (missing claims,
+// platform ops, or empty tid). Per M0-CONTRACTS scope semantics an enterprise
+// caller must be evaluated in its own tenant; a tenant-scoped grant never
+// matches an empty request tenant. Platform ops stay factory-wide.
+func TenantScope(ctx context.Context) string {
+	c := ClaimsFromContext(ctx)
+	if c == nil || c.Role.IsOps() {
+		return ""
+	}
+	return strings.TrimSpace(c.TenantID)
+}

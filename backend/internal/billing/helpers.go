@@ -30,6 +30,83 @@ const (
 
 var factoryID = domain.DefaultFactoryID
 
+// requestScope resolves the authorization scope for a billing request. A
+// tenant-bound caller (token tid) is evaluated inside its own tenant so
+// tenant-scoped grants match (M0-CONTRACTS: 企业必须指定租户); factory-level
+// callers keep an empty tenantId ("不适用"/全选).
+func requestScope(r *http.Request) domain.Scope {
+	return domain.Scope{FactoryID: factoryID, TenantID: auth.TenantScope(r.Context())}
+}
+
+// billTenantID resolves a settlement bill's owner tenant server-side through
+// the M2 contract (then customer) it references. Unknown ownership returns "".
+func billTenantID(m2 domain.M2State, b domain.SettlementBill) string {
+	if b.ContractID == "" {
+		return ""
+	}
+	if c := findContract(m2.Contracts, b.ContractID); c != nil {
+		if c.TenantID != "" {
+			return c.TenantID
+		}
+		if cust := findCustomer(m2.Customers, c.CustomerID); cust != nil {
+			return cust.TenantID
+		}
+	}
+	return ""
+}
+
+// billAllowedByTenant reports whether a tenant-bound caller may access a bill.
+// Factory-level callers (tenant=="") keep the pre-existing factory scope.
+func billAllowedByTenant(m2 domain.M2State, b domain.SettlementBill, tenant string) bool {
+	return tenant == "" || billTenantID(m2, b) == tenant
+}
+
+func billForbiddenResult() platform.Result {
+	return platform.Result{Status: http.StatusForbidden, Body: marshalBody(map[string]any{"code": CodeForbidden, "message": "越权访问"})}
+}
+
+// periodAllowedByTenant resolves a bill period's owner tenant(s) server-side
+// before a tenant-bound caller closes it. Unknown/missing periods fall through
+// to the handler's normal 404; channel-wide periods spanning several tenants
+// are refused for tenant-bound callers.
+func periodAllowedByTenant(m2 domain.M2State, st domain.M4State, periodID, tenant string) bool {
+	if tenant == "" {
+		return true
+	}
+	var period *domain.BillPeriod
+	for i := range st.BillPeriods {
+		if st.BillPeriods[i].ID == periodID {
+			period = &st.BillPeriods[i]
+			break
+		}
+	}
+	if period == nil {
+		return true
+	}
+	if period.ContractID != "" {
+		c := findContract(m2.Contracts, period.ContractID)
+		if c == nil {
+			return false
+		}
+		if c.TenantID != "" {
+			return c.TenantID == tenant
+		}
+		cust := findCustomer(m2.Customers, c.CustomerID)
+		return cust != nil && cust.TenantID == tenant
+	}
+	sc := scopeForPeriod(m2, period)
+	if sc.wildcard || len(sc.contracts) == 0 {
+		return false
+	}
+	for id := range sc.contracts {
+		c := findContract(m2.Contracts, id)
+		if c == nil || c.TenantID != tenant {
+			return false
+		}
+	}
+	return true
+}
+
 func newTrace() string { return auth.RandomID("trace") }
 
 func traceFromRequest(r *http.Request) string {
