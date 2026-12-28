@@ -266,6 +266,7 @@ func (s *Store) recover() error {
 	s.rebuildReceiptIndex()
 	if info, err := s.journal.Stat(); err == nil {
 		s.pending = info.Size()
+		s.journalSize = info.Size()
 	}
 	return nil
 }

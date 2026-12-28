@@ -105,55 +105,64 @@ func (s *Service) resolve(in platform.PricingInput) (Config, error) {
 	cfg.Currency = DefaultCurrency
 	cfg.Precision = DefaultPrecision
 
+	// M5 hot path: take one committed M2 and one M3 snapshot for the whole
+	// price resolution instead of re-reading full state in each sub-resolver.
+	m2 := s.m2Snapshot()
+
 	// 1. Resolve SKU from the M2 service item, then pick the winning base rate
 	// (priority 合同固定成交价 > 协议基价 > 标准价).
-	sku := s.skuFor(in)
-	s.ratesFor(sku, accepted, &cfg)
+	sku := s.skuFor(m2, in)
+	s.ratesFor(m2, sku, accepted, &cfg)
+
+	m3 := s.m3Snapshot()
 
 	// 2. Time band factor from the active M3 calendar at acceptance time
 	// (跨段保持受理价: the accepted-time factor governs all split segments).
-	cfg.TimeBandFactor = s.timeBandFactor(in, accepted)
+	cfg.TimeBandFactor = s.timeBandFactor(m3, accepted)
 
 	// 3. Winning authorized discount (服务项→合同→客户).
-	cfg.Discount = s.winningDiscount(in, accepted)
+	cfg.Discount = s.winningDiscountFrom(m3, in, accepted, s.now().UTC().Format(time.RFC3339))
 
 	// 4. Tier ladder for the resolved price base.
-	cfg.TierSteps = s.tierSteps(in, accepted)
+	cfg.TierSteps = s.tierSteps(m3)
 
 	// 5. Cross-midnight window ([AcceptedAt, EndAt)) and 套餐先抵扣 (the active
 	// UsagePackage's remaining input tokens are consumed before the ladder).
 	cfg.EndAt = in.EndAt
-	if idx, rem := PackageCover(s.m3Snapshot(), sku, in.AccountID, accepted); idx >= 0 && rem > 0 {
+	if idx, rem := PackageCover(m3, sku, in.AccountID, accepted); idx >= 0 && rem > 0 {
 		cfg.PackageRemaining = rem
 	}
 	return cfg, nil
 }
 
+// m2Snapshot returns a committed copy of the M2 collections.
+func (s *Service) m2Snapshot() domain.M2State {
+	var out domain.M2State
+	if s.m2 != nil {
+		s.m2.ReadM2(func(st domain.M2State) { out = st })
+	}
+	return out
+}
+
 // skuFor resolves the SKU anchored to the pricing input's service item.
-func (s *Service) skuFor(in platform.PricingInput) string {
-	if s.m2 == nil || in.ServiceItemID == "" {
+func (s *Service) skuFor(m2 domain.M2State, in platform.PricingInput) string {
+	if in.ServiceItemID == "" {
 		return ""
 	}
-	var sku string
-	s.m2.ReadM2(func(m2 domain.M2State) {
-		for _, si := range m2.ServiceItems {
-			if si.ID == in.ServiceItemID {
-				sku = si.SKUCode
-				break
-			}
+	for _, si := range m2.ServiceItems {
+		if si.ID == in.ServiceItemID {
+			return si.SKUCode
 		}
-	})
-	return sku
+	}
+	return ""
 }
 
 // ratesFor resolves the unit rates (元/百万) from the active M2 price base for
 // the SKU at acceptedAt.
-func (s *Service) ratesFor(sku, accepted string, cfg *Config) {
-	if s.m2 == nil || sku == "" {
+func (s *Service) ratesFor(m2 domain.M2State, sku, accepted string, cfg *Config) {
+	if sku == "" {
 		return
 	}
-	var m2 domain.M2State
-	s.m2.ReadM2(func(st domain.M2State) { m2 = st })
 	var best *domain.PriceBase
 	for i := range m2.PriceBases {
 		pb := &m2.PriceBases[i]
@@ -248,9 +257,7 @@ func ConsumePackage(st *domain.M3State, idx int, tokens int64, now string) int64
 
 // timeBandFactor returns the calendar factor at acceptedAt (special date >
 // holiday > weekly template).
-func (s *Service) timeBandFactor(in platform.PricingInput, accepted string) string {
-	_ = in
-	st := s.m3Snapshot()
+func (s *Service) timeBandFactor(st domain.M3State, accepted string) string {
 	if t, ok := parseRFC3339(accepted); ok {
 		cal := activeCalendar(st, t)
 		if cal != nil {
@@ -269,8 +276,10 @@ func (s *Service) timeBandFactor(in platform.PricingInput, accepted string) stri
 // active authorization. Each priority level requires an exact specificity match
 // (the discount must scope to exactly that service item + contract + customer).
 func (s *Service) winningDiscount(in platform.PricingInput, accepted string) string {
-	st := s.m3Snapshot()
-	now := s.now().UTC().Format(time.RFC3339)
+	return s.winningDiscountFrom(s.m3Snapshot(), in, accepted, s.now().UTC().Format(time.RFC3339))
+}
+
+func (s *Service) winningDiscountFrom(st domain.M3State, in platform.PricingInput, accepted, now string) string {
 	match := func(d domain.DiscountAuthorization) bool {
 		if d.Status != "active" {
 			return false
@@ -300,10 +309,7 @@ func (s *Service) winningDiscount(in platform.PricingInput, accepted string) str
 	return "1"
 }
 
-func (s *Service) tierSteps(in platform.PricingInput, accepted string) []domain.TierStep {
-	_ = in
-	_ = accepted
-	st := s.m3Snapshot()
+func (s *Service) tierSteps(st domain.M3State) []domain.TierStep {
 	for _, t := range st.PriceTiers {
 		if t.Status == "active" {
 			return t.Steps

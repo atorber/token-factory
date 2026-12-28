@@ -92,6 +92,60 @@ func OpenWithSeed(path string, hook platform.FaultHook, seed func() *State) (ope
 }
 
 func (s *Store) path(file string) string { return filepath.Join(s.dir, file) }
+
+// insertChecksum splices sum into the encoded "checksum":"" field of a marshaled
+// platform.Commit. It returns nil if the field span is not the expected empty
+// string (caller falls back to a full re-marshal).
+func insertChecksum(raw []byte, sum string) []byte {
+	members, ok := (jsonScanner{raw}).members()
+	if !ok {
+		return nil
+	}
+	for _, m := range members {
+		if string(raw[m.keyStart:m.keyEnd]) != `"checksum"` {
+			continue
+		}
+		if m.valEnd-m.valStart != 2 || raw[m.valStart] != '"' || raw[m.valStart+1] != '"' {
+			return nil
+		}
+		out := make([]byte, 0, len(raw)+len(sum))
+		out = append(out, raw[:m.valStart]...)
+		out = append(out, '"')
+		out = append(out, sum...)
+		out = append(out, '"')
+		out = append(out, raw[m.valEnd:]...)
+		return out
+	}
+	return nil
+}
+
+// mightMatchSecret is an exact, allocation-free superset test for secretPattern:
+// under (?i) a match requires one of the literals "sk-", "bearer" or "akia".
+func mightMatchSecret(b []byte) bool {
+	return containsFold(b, "sk-") || containsFold(b, "bearer") || containsFold(b, "akia")
+}
+
+func containsFold(b []byte, s string) bool {
+	n := len(s)
+	for i := 0; i+n <= len(b); i++ {
+		ok := true
+		for j := 0; j < n; j++ {
+			c := b[i+j]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != s[j] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
 func syncDir(path string) error {
 	d, err := os.Open(path)
 	if err != nil {
@@ -141,26 +195,32 @@ func (s *Store) mark(sequence uint64) error {
 }
 
 func (s *Store) appendRecord(c platform.Commit) error {
-	sum, err := digest(c)
+	// One json.Marshal serves both the checksum (computed over the empty-checksum
+	// encoding, per the M0 contract) and the journal line: the checksum field is
+	// spliced into the exact encoded span instead of re-marshaling the commit.
+	c.Checksum = ""
+	raw, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	c.Checksum = sum
-	line, err := json.Marshal(c)
-	if err != nil {
-		return err
+	sum := fmt.Sprintf("%x", sha256.Sum256(raw))
+	line := insertChecksum(raw, sum)
+	if line == nil {
+		c.Checksum = sum
+		line, err = json.Marshal(c)
+		if err != nil {
+			return err
+		}
 	}
-	if secretPattern.Match(line) {
+	// The regex is only needed when one of its required literals is present
+	// (case-insensitive); this is an exact superset pre-filter for secretPattern.
+	if mightMatchSecret(line) && secretPattern.Match(line) {
 		return ErrSensitive
 	}
 	if s.dir == "" {
 		return nil
 	}
 	if err = s.fault(platform.BeforeAppend); err != nil {
-		return err
-	}
-	info, err := s.journal.Stat()
-	if err != nil {
 		return err
 	}
 	if _, err = s.journal.Write(line); err == nil {
@@ -171,7 +231,7 @@ func (s *Store) appendRecord(c platform.Commit) error {
 		_, err = s.journal.Write([]byte{'\n'})
 	}
 	if err != nil {
-		if rollback := errors.Join(s.journal.Truncate(info.Size()), s.journal.Sync()); rollback != nil {
+		if rollback := errors.Join(s.journal.Truncate(s.journalSize), s.journal.Sync()); rollback != nil {
 			s.stopped = errors.Join(err, rollback)
 			return s.stopped
 		}
@@ -184,6 +244,7 @@ func (s *Store) appendRecord(c platform.Commit) error {
 		s.stopped = fmt.Errorf("commit outcome uncertain, reopen store: %w", err)
 		return s.stopped
 	}
+	s.journalSize += int64(len(line) + 1)
 	s.pending += int64(len(line) + 1)
 	return nil
 }

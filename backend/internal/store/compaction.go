@@ -148,6 +148,7 @@ func (s *Store) compact() error {
 		return err
 	}
 	s.pending = int64(len(line))
+	s.journalSize = int64(len(line))
 	return nil
 }
 

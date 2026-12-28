@@ -136,6 +136,7 @@ type Store struct {
 	stopped       error
 	fresh         bool
 	pending       int64                       // journal bytes appended since the last compaction
+	journalSize   int64                       // current journal byte length (avoids per-commit Stat)
 	receiptIndex  map[string]platform.Receipt // scope+NUL+key -> receipt, hot-path alias of image.Receipts
 }
 
@@ -267,42 +268,20 @@ func (s *Store) publish(st *State, next platform.Snapshot, events []platform.Eve
 	if err != nil {
 		return err
 	}
-	clean, err := decode(live)
-	if err != nil {
-		return err
-	}
-	// Credentials and sample prompts are process-local, never journaled.
-	clean.AdapterConfig.AccessKey = ""
-	clean.AdapterConfig.SecretKey = ""
-	for i := range clean.Endpoints {
-		up := &clean.Endpoints[i].Upstream
-		up.APIKey = ""
-		up.HasAPIKey = false
-		up.ExtraHeaders = nil
-	}
-	for i := range clean.Batches {
-		clean.Batches[i].SamplePrompts = nil
-	}
-	// Legacy audit bodies can embed entire jobs (including sample prompts).
-	for i := range clean.AuditLogs {
-		a := &clean.AuditLogs[i]
-		if a.Before != nil && guard(a.Before) != nil {
-			a.Before = nil
+	// Credentials and sample prompts are process-local, never journaled. Scrub the
+	// transaction-local struct in place (after `live` captured the credentials) to
+	// produce the clean post-image without a second full decode+re-encode round
+	// trip; `st` is discarded after publish so mutating it is safe.
+	hadSecrets := scrubState(st)
+	if hadSecrets {
+		next.State, err = encode(st)
+		if err != nil {
+			return err
 		}
-		if a.After != nil && guard(a.After) != nil {
-			a.After = nil
-		}
+	} else {
+		next.State = live
 	}
-	for i := range clean.Deployments {
-		if guard(clean.Deployments[i].EnvVars) != nil {
-			clean.Deployments[i].EnvVars = nil
-		}
-	}
-	if err = guard(clean.Identity.Audits); err != nil {
-		return err
-	}
-	next.State, err = encode(clean)
-	if err != nil {
+	if err = guard(st.Identity.Audits); err != nil {
 		return err
 	}
 	next.SchemaVersion = platform.SchemaVersion
@@ -332,6 +311,59 @@ func (s *Store) publish(st *State, next platform.Snapshot, events []platform.Eve
 	return nil
 }
 
+// scrubState blanks process-local credentials on st in place. It returns whether
+// any scrubbable content was present before scrubbing (so the caller can decide
+// whether the clean post-image differs from the credential-bearing `live`).
+func scrubState(st *State) bool {
+	sensitive := false
+	if st.AdapterConfig.AccessKey != "" || st.AdapterConfig.SecretKey != "" {
+		sensitive = true
+	}
+	st.AdapterConfig.AccessKey = ""
+	st.AdapterConfig.SecretKey = ""
+	for i := range st.Endpoints {
+		up := &st.Endpoints[i].Upstream
+		if up.APIKey != "" || up.HasAPIKey || len(up.ExtraHeaders) > 0 {
+			sensitive = true
+		}
+		up.APIKey = ""
+		up.HasAPIKey = false
+		up.ExtraHeaders = nil
+	}
+	for i := range st.Batches {
+		if len(st.Batches[i].SamplePrompts) > 0 {
+			sensitive = true
+		}
+		st.Batches[i].SamplePrompts = nil
+	}
+	// Legacy audit bodies can embed entire jobs (including sample prompts).
+	for i := range st.AuditLogs {
+		a := &st.AuditLogs[i]
+		if a.Before != nil {
+			sensitive = true
+			if guard(a.Before) != nil {
+				a.Before = nil
+				continue
+			}
+		}
+		if a.After != nil {
+			sensitive = true
+			if guard(a.After) != nil {
+				a.After = nil
+			}
+		}
+	}
+	for i := range st.Deployments {
+		if st.Deployments[i].EnvVars != nil {
+			sensitive = true
+			if guard(st.Deployments[i].EnvVars) != nil {
+				st.Deployments[i].EnvVars = nil
+			}
+		}
+	}
+	return sensitive
+}
+
 // buildCommit emits a delta commit (Base+Delta over a combined state+receipts+
 // outbox+inbox document, State=null) when a smaller diff exists, otherwise a
 // full-image commit. The first commit (seed) and any fallback are full-image so
@@ -349,9 +381,21 @@ func (s *Store) buildCommit(next platform.Snapshot, events []platform.Event) pla
 	if s.image.Checkpoint == 0 || len(s.image.State) == 0 {
 		return full
 	}
-	delta := computeDelta(docOf(s.image), docOf(next))
-	if delta == nil {
-		delta = map[string]any{}
+	delta := map[string]json.RawMessage{}
+	if d := rawJSONDelta(s.image.State, next.State); d != nil {
+		delta["state"] = d
+	}
+	if d := receiptsDelta(s.image.Receipts, next.Receipts); d != nil {
+		delta["receipts"] = d
+	}
+	if d := inboxDelta(s.image.Inbox, next.Inbox); d != nil {
+		delta["inbox"] = d
+	}
+	if d := outboxDelta(s.image.Outbox, next.Outbox); d != nil {
+		delta["outbox"] = d
+	}
+	if len(delta) == 0 {
+		delta["state"] = json.RawMessage("{}")
 	}
 	db, err := json.Marshal(delta)
 	if err != nil || len(db) >= len(next.State) {
