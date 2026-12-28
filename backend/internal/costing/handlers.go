@@ -1,6 +1,7 @@
 package costing
 
 import (
+	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
@@ -48,7 +49,70 @@ type importReq struct {
 	CustomerID   string `json:"customerId"`
 	Channel      string `json:"channel"`
 	ContractID   string `json:"contractId"`
-	Reason       string `json:"reason"`
+	// Whole-machine / whole-document split by evidenced card-time shares
+	// (R26: 整机租价先按有证据的设备权重拆分，均质卡缺少差异定价时按等卡时
+	// 分摊). Empty = the whole amount goes to one entry in Bucket. When set, the
+	// document is still ONE source (dedup by sourceId) and one entry is written
+	// per share; the shares always add up to the document amount.
+	Splits []importSplit `json:"splits,omitempty"`
+	Reason string        `json:"reason"`
+}
+
+// importSplit is one share of a split document: weight is the card-time weight
+// (decimal string), bucket where the share is collected.
+type importSplit struct {
+	Bucket          string `json:"bucket"`
+	Weight          string `json:"weight"`
+	ResourceGroupID string `json:"resourceGroupId,omitempty"`
+	StageRole       string `json:"stageRole,omitempty"`
+	LineID          string `json:"lineId,omitempty"`
+}
+
+// splitAmounts divides amount by weights at 4-decimal fixed point. Every share
+// is rounded down and the rounding remainder goes to the largest weight (ties:
+// first), so the result is deterministic and the shares sum to amount exactly.
+func splitAmounts(amount string, weights []string) ([]string, bool) {
+	total, ok := ratFromDecimal(amount)
+	if !ok || ratIsNeg(total) {
+		return nil, false
+	}
+	ws := make([]*big.Rat, 0, len(weights))
+	sum := ratZero()
+	for _, w := range weights {
+		r, ok := ratFromDecimal(w)
+		if !ok || ratIsNeg(r) {
+			return nil, false
+		}
+		ws = append(ws, r)
+		sum = ratAdd(sum, r)
+	}
+	if ratIsZero(sum) {
+		return nil, false
+	}
+	const unit = 10000
+	out := make([]string, 0, len(ws))
+	allocated := ratZero()
+	best := 0
+	for i, w := range ws {
+		share := ratMul(total, ratDiv(w, sum))
+		// floor(share × 10^4) / 10^4
+		num := new(big.Int).Mul(share.Num(), new(big.Int).SetInt64(unit))
+		q, _ := new(big.Int).QuoRem(num, share.Denom(), new(big.Int))
+		if share.Sign() < 0 {
+			q.Sub(q, big.NewInt(1))
+		}
+		fixed := new(big.Rat).SetFrac(q, big.NewInt(unit))
+		out = append(out, ratDec(fixed))
+		allocated = ratAdd(allocated, fixed)
+		if w.Cmp(ws[best]) > 0 {
+			best = i
+		}
+	}
+	if rem := ratSub(total, allocated); !ratIsZero(rem) {
+		last, _ := ratFromDecimal(out[best])
+		out[best] = ratDec(ratAdd(last, rem))
+	}
+	return out, true
 }
 
 func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +139,28 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 	if !validBucket(req.Bucket) {
 		writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "bucket 无效", newTrace(), false, nil)
 		return
+	}
+	// A split document: every share needs a valid bucket and a non-negative
+	// weight, and the shares must add up to the document amount.
+	var shareAmounts []string
+	if len(req.Splits) > 0 {
+		weights := make([]string, 0, len(req.Splits))
+		for _, sp := range req.Splits {
+			if !validBucket(sp.Bucket) {
+				writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "splits.bucket 无效", newTrace(), false, nil)
+				return
+			}
+			if !validStageRoleInput(sp.StageRole) {
+				writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "splits.stageRole 无效", newTrace(), false, nil)
+				return
+			}
+			weights = append(weights, sp.Weight)
+		}
+		shareAmounts, ok = splitAmounts(req.Amount, weights)
+		if !ok {
+			writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "splits 权重无效或合计为 0", newTrace(), false, nil)
+			return
+		}
 	}
 	if req.Stage == "" {
 		req.Stage = StageL1
@@ -171,6 +257,47 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 			CustomerID:      strings.TrimSpace(req.CustomerID),
 			Channel:         strings.TrimSpace(req.Channel),
 			ContractID:      strings.TrimSpace(req.ContractID),
+		}
+		if len(req.Splits) > 0 {
+			// One entry per evidenced share; the document stays one source.
+			entry = domain.CostEntry{}
+			for i, sp := range req.Splits {
+				res := s.resolveImportMetadata(sp.StageRole, sp.LineID, req.MachineModel, req.Topology, firstNonEmpty(sp.ResourceGroupID, req.ResourceGroupID), req.ResourceBatchID)
+				share := domain.CostEntry{
+					Metadata:        metadataOf(auth.RandomID("ce"), 1, actor, now),
+					ImportBatchID:   batch.ID,
+					SourceID:        req.SourceID,
+					Stage:           req.Stage,
+					Bucket:          sp.Bucket,
+					Amount:          shareAmounts[i],
+					Currency:        req.Currency,
+					PeriodStart:     req.PeriodStart,
+					PeriodEnd:       req.PeriodEnd,
+					ResourceBatchID: res.ResourceBatchID,
+					ResourceGroupID: firstNonEmpty(sp.ResourceGroupID, req.ResourceGroupID),
+					OverlapStart:    req.OverlapStart,
+					OverlapEnd:      req.OverlapEnd,
+					Status:          entryStatus,
+					StageRole:       res.StageRole,
+					LineID:          res.LineID,
+					LineName:        res.LineName,
+					MachineModel:    res.MachineModel,
+					Topology:        res.Topology,
+					SalesID:         strings.TrimSpace(req.SalesID),
+					CustomerID:      strings.TrimSpace(req.CustomerID),
+					Channel:         strings.TrimSpace(req.Channel),
+					ContractID:      strings.TrimSpace(req.ContractID),
+				}
+				st.CostEntries = append(st.CostEntries, share)
+			}
+			tx.Emit(event(map[string]any{"sourceId": req.SourceID, "totalAmount": batch.TotalAmount, "shareCount": len(req.Splits)},
+				"CostImported", batch.ID, 1, now, traceID))
+			appendAudit(tx.Identity(), now, actor, "cost.import", req.SourceID, req.Reason, traceID, nil, map[string]any{"importBatchId": batch.ID, "shareCount": len(req.Splits)})
+			return platform.Result{Status: http.StatusOK, Body: marshalBody(map[string]any{
+				"status": "imported", "sourceId": req.SourceID, "added": true,
+				"importBatchId": batch.ID, "costSourceId": src.ID, "costEntryId": "", "shareCount": len(req.Splits),
+				"entryStatus": entryStatus,
+			})}, nil
 		}
 		st.CostEntries = append(st.CostEntries, entry)
 
@@ -774,4 +901,13 @@ func rfcWindowContains(start, end, period string) bool {
 		return true
 	}
 	return period < end
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

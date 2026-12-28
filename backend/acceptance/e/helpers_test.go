@@ -5,6 +5,7 @@ package e
 import (
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -441,4 +442,25 @@ func eSummary(t *testing.T, e *eenv, ws, we string) capacitySummaryJSON {
 		t.Fatal(err)
 	}
 	return out
+}
+
+func eDecode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+	return out
+}
+
+// addDec adds two non-negative decimal strings exactly.
+func addDec(t *testing.T, a, b string) string {
+	t.Helper()
+	x, ok1 := new(big.Rat).SetString(a)
+	y, ok2 := new(big.Rat).SetString(b)
+	if !ok1 || !ok2 {
+		t.Fatalf("bad decimal %q / %q", a, b)
+	}
+	s := new(big.Rat).Add(x, y).FloatString(4)
+	return strings.TrimRight(strings.TrimRight(s, "0"), ".")
 }
