@@ -59,3 +59,7 @@ DATA_FILE=/tmp/tf-v2-m4-seed/state.json OBJECT_DIR=/tmp/tf-v2-m4-seed/objects \
 
 - 文档：本文件；种子：`backend/acceptance/browser/seed/main.go`；截图：`/tmp/tf-v2-browser-shots/m4-*.png`（4 张：finance-bill / finance-reconcile / owner-profit / tf-ent-bill，不入库）。
 - 前次 M0/M1/M2/M3 证据与脚本保留于 `docs/v2/acceptance/browser/`、`web/tests/browser/`。
+
+## 8. M5 集成后记（D1 修复复验）
+
+M5 checkpoint 已修复 D1：`backend/internal/identity/roles.go` 的 `roleActions["finance"]` 与 `backend/acceptance/browser/seed/main.go` 的 `usr-finance` 夹具均补 `bill.read`；以同一浏览器 seed 启动真实 `cmd/server` 后，finance `GET /api/v2/bills` 返回 **200**（`{"items":[],"nextCursor":""}`），月结关账/重关幂等/三渠道账户与角色菜单结论不变。`tenant_finance` 维持 `bill.read` 且不授予 `bill.close`（M4 验收断言），`admin` 无隐式财务权。§6 所列未覆盖项（`/v1` 终止拒绝、并发变更的浏览器复验；成本导入/分摊/期间关账/利润下钻逐页写链）仍作为 M5 剩余缺口如实保留。

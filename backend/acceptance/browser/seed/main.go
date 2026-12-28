@@ -80,7 +80,7 @@ var subjects = []subj{
 	{"usr-commerce", "commerce", []string{"product.write", "price.publish", "cost.read", "customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "contract.write", "contract.sign", "contract.activate"}},
 	{"usr-sales", "sales", []string{"customer.write", "customer.read", "opportunity.write", "opportunity.read", "requirement.write", "requirement.read", "quote.write", "quote.read", "price.read", "contract.read", "reservation.read", "contract.write", "contract.sign", "discount.submit", "cost.read", "request.read", "export", "stream"}},
 	// M0 finance / owner / M3 roles. M4 actions per M4-CONTRACTS §4.2.
-	{"usr-finance", "finance", []string{"allocation.write", "bill.close", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read", "account.manage", "account.recharge", "account.write", "account.reverse", "account.read", "usage.read", "billing.read", "package.manage", "bill.adjust", "bill.pay", "bill.invoice", "reconciliation.read", "reconciliation.write", "cost.import", "cost.allocate", "cost.read", "profit.export", "analytics.read", "period.close"}},
+	{"usr-finance", "finance", []string{"allocation.write", "bill.close", "bill.read", "bill.reverse", "profit.read", "charge.read", "export", "price.read", "contract.read", "account.manage", "account.recharge", "account.write", "account.reverse", "account.read", "usage.read", "billing.read", "package.manage", "bill.adjust", "bill.pay", "bill.invoice", "reconciliation.read", "reconciliation.write", "cost.import", "cost.allocate", "cost.read", "profit.export", "analytics.read", "period.close"}},
 	{"usr-tenant-finance", "tenant_finance", []string{"account.manage", "account.read", "usage.read", "billing.read", "bill.read", "invoice.manage", "export", "price.read", "contract.read", "bill.invoice", "reconciliation.read", "reconciliation.write", "profit.read", "profit.export", "analytics.read"}},
 	{"usr-owner", "owner", []string{"goal.write", "budget.write", "profit.read", "profit.export", "analytics.read", "export"}},
 	{"usr-dispatcher", "dispatcher", []string{"routing.policy", "routing.replay", "routing.trace", "policy.publish", "price.read", "price.publish"}},
@@ -168,7 +168,7 @@ func seedState(st *store.Store) error {
 		m3.PriceCalendars = append(m3.PriceCalendars, domain.PriceCalendar{
 			Metadata: meta("cal-e2e", 1, "system"), Version: "c1", Timezone: "Asia/Shanghai",
 			WeeklyTemplate: map[string]string{"0": "valley", "1": "peak", "2": "peak", "3": "peak", "4": "peak", "5": "peak", "6": "peak"},
-			EffectiveAt: "2026-01-01T00:00:00Z", Status: "active",
+			EffectiveAt:    "2026-01-01T00:00:00Z", Status: "active",
 		})
 		m3.Accounts = append(m3.Accounts, domain.Account{
 			Metadata: meta("acct-open", 1, "system"), Channel: "open", TenantID: "t-gx",

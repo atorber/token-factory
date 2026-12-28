@@ -183,8 +183,11 @@ func (s *Server) RoutesWith(modules ...platform.RegisterRoutes) http.Handler {
 	mux.HandleFunc("POST /v1/chat/completions", s.gw.HandleChatCompletions)
 	mux.HandleFunc("POST /v1/completions", s.gw.HandleCompletions)
 	mux.HandleFunc("POST /v1/embeddings", s.gw.HandleEmbeddings)
-	mux.HandleFunc("POST /v1/batches", s.handleOpenAICreateBatch)
-	mux.HandleFunc("GET /v1/batches/{id}", s.handleOpenAIGetBatch)
+	// M5-A: legacy /v1/batches submit/query ride the unified admission/idempotency/
+	// same-tenant isolation path (gateway.HandleLegacyBatch*); row-level usage/charge
+	// remains on the M3 /api/v2/batches data-plane batch path.
+	mux.HandleFunc("POST /v1/batches", s.gw.HandleLegacyBatchCreateV1)
+	mux.HandleFunc("GET /v1/batches/{id}", s.gw.HandleLegacyBatchGetV1)
 	mux.HandleFunc("GET /v1/usage", s.gw.HandleUsage)
 
 	// Static SPA fallback if web/dist exists
