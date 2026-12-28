@@ -320,7 +320,7 @@ go test -race -tags=m4 ./acceptance/m4/... -run 'TestM4'                      # 
 go test -tags=m4 ./acceptance/m4/... -run TestM4WritePathBaseline -v          # 写路径数值（非 -race；文件 //go:build m4 && !race）
 ```
 
-业务用例（`TestT14/T15/T16/T19Full/TestR5Floor/TestR6Cost/TestConservation` + 横切）在 `backend/acceptance/m4/m4_tracks_test.go`，构建约束 `//go:build m4 && m4tracks`：集成 checkpoint 就绪后把 `m4tracks` 去掉（→ `//go:build m4`），随 `-tags=m4` 全量运行定稿（同 M2 `m2tracks`/M3 `m3tracks` 生命周期）。
+业务用例（`TestT14/T15/T16/T19Full/TestR5Floor/TestR6Cost/TestConservation` + 横切）在 `backend/acceptance/m4/m4_tracks_test.go`；架构评审补强（真实 /v1 网关 → M4 关账守恒、合同终止 /v1 拒绝 403）在 `m4_v1_conservation_test.go`。均已随集成 checkpoint（main `1d55a53`）去 `m4tracks` 门控、全量 `-tags=m4` 真实断言定稿（32 叶 / 0 失败 / 0 跳过）。
 
 ### 6.4.4 M4 及 M0–M3 回归（必跑，任何一批失败即阻断）
 

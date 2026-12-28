@@ -22,10 +22,9 @@
 //     schema contracts for T14/T15/T16/T19, and the non-race write-path baseline.
 //   - Business rules (TestT14/T15/T16/T19Full/TestR5Floor/TestR6Cost/
 //     TestConservation + 横切): black-box HTTP tests against /api/v2, wired
-//     against the merged M4-B (billing) + M4-C (costing/analytics) tracks. These
-//     live in m4_tracks_test.go gated by the additional `m4tracks` tag until the
-//     integration checkpoint lands, then the tag is dropped (matching the M2
-//     `m2tracks` / M3 `m3tracks` lifecycle) and all assertions run for real — no
+//     against the merged M4-B (billing) + M4-C (costing/analytics) tracks in
+//     m4_tracks_test.go, plus real /v1 gateway → M4 close and contract-termination
+//     admission in m4_v1_conservation_test.go. All assertions run for real — no
 //     permanent skip.
 //
 // All tests use t.TempDir()/t.TempDir-derived dirs and synthetic/de-identified

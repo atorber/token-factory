@@ -1,8 +1,8 @@
 # M4 验收（核算批次）
 
-集成 checkpoint：**待定**（协调人后续转 SHA）。契约冻结 main `123bd60`（[../contracts/M4-CONTRACTS.md](../contracts/M4-CONTRACTS.md)），QA 总计划 [../QA-PLAN.md](../QA-PLAN.md) §6.4。
+集成 checkpoint：main `1d55a53`（M4-B/C/UI/browser-qa + identity §4.2 动作 + main.go 装配 + `GET /api/v2/operations/{id}` + `/api/v2/cost-reconciliations` 收口 + M3→M4 喂线 + commerce 终止权益/额度失效）。契约冻结 main `123bd60`（[../contracts/M4-CONTRACTS.md](../contracts/M4-CONTRACTS.md)），QA 总计划 [../QA-PLAN.md](../QA-PLAN.md) §6.4。
 
-本目录与 `backend/acceptance/m4/**` 一起构成 M4 独立黑盒验收：不改生产代码、不推远端、不碰仓库 `data/`，全部跑在 `t.TempDir()` 与脱敏夹具上。**全部真实断言，无永久 skip，0 pending**（业务用例以 `m4tracks` 附加标签门控至集成 checkpoint，非 skip）。
+本目录与 `backend/acceptance/m4/**` 一起构成 M4 独立黑盒验收：不改生产代码、不推远端、不碰仓库 `data/`，全部跑在 `t.TempDir()` 与脱敏夹具上。**已去 `m4tracks` 门控，全量真实断言，0 永久 skip / 0 pending**（32 测试函数 / 0 失败 / 0 跳过）。
 
 ## 运行入口
 
@@ -19,7 +19,7 @@ go test -race -tags=m3 ./acceptance/m3/...                                   # M
 go test ./... && go test -race ./...                                         # 旧版基线（必跑）
 ```
 
-业务用例（T14/T15/T16/T19Full/R5/R6/Conservation + 横切）在 `backend/acceptance/m4/m4_tracks_test.go`，构建约束 `//go:build m4 && m4tracks`：集成 checkpoint 就绪后把 `m4tracks` 去掉（→ `//go:build m4`），随 `-tags=m4` 全量运行定稿（同 M2 `m2tracks`/M3 `m3tracks` 生命周期）。
+业务用例（T14/T15/T16/T19Full/R5/R6/Conservation + 横切）在 `backend/acceptance/m4/m4_tracks_test.go`，架构评审补强（真实 /v1 关账 + 合同终止 403）在 `m4_v1_conservation_test.go`，均已去门控随 `-tags=m4` 全量运行定稿。
 
 ## 覆盖矩阵
 
@@ -71,8 +71,11 @@ go test ./... && go test -race ./...                                         # �
 - **财务关账链路**：成本导入→分摊→成本期间关账→末期调整在 UI 上可走通并留痕。
 - 脚本复用 `web/tests/browser/`，证据留档 `web/tests/m4/`；演示种子（M4 专用 finance/tenant_finance 角色与契约/服务/保底样本）不足则记录明确阻塞与已覆盖证据，不虚报。
 
-## 已知 Track 偏差 / 未合入（不以 skip 占位）
+## 已知缺陷 / 未实现（不以 skip 占位，逐条归属）
 
-1. `internal/billing`、`internal/costing`、`internal/analytics` 已合并 main（`40c5387`/`895f164`/`1a65bd4`），但 `cmd/server/main.go` 尚未挂载三个服务、`identity/roles.go` 尚未补 §4.2 全部 M4 动作（`bill.adjust`/`bill.pay`/`bill.invoice`/`reconciliation.*`/`cost.import`/`cost.allocate`/`period.close`/`analytics.read`/`profit.export`）——即集成 checkpoint 未就绪。
-2. 业务用例已按真实 `billing.New`/`costing.New`/`analytics.New` 接线编写并**在 main（含 tracks）上验证全绿（30/30）**；本 QA 分支（`atorber/tf-v2-m4-qa`，基线 `b545dec`）含 tracks 前，故以 `m4tracks` 门控，待 checkpoint 同步去门控定稿。
-3. 领域级待办（已由领域 schema 契约覆盖、无独立业务实现）：P/D 跨机型分离线/混合线分摊（当前 `bucket` 归集 + `sourceId` 去重 + 每资源时间份额唯一桶保证不重复）、销售调岗/产线改名历史归属快照（依赖请求固定 `salesId`/资源快照）、`ProfitView`/`ProfitLine` 落库与 `DemandSupply` 供需分析占位。
+1. **D1 P/D 分离线/混合线分摊**：`internal/costing` 无 P/D 阶段/混合线遥测，仅 `bucket` 归集 + `sourceId` 去重 + 每资源时间份额唯一桶（「分摊不重复」已由 `TestT15*` 覆盖）。归属 M4-C costing。
+2. **D2 销售调岗/产线改名历史归属快照**：costing 未实现 `salesId`/资源快照重建。归属 M4-C costing。
+3. **D3 `ProfitView`/`ProfitLine` 落库 + `DemandSupply`**：analytics 只读计算（不落利润视图）；`DemandSupply` 冻结占位。归属 M4-C analytics（冻结面允许）。
+4. **N1 浏览器企业月结/财务关账证据**：`backend/acceptance/browser/seed/main.go` 的 finance/tenant_finance 种子仍是旧动作集，未跑浏览器月结/关账，记录阻塞、M5 承接、不虚报。
+
+配置基线：M4-C 多维维度（bucket/stage/resourceBatch/resourceGroup 之外）需更宽 M3 request 元数据；`CostEntry` 无 `period` 字段，守恒/分层暂按全集求和（单期正确）。

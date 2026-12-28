@@ -1,4 +1,4 @@
-//go:build m4 && m4tracks
+//go:build m4
 
 package m4
 
@@ -10,9 +10,8 @@ package m4
 //
 // Coverage: T14 / T15 / T16 / T19Full / R5 保底·结算 / R6 成本·利润 /
 // TestConservation (收支·收入·成本·分摊守恒) + 横切 (admin 无隐式财务权、动作分授、
-// 幂等重放、敏感字段守卫). This file is gated by the additional `m4tracks` tag
-// until the integration checkpoint lands; the tag is then dropped (→ `//go:build
-// m4`) and every assertion runs under `go test -race -tags=m4 ./acceptance/m4/...`.
+// 幂等重放、敏感字段守卫). All assertions run under
+// `go test -race -tags=m4 ./acceptance/m4/...`.
 //
 // Fixtures are seeded into M1/M2/M3/M4 state via st.Mutate (test setup only, not
 // the subject under test); every business operation under test goes through the
@@ -475,7 +474,7 @@ func TestT19FullReconciliationInternalElimination(t *testing.T) {
 		}
 	})
 
-	w := doReq(t, env, "POST", "/api/v2/reconciliations", m4FinanceSubj, "ik-rec",
+	w := doReq(t, env, "POST", "/api/v2/cost-reconciliations", m4FinanceSubj, "ik-rec",
 		map[string]any{"channel": "internal", "periodStart": "2026-01-01", "periodEnd": "2026-02-01", "reason": "对账"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("reconcile status=%d body=%s", w.Code, w.Body.String())
@@ -500,7 +499,7 @@ func TestT19FullReconciliationInternalElimination(t *testing.T) {
 	}
 
 	// analytics exposes the internal elimination + the stored reconciliation.
-	w = doReq(t, env, "GET", "/api/v2/reconciliations?channel=internal", m4FinanceSubj, "", nil)
+	w = doReq(t, env, "GET", "/api/v2/cost-reconciliations?channel=internal", m4FinanceSubj, "", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list reconciliations status=%d", w.Code)
 	}
