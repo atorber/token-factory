@@ -1,0 +1,648 @@
+{
+  "at": "2026-12-29T10:36:20.730Z",
+  "base": "http://127.0.0.1:18290",
+  "total": 125,
+  "passed": 125,
+  "failed": 0,
+  "results": [
+    {
+      "name": "1.1 /models/images 直达：无登录、无白屏（P22 已渲染）",
+      "ok": true,
+      "detail": "/models/images"
+    },
+    {
+      "name": "1.2 默认列表显示 IV-01 / IV-02",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1.3 列表展示镜像仓库地址与 tag 分开、镜像版本",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1.4 列表展示厂商+具体卡型号",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1.5 列表展示推理框架名称+版本（vLLM 0.7.2 / MindIE 2.0.RC1）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1.6 界面不叫“引擎”",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1.7 列表展示运行环境 CUDA 12.4 / CANN 8.0 与状态",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1.8 机型筛选 NVIDIA H800 → 仅 IV-01",
+      "ok": true,
+      "detail": "{\"a\":true,\"b\":false}"
+    },
+    {
+      "name": "1.9 机型筛选 昇腾 910B → 仅 IV-02",
+      "ok": true,
+      "detail": "{\"a\":false,\"b\":true}"
+    },
+    {
+      "name": "1.10 按具体卡型号 910B 筛选 → 仅 IV-02",
+      "ok": true,
+      "detail": "{\"a\":false,\"b\":true}"
+    },
+    {
+      "name": "1.11 按推理框架筛选 vLLM 0.7.2 → 仅 IV-01",
+      "ok": true,
+      "detail": "{\"a\":true,\"b\":false}"
+    },
+    {
+      "name": "1.12 按推理框架筛选 MindIE 2.0.RC1 → 仅 IV-02",
+      "ok": true,
+      "detail": "{\"a\":false,\"b\":true}"
+    },
+    {
+      "name": "1.13 详情 ?id=IV-01 直达并展示仓库/tag/框架/环境/卡型/状态",
+      "ok": true,
+      "detail": "NVIDIA H800 vLLM 运行时  已启用IV-01 NVIDIA H800 · 推理框架 vLLM 0.7.2 · CUDA 12.4 已启用：可作为匹配机型与推理框架的新配方镜像来源。修改推理框架或机型请“基于此版本新建版本”，历史引用保持不变。 镜像与推理框架 镜像仓库地址与 tag 分项展示；推理框架名称与版本独立列示（统一称推理框架）。 镜像 ID IV-01 来源 预置 镜像名称 NVIDIA H800 vLLM 运"
+    },
+    {
+      "name": "2.1 登记缺推理框架名称/版本被拒并显示原因",
+      "ok": true,
+      "detail": "推理框架名称与版本独立必填。提交后为草稿，需模拟校验后启用。 请补全推理镜像必填字段：推理框架名称、推理框架版本 带 * 为必填；缺"
+    },
+    {
+      "name": "2.2 补齐后登记为 draft（IV-03）",
+      "ok": true,
+      "detail": "{\"id\":\"IV-03\",\"st\":\"draft\",\"eng\":\"vLLM\",\"ev\":\"0.8.0\"}"
+    },
+    {
+      "name": "2.3 编辑草稿保存成功且保持 draft",
+      "ok": true,
+      "detail": "draft/草稿已修改，待重新校验"
+    },
+    {
+      "name": "2.4 模拟校验 → valid",
+      "ok": true,
+      "detail": "模拟校验通过：harbor.mock.local/token-factory/vllm-runtime:v1.5.0-h800-cu124 可拉取；推理框架 vLLM 0.8.0，运行环境 CUDA 12.4"
+    },
+    {
+      "name": "2.5 启用 → enabled",
+      "ok": true,
+      "detail": "enabled"
+    },
+    {
+      "name": "2.6 基于已启用版本新建 draft（可改推理框架 0.7.3），旧引用保持 IV-01",
+      "ok": true,
+      "detail": "{\"id\":\"IV-04\",\"st\":\"draft\",\"ev\":\"0.7.3\"}"
+    },
+    {
+      "name": "2.7 历史配方 R01/R03/R04 仍引用 IV-01 / vLLM 0.7.2",
+      "ok": true,
+      "detail": "IV-01:0.7.2,IV-01:0.7.2,IV-01:0.7.2"
+    },
+    {
+      "name": "2.8 新 draft 不可直接启用（需重新校验）",
+      "ok": true,
+      "detail": "仅校验通过的镜像版本可启用：当前草稿尚未校验"
+    },
+    {
+      "name": "2.9 准备引用 IV-01 的草稿配方",
+      "ok": true,
+      "detail": "R06"
+    },
+    {
+      "name": "2.10 停用 IV-01 成功（状态 disabled，不改配方/产线）",
+      "ok": true,
+      "detail": "disabled"
+    },
+    {
+      "name": "2.11 停用后关联配方 R01/R03/R04 仍可查",
+      "ok": true,
+      "detail": "[\"R01:published\",\"R03:published\",\"R04:published\",\"R06:draft\"]"
+    },
+    {
+      "name": "2.12 停用后 L01/L02 仍运行、S01 可用产能不变",
+      "ok": true,
+      "detail": "{\"rel\":[\"R01:published\",\"R03:published\",\"R04:published\",\"R06:draft\"],\"lines\":[\"L01:running:true\",\"L03:running:true\"],\"l01\":\"running\",\"l02\":\"running\",\"avail\":[180000,36000],\"sched\":[\"L01\",\"L02\"]}"
+    },
+    {
+      "name": "2.13 P07 R01 详情仍显示 IV-01 及框架/环境",
+      "ok": true,
+      "detail": "Qwen3-32B H800 混合 v1 预置 R01 · v1 · M01 Qwen3-32B · V1 · NVIDIA H800 / 推理框架 vLLM 0.7.2 / CUDA 12.4 / PD 混合 配方已发布（有效基线 QA-01），可在 P11 创建产线时选择。 去 P11 创建产线 操作 评测、发布、"
+    },
+    {
+      "name": "2.14 P11 L01/L02 仍为运行中且带镜像复核提示",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "2.15 停用 IV-01 后 P07 镜像下拉不含 IV-01（含已启用 IV-03）",
+      "ok": true,
+      "detail": "[\"\",\"IV-03\"]"
+    },
+    {
+      "name": "2.16 使用已停用镜像提交评测被拒且原因可读（镜像版本已停用）",
+      "ok": true,
+      "detail": "镜像版本已停用，请启用或改选镜像（IV-01 NVIDIA H800 vLLM 运行时；基于此版本新建版本后重新校验启用）"
+    },
+    {
+      "name": "2.17 新建产线使用 R01（镜像停用）被拒且原因可读",
+      "ok": true,
+      "detail": "镜像版本已停用，请启用或改选镜像（IV-01 NVIDIA H800 vLLM 运行时；基于此版本新建版本后重新校验启用）"
+    },
+    {
+      "name": "2.18 被拒后原供给不变（S01 180,000/36,000，产线数仍 3）",
+      "ok": true,
+      "detail": "[180000,36000,3]"
+    },
+    {
+      "name": "2.19 P22 IV-01 详情展示停用态与关联配方/产线",
+      "ok": true,
+      "detail": "NVIDIA H800 vLLM 运行时  已停用IV-01 NVIDIA H800 · 推理框架 vLLM 0.7.2 · CUDA 12.4 该镜像版本已停用：运行中产线继续运行/计费/服务；新部署、扩容以及新配方选择将被阻断（新配方需改选已启用镜像或基于此版本新建版本）。停用未修改任何配方/产线引用。 镜像与推理框架 镜像仓库地址与 tag 分项展示；推理框架名称与版本独立列示（统一称推理框架）。 镜像 ID IV-01 来源 预置 镜像名称 NVIDIA H800 vLLM 运行时 镜像版本 1.4.2 镜像仓库地址 harbor.mock.local/token-factory/vl"
+    },
+    {
+      "name": "2.20 已停用版本不可直接启用（提示基于此版本新建版本）",
+      "ok": true,
+      "detail": "仅校验通过的镜像版本可启用：当前已停用版本不可直接启用，请基于此版本新建版本后重新校验启用"
+    },
+    {
+      "name": "2.21 测试 profile 重置恢复 IV-01 启用（不影响用户浏览器数据）",
+      "ok": true,
+      "detail": "enabled"
+    },
+    {
+      "name": "3.0 准备第二个已启用 H800 镜像 IV-03（vLLM 0.8.0 / CUDA 12.6）",
+      "ok": true,
+      "detail": "IV-03"
+    },
+    {
+      "name": "3.1 未选机型前镜像下拉禁用",
+      "ok": true,
+      "detail": "true"
+    },
+    {
+      "name": "3.2 先选机型 H800 → 下拉出现 IV-01/IV-03，选项含推理框架+版本+运行环境",
+      "ok": true,
+      "detail": "请选择推理镜像（清除可选此项） | vLLM 0.7.2 · CUDA 12.4 · IV-01 NVIDIA H800 vLLM 运行时 | vLLM 0.8.0 · CUDA 12.6 · IV-03 H800 vLLM 0.8.0 备用"
+    },
+    {
+      "name": "3.3 选择 IV-01 自动带出只读推理框架 vLLM 0.7.2 + 运行环境 CUDA 12.4",
+      "ok": true,
+      "detail": "vLLM 0.7.2 / CUDA 12.4"
+    },
+    {
+      "name": "3.4 推理框架/框架版本/运行环境为只读展示（不可单独编辑）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "3.5 切换镜像 → 派生刷新为 vLLM 0.8.0 / CUDA 12.6",
+      "ok": true,
+      "detail": "vLLM 0.8.0 / CUDA 12.6"
+    },
+    {
+      "name": "3.6 切换机型 910B 清空不兼容镜像与派生字段，下拉变为 IV-02",
+      "ok": true,
+      "detail": "{\"v\":\"\",\"opts\":\",IV-02\",\"eng\":\"—（选择推理镜像后自动带出）\",\"run\":\"—（选择推理镜像后自动带出）\"}"
+    },
+    {
+      "name": "3.7 910B 选择 IV-02 → MindIE 2.0.RC1 / CANN 8.0",
+      "ok": true,
+      "detail": "MindIE 2.0.RC1 / CANN 8.0"
+    },
+    {
+      "name": "3.8 清除镜像清空派生字段",
+      "ok": true,
+      "detail": " / —（选择推理镜像后自动带出）"
+    },
+    {
+      "name": "3.9 机型 A100 无匹配镜像给出提示与登记入口",
+      "ok": true,
+      "detail": "机型 NVIDIA A100 暂无匹配且已启用的推理镜像：可先保存草稿，但提交评测/发布前需登记并启用匹配的镜像。"
+    },
+    {
+      "name": "3.10 无匹配跳转 P22 登记链接（带返回参数）",
+      "ok": true,
+      "detail": "/models/images?returnTo=%2Fmodels%2Frecipes"
+    },
+    {
+      "name": "3.11 P22 返回配方流程",
+      "ok": true,
+      "detail": "/models/recipes"
+    },
+    {
+      "name": "3.12 未选镜像提交评测被拒且原因可读",
+      "ok": true,
+      "detail": "未选择推理镜像（无匹配推理镜像，请先登记并启用镜像版本）"
+    },
+    {
+      "name": "3.13 未选镜像发布被拒且原因可读",
+      "ok": true,
+      "detail": "未选择推理镜像（无匹配推理镜像，请先登记并启用镜像版本）"
+    },
+    {
+      "name": "3.14 已发布 R01 原地改镜像被拒（LOCKED，提示改版）",
+      "ok": true,
+      "detail": "仅草稿配方可原地编辑；已提交评测/已发布/已停用配方请使用“改版”生成新版本"
+    },
+    {
+      "name": "3.15 R01 镜像引用保持 IV-01",
+      "ok": true,
+      "detail": "IV-01"
+    },
+    {
+      "name": "3.16 改版生成新版本（draft、version+1、无基线、需独立 QA、保留 IV-01）",
+      "ok": true,
+      "detail": "{\"id\":\"R07\",\"v\":2,\"st\":\"draft\",\"img\":\"IV-01\"}"
+    },
+    {
+      "name": "3.17 旧 R01 版本保留原镜像/基线/发布态",
+      "ok": true,
+      "detail": "{\"st\":\"published\",\"img\":\"IV-01\"}"
+    },
+    {
+      "name": "3.18 R01 详情显示 IV-01 + vLLM 0.7.2 + CUDA 12.4 + 锁定说明",
+      "ok": true,
+      "detail": "Qwen3-32B H800 混合 v1 预置 R01 · v1 · M01 Qwen3-32B · V1 · NVIDIA H800 / 推理框架 vLLM 0.7.2 / CUDA 12.4 / PD 混合 配方已发布（有效基线 QA-01），可在 P11 创建产线时选择。 去 P11 创建产线 操作 评测、发布、"
+    },
+    {
+      "name": "3.19 R02 详情显示 IV-02 + MindIE 2.0.RC1 + CANN 8.0",
+      "ok": true,
+      "detail": "Qwen3-32B 910B 混合 v1 自定义 R02 · v1 · M01 Qwen3-32B · V1 · 昇腾 910B / 推理框架 MindIE 2.0.RC1 / CANN 8.0 / PD 混合 配方已发布（有效基线 QA-02），可在 P11 创建产线时选择。 去 P11 创建产线 操作 评测、发布、"
+    },
+    {
+      "name": "3.20 已发布配方操作可复制/改版（不可原地改镜像）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "4.1 导航 7 个一级入口 / 20 个二级菜单",
+      "ok": true,
+      "detail": "{\"top\":7,\"children\":20}"
+    },
+    {
+      "name": "4.2 模型管理顺序：模型仓库→推理镜像→生产配方→QA 基线",
+      "ok": true,
+      "detail": "[\"模型仓库\",\"推理镜像\",\"生产配方\",\"QA 基线\"]"
+    },
+    {
+      "name": "4.3 服务管理仅模型服务、请求记录（无业务应用）",
+      "ok": true,
+      "detail": "[\"模型服务\",\"请求记录\"]"
+    },
+    {
+      "name": "4.4 全局搜索无“业务应用/授权应用/应用 Key”入口",
+      "ok": true,
+      "detail": "搜索页面与对象 Esc 没有找到匹配“应用”的页面或对象（仅显示当前身份有权访问的内容）。"
+    },
+    {
+      "name": "4.5 P12 Tab 无授权应用/应用 Key",
+      "ok": true,
+      "detail": "产线2|调度策略|保障与借用3|在线体验|调用说明"
+    },
+    {
+      "name": "4.6 P12 服务详情无应用/Key 现行文案",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "4.7 P09 新建需求仅部门+模型服务（无应用选择/应用列）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "4.8 P14 无应用列/应用筛选（按服务+部门）",
+      "ok": true,
+      "detail": "请求号 / 时间|部门|服务|产线|输入|命中|输出|耗时|状态"
+    },
+    {
+      "name": "4.9 P16 用量分析无应用口径（按部门/服务）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "4.10 演示引导无应用/应用 Key 步骤（含部门/镜像）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "4.11 /services/apps 直达重定向 /services/bindings 并带下线提示",
+      "ok": true,
+      "detail": "/services/bindings :: 业务应用入口已下线，已转到模型服务"
+    },
+    {
+      "name": "4.12 /services/apps?app=A01 → /services/bindings?service=S01（有权时）并带提示",
+      "ok": true,
+      "detail": "/services/bindings?service=S01"
+    },
+    {
+      "name": "4.13 部门负责人默认落 /services/bindings",
+      "ok": true,
+      "detail": "/services/bindings"
+    },
+    {
+      "name": "4.14 部门负责人导航仅允许项（无镜像/成本/系统/生产）",
+      "ok": true,
+      "detail": "{\"labels\":[\"模型服务\",\"请求记录\",\"用量分析\"],\"forbidden\":[]}"
+    },
+    {
+      "name": "4.15 部门负责人 /analytics/cost 深链无权限提示",
+      "ok": true,
+      "detail": "无权限访问"
+    },
+    {
+      "name": "4.16 部门负责人仅见客服部授权服务 S01",
+      "ok": true,
+      "detail": "[\"service-row-S01\"]"
+    },
+    {
+      "name": "4.17 部门负责人请求记录仅见客服部数据",
+      "ok": true,
+      "detail": ",客服部"
+    },
+    {
+      "name": "4.18 旧 app 请求深链（appowner）安全展示部门 客服部，不显示应用名",
+      "ok": true,
+      "detail": "Token 工厂 服务管理 模型服务 请求记录 用量分析 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 演示控制 部门负责人（客服部） 请求记录 按请求号、部门、服务、产线、结果与时间窗查询网关请求；详情展示部门、鉴权/路由依据、端点、错误原"
+    },
+    {
+      "name": "4.19 审计深链（operator）展示部门口径（客服部），不显示应用名",
+      "ok": true,
+      "detail": "Token 工厂 生产总览 算力管理 模型管理 生产管理 服务管理 运营分析 系统管理 工厂设置 用户与权限 告警中心 操作日志 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 演示控制 综合操作员 操作日志 查询模拟时钟下的操作记录。变更详情按脱敏口径展示，旧 appId 统一按部"
+    },
+    {
+      "name": "4.20 P11 深链 ?id=L01 打开产线详情/高亮",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "4.21 P10 台账深链 ?service=S01&lineId=L01 生效",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "5.1 在线体验只需输入提示词（无应用/Key 选择）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "5.2 在线体验返回 1,000/700/200 与 1,200 Token、70%、实际产线、追踪号",
+      "ok": true,
+      "detail": "在线体验 调用标识 qwen3-32b 模型版本 Qwen3-32B V1 推理镜像 / 推理框架 IV-01 NVIDIA H800 vLLM 运行时 · vLLM 0.7.2 · CUDA 12.4 健康产线 2 / 2 可用吞吐（输入 / 输出） 180,000 / 36,000 Token/s 绑定产线 L01、L02 产线2 调度策略 保障与借用3 在线体验 调用说明 在线体验直接按模型服务调用：无需选择接入主体或填写凭据；底座按服务状态与调度策略路由，并记录请求、用量与追踪号。 选择模型服务 S01 ·"
+    },
+    {
+      "name": "5.3 新增 1 条请求并按 客服部 计量（+1000/+200 = 1,200）",
+      "ok": true,
+      "detail": "{\"before\":{\"reqs\":0,\"input\":0,\"output\":0,\"total\":0,\"hit\":0},\"after1\":{\"reqs\":1,\"input\":1000,\"output\":200,\"total\":1200,\"hit\":700}}"
+    },
+    {
+      "name": "5.4 同请求号重放不重复计量",
+      "ok": true,
+      "detail": "同请求号 REQ-UI-8KLPLH-ODK 已去重：返回原请求 REQ-00001（追踪号 TRC-20270102-00001），不重复计量。"
+    },
+    {
+      "name": "5.5 策略演练无 appId 仍按产能 9=5:4",
+      "ok": true,
+      "detail": "演练辅助 模拟 按当前已保存策略 v1（按产能分配）连续发送 N 个样例请求（输入 1,000 / 命中 700 / 输出 200），不调用真实后端；结果会写入请求记录（请求号 DRILL-*，标注演练）。建议：轮询 4 次验证 2:2，加权 3:1 用 4 次验证完整周期 3:1，按产能 9 次验证 5:4。 发送次数 N 4 次 9 次 3 次 调用方式 按模型服务直连（部门：平台演示） 直连按当前模型服务调用（不传接入主体/凭据）"
+    },
+    {
+      "name": "5.6 P14 按服务+部门过滤命中新增记录",
+      "ok": true,
+      "detail": "dept=客服部 svc=S01"
+    },
+    {
+      "name": "5.7 请求详情展示追踪号/部门/用量且隐藏凭据与原文",
+      "ok": true,
+      "detail": "请求详情  成功 请求号 REQ-UI-8KLPLH-ODK · 请求 ID REQ-00001 · 部门 客服部 基本信息 请求 ID / 请求号 REQ-00001 · REQ-UI-8KLPLH-ODK 追踪号 TRC-20270102-00001 状态 成功 时间 2027-01-02 08:00 部门 客服部 模型服务 S01 qwen3-32b 策略版本 v1 · 按产能分配 记录类型 逐条请求记录 同请求号去重 唯一请求号 去重键 服务 S01 + REQ-UI-8KLPLH-ODK，未发现重复 鉴权"
+    },
+    {
+      "name": "5.8 请求详情可复制追踪号",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "5.9 P16 今日新增 1,200 Token/70% 且按部门/服务可见",
+      "ok": true,
+      "detail": "用量分析 成本分析 系统管理 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 演示控制 综合操作员 用量分析 2027-01-02 00:00 – 当前 2027-01-02 08:00 · 数据截至 2027-01-02 08:00 · 产量合计 1,200 Token · 按部门与模型服务追踪 · 仅统计用量与质量，不含任何计费字段 · 综合操作员：全部部门与模型服务 今日 昨日 近7天 近30天"
+    },
+    {
+      "name": "5.10 P09 新建需求只有部门+模型服务（无应用字段）",
+      "ok": true,
+      "detail": "{\"dept\":\"\",\"svc\":\"S01\",\"app\":false,\"start\":\"00:00\",\"end\":\"24:00\",\"input\":\"\",\"hit\":\"70\",\"output\":\"\",\"mode\":\"guarantee\"}"
+    },
+    {
+      "name": "5.11 P09 样例：办公室/S01/09:00–18:00/120000/70/24000",
+      "ok": true,
+      "detail": "{\"dept\":\"办公室\",\"svc\":\"S01\",\"start\":\"09:00\",\"end\":\"18:00\",\"input\":\"120000\",\"hit\":\"70\",\"output\":\"24000\"}"
+    },
+    {
+      "name": "5.12 P09 评估缺口 20,000 / 4,000（只读不占资源）",
+      "ok": true,
+      "detail": "{\"gi\":20000,\"go\":4000}"
+    },
+    {
+      "name": "5.13 fresh 场景初始 state.apps 为空",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "5.14 fresh 新建模型并校验版本通过",
+      "ok": true,
+      "detail": "{\"m\":\"M01\",\"v\":\"V1\",\"st\":\"valid\"}"
+    },
+    {
+      "name": "5.15 复制模板 TPL-R01 自带 IV-01 且对话框无应用字段",
+      "ok": true,
+      "detail": "复制预置模板 · R01 复制将生成新的自定义配方（待评测，无基线），不可直接投产；复制参数后需独立录入并发布 QA 基线，复制后可在 P07 查看与原版的并排差异。 R01 · 预置 · Qwen3-32B / H800 / vLLM / 混合 预置混合部署模板，1 台 8 卡为 1 个标准单元；复制产生新配方后需独"
+    },
+    {
+      "name": "5.16 UI 复制模板生成 fresh 配方（IV-01 / vLLM 0.7.2 / CUDA 12.4 / 无基线）",
+      "ok": true,
+      "detail": "{\"id\":\"R01\",\"img\":\"IV-01\",\"eng\":\"vLLM\",\"ev\":\"0.7.2\",\"run\":\"CUDA\",\"base\":null}"
+    },
+    {
+      "name": "5.17 fresh 基建准备（中心/工厂/2 节点/就绪集群/资源组）",
+      "ok": true,
+      "detail": "{\"c\":\"K-NV\",\"st\":\"ready\",\"err\":[null,null,null,null,null,null]}"
+    },
+    {
+      "name": "5.18 fresh 基线发布并自动发布配方",
+      "ok": true,
+      "detail": "{\"st\":\"published\",\"base\":\"QA-01\"}"
+    },
+    {
+      "name": "5.19 fresh 创建并部署产线（使用 IV-01）",
+      "ok": true,
+      "detail": "{\"id\":\"L01\",\"st\":\"running\"}"
+    },
+    {
+      "name": "5.20 fresh 创建服务、绑定产线并发布",
+      "ok": true,
+      "detail": "{\"err\":[null,null,null],\"st\":\"enabled\"}"
+    },
+    {
+      "name": "5.21 fresh 在线体验直调成功（1,200 Token / 70% / 追踪号）且无应用对象",
+      "ok": true,
+      "detail": "{\"reqs\":1,\"apps\":0}"
+    },
+    {
+      "name": "5.22 fresh 用量分析今日新增 1,200 Token/70%",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "5.23 fresh 全程 state.apps 为空、无任何应用创建/选择入口",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "6.1 加载新构建不回 seed/强重置：时钟 10:30、endpointFail、工厂/8 节点保留",
+      "ok": true,
+      "detail": "{\"v\":2,\"clock\":\"2027-01-02T10:30:00+08:00\",\"f\":\"F01\",\"n\":8}"
+    },
+    {
+      "name": "6.2 既有审计/告警/需求/旧请求/重复 ID 对象保留",
+      "ok": true,
+      "detail": "{\"audit\":true,\"alert\":true,\"oldReq\":true,\"dup\":2,\"demand\":[\"办公室\",\"A03\"]}"
+    },
+    {
+      "name": "6.3 自动补齐 IV-01/IV-02（已启用）",
+      "ok": true,
+      "detail": "[\"IV-01:enabled\",\"IV-02:enabled\"]"
+    },
+    {
+      "name": "6.4 回填 R01/R03/R04→IV-01、R02/R05→IV-02 及派生字段",
+      "ok": true,
+      "detail": "{\"rec\":[\"IV-01:0.7.2:CUDA\",\"IV-01:0.7.2:CUDA\",\"IV-01:0.7.2:CUDA\"],\"r02\":\"IV-02:2.0.RC1:CANN\",\"r05\":\"IV-02:2.0.RC1:CANN\",\"r99\":null}"
+    },
+    {
+      "name": "6.5 旧模板补齐 imageVersionId/派生字段",
+      "ok": true,
+      "detail": "[\"IV-01:CUDA:12.4\",\"IV-01:CUDA:12.4\"]"
+    },
+    {
+      "name": "6.6 旧 grants/guarantees/requests/demands/borrows 显示部门并保留旧 appId",
+      "ok": true,
+      "detail": "{\"grants\":[\"GR-A01-S01:客服部\",\"GR-A02-S01:产品部\",\"GR-A03-S01:办公室\",\"GR-A03-S02:办公室\"],\"guarantees\":[\"G-01:客服部\",\"G-02:产品部\"],\"reqDepts\":[\"产品部\"],\"borrow\":[\"客服部\",\"办公室\"],\"demand\":[\"办公室\",\"A03\"]}"
+    },
+    {
+      "name": "6.7 realtimeUsage 部门别名与用户范围 depts 补齐",
+      "ok": true,
+      "detail": "{\"rt\":20000,\"scope\":\"客服部\"}"
+    },
+    {
+      "name": "6.8 迁移结果写回 localStorage（state.version=2）",
+      "ok": true,
+      "detail": "v=2"
+    },
+    {
+      "name": "6.9 刷新幂等（不重写/不回退）",
+      "ok": true,
+      "detail": "36082/36082"
+    },
+    {
+      "name": "6.10 迁移后 P14 显示部门（客服部/产品部/办公室）且不显示应用名",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "6.11 旧 app 请求详情展示部门 产品部（不显示旧应用名）",
+      "ok": true,
+      "detail": "请求详情  成功 请求号 OLD-REQ · 请求 ID REQ-00001 · 部门 产品部 基本信息 请求 ID / 请求号 REQ-00001 · OLD-REQ 追踪号 TRC-OLD 状态 成功 时间 2027-01-02 10:30 部门 产品部 模型服务 S01 q"
+    },
+    {
+      "name": "6.12 迁移后可继续在线体验并计入用量",
+      "ok": true,
+      "detail": "{\"before\":2,\"after\":3}"
+    },
+    {
+      "name": "6.14 旧 app 审计深链安全展示部门/脱敏（不显示智能客服/业务应用/应用负责人）",
+      "ok": true,
+      "detail": "Token 工厂 生产总览 算力管理 模型管理 生产管理 服务管理 运营分析 系统管理 工厂设置 用户与权限 告警中心 操作日志 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 1 演示控制 综合操作员 操作日志 查询模拟时钟下的操作记录。变更详情按脱敏口径展示，旧 appId 统一按部门展示。 只读 全部操作人 综合操作员 旧部门负责人 旧用户 系统初始化 全"
+    },
+    {
+      "name": "6.13 正常加载不清掉已有用户数据设计（无强制 reset）",
+      "ok": true,
+      "detail": "6/1 -> 6/1"
+    },
+    {
+      "name": "7.1 / → /overview 默认落地",
+      "ok": true,
+      "detail": "/overview"
+    },
+    {
+      "name": "7.2 /overview 数值：8 台/64 卡/3线/2服务/86.4亿/¥12,480/99.98%",
+      "ok": true,
+      "detail": "Token 工厂 生产总览 算力管理 模型管理 生产管理 服务管理 运营分析 系统管理 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 演示控制 综合操作员 生产总览 数据期间：2027-01-01 00:00 – 24:00（完整自然日） 数据截至：2027-01-01 24:00 资源与运行状态快照：2027-01-0"
+    },
+    {
+      "name": "7.3 需求创建并评估缺口 20,000/4,000",
+      "ok": true,
+      "detail": "{\"gi\":20000,\"go\":4000}"
+    },
+    {
+      "name": "7.4 扩产 L02（新增空闲节点）成功",
+      "ok": true,
+      "detail": "node=AS-03 assign=3"
+    },
+    {
+      "name": "7.5 重新评估无缺口并开通（写入一份保障 09:00–18:00）",
+      "ok": true,
+      "detail": "{\"id\":\"G-03\",\"s\":\"09:00\",\"e\":\"18:00\",\"d\":\"办公室\"}"
+    },
+    {
+      "name": "7.6 09:00 台账 C=220,000/44,000、S=20,000/4,000、G=0",
+      "ok": true,
+      "detail": "{\"l\":[200000,40000],\"s\":[20000,4000],\"c\":[220000,44000],\"g\":[0,0]}"
+    },
+    {
+      "name": "7.6b P10 台账页（09:00）展示 S01 与保障/需求关联",
+      "ok": true,
+      "detail": "D-01 :: 保障，S=剩余可分配，G=缺口 进入扩产 Qwen3-32B 推理服务（S01 / qwen3-32b） DeepSeek-V3 推理服务（S02 / deepseek-v3） 今日 昨日 自定义 全部产线 L01（Qwen3-32B V1"
+    },
+    {
+      "name": "7.7 故障注入 S01 可用 100,000/20,000，恢复后回到 220,000/44,000",
+      "ok": true,
+      "detail": "{\"fault\":[100000,20000],\"rec\":[220000,44000]}"
+    },
+    {
+      "name": "7.8 18:00 窗口外保障释放（G=0）",
+      "ok": true,
+      "detail": "{\"g\":[0,0]}"
+    },
+    {
+      "name": "7.9 P10 台账页（18:00 后）可查看 S01 保障/台账视图",
+      "ok": true,
+      "detail": "保障，S=剩余可分配，G=缺口 进入扩产 Qwen3-32B 推理服务（S01 / qwen3-32b） DeepSeek-V3 推理服务（S02 / deepseek-v3） 今日 昨日 自定义 全部产线 L01（Qwen3-32B V1"
+    },
+    {
+      "name": "8.1 全局无 /api|/v1|/healthz 请求",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "8.2 全局无 console/page error",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "shots": [
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/01-p22-list.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/02-p22-detail.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/03-p22-register-error.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/04-p22-enabled.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/05-p07-env.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/10-services-apps-redirect.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/06-p12-trial-result.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/07-p14-detail.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/08-p16-usage.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/09-p09-demand-gap.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/11-fresh-trial.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-revamp/12-migration-requests.png"
+  ]
+}
