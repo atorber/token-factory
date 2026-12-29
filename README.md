@@ -10,6 +10,14 @@
 
 Token 工厂管理平台面向企业算力运营、模型部署和业务部门，统一管理从算力资源到在线模型服务的生产过程。运营人员可以查看每个模型服务还能承接多少需求、哪些产线需要扩容，以及每项服务占用了多少算力、产生了多少租金。
 
+## V4.0 产品架构
+
+![Token 工厂产品架构全景，展示算力底座、工厂八大功能模块与 MaaS 平台的分工](docs/v4.0/prototypes/architecture.png)
+
+[查看高清原图](docs/v4.0/prototypes/architecture.png) · [单页 PDF](docs/v4.0/prototypes/architecture.pdf) · [V4.0 产品设计](docs/v4.0/README.md)
+
+## 当前演示界面（V3.0）
+
 ![Token 工厂生产总览](qa/v3/screenshots/01-overview-yesterday.png)
 
 ## 从算力到模型服务
