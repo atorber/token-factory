@@ -3,6 +3,7 @@ node_modules/
 bin/
 data/
 web/dist/
+web/dist-v3/
 *.log
 .env
 .env.local
