@@ -2,6 +2,8 @@ package billing
 
 import (
 	"errors"
+	"strings"
+	"time"
 
 	"token-factory/internal/auth"
 	"token-factory/internal/domain"
@@ -269,6 +271,20 @@ func billCurrency(st *domain.M4State, sc billScope) string {
 	return "CNY"
 }
 
+// parseWindowTime parses RFC3339, RFC3339Nano, or YYYY-MM-DD into UTC time.
+func parseWindowTime(s string) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, false
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC(), true
+		}
+	}
+	return time.Time{}, false
+}
+
 // withinWindow reports whether an item (empty bounds = always) overlaps
 // [start,end) — left-closed right-open.
 func withinWindow(ls, le, ws, we string) bool {
@@ -276,6 +292,19 @@ func withinWindow(ls, le, ws, we string) bool {
 		return true
 	}
 	if ls == "" && le == "" {
+		return true
+	}
+	tls, okLS := parseWindowTime(ls)
+	tle, okLE := parseWindowTime(le)
+	tws, okWS := parseWindowTime(ws)
+	twe, okWE := parseWindowTime(we)
+	if (ls == "" || okLS) && (le == "" || okLE) && (ws == "" || okWS) && (we == "" || okWE) {
+		if okLS && okWE && !tls.Before(twe) {
+			return false
+		}
+		if okLE && okWS && !tle.After(tws) {
+			return false
+		}
 		return true
 	}
 	// item starts before window end, and item ends after window start.

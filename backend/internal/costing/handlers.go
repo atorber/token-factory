@@ -15,11 +15,15 @@ import (
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/costs/import", s.handleImport)
 	mux.HandleFunc("POST /api/v2/costs/allocate", s.handleAllocate)
+	mux.HandleFunc("POST /api/v2/costs/sources/{sourceId}/verify", s.handleVerifySource)
 	mux.HandleFunc("GET /api/v2/costs", s.handleListCosts)
 	mux.HandleFunc("POST /api/v2/cost-periods", s.handleCreatePeriod)
 	mux.HandleFunc("GET /api/v2/cost-periods", s.handleListPeriods)
 	mux.HandleFunc("GET /api/v2/cost-periods/{id}", s.handleGetPeriod)
 	mux.HandleFunc("POST /api/v2/cost-periods/{id}/close", s.handleClosePeriod)
+	mux.HandleFunc("POST /api/v2/cost-periods/{id}/adjustments", s.handleCreateAdjustment)
+	mux.HandleFunc("GET /api/v2/cost-periods/{id}/adjustments", s.handleListPeriodAdjustments)
+	mux.HandleFunc("GET /api/v2/cost-adjustments", s.handleListAdjustments)
 }
 
 // ---- POST /api/v2/costs/import ----
@@ -54,8 +58,13 @@ type importReq struct {
 	// 分摊). Empty = the whole amount goes to one entry in Bucket. When set, the
 	// document is still ONE source (dedup by sourceId) and one entry is written
 	// per share; the shares always add up to the document amount.
-	Splits []importSplit `json:"splits,omitempty"`
-	Reason string        `json:"reason"`
+	// Optional receipt-pending flag: when true, the receipt is awaiting
+	// confirmation/reconciliation (e.g. lease return receipt timeout). The
+	// source stays "pending" and its entries stay "provisional", never entering
+	// production allocation until verified via /api/v2/costs/sources/{sourceId}/verify.
+	PendingReceipt bool          `json:"pendingReceipt,omitempty"`
+	Splits         []importSplit `json:"splits,omitempty"`
+	Reason         string        `json:"reason"`
 }
 
 // importSplit is one share of a split document: weight is the card-time weight
@@ -66,6 +75,8 @@ type importSplit struct {
 	ResourceGroupID string `json:"resourceGroupId,omitempty"`
 	StageRole       string `json:"stageRole,omitempty"`
 	LineID          string `json:"lineId,omitempty"`
+	PeriodStart     string `json:"periodStart,omitempty"`
+	PeriodEnd       string `json:"periodEnd,omitempty"`
 }
 
 // splitAmounts divides amount by weights at 4-decimal fixed point. Every share
@@ -156,6 +167,10 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 			}
 			weights = append(weights, sp.Weight)
 		}
+		if !validateSplitWindows(req.Splits, req.PeriodStart, req.PeriodEnd) {
+			writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "splits 时间窗无效或同资源重叠", newTrace(), false, nil)
+			return
+		}
 		shareAmounts, ok = splitAmounts(req.Amount, weights)
 		if !ok {
 			writeAPIError(w, http.StatusUnprocessableEntity, CodeInvalidArgument, "splits 权重无效或合计为 0", newTrace(), false, nil)
@@ -204,8 +219,35 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 			})}, nil
 		}
 
+		// Closed-period immutability: reject direct imports into an already
+		// closed period so historical books are never rewritten. Late costs
+		// must enter through POST /api/v2/cost-periods/{id}/adjustments.
+		if len(req.Splits) > 0 {
+			for _, sp := range req.Splits {
+				ps := firstNonEmpty(sp.PeriodStart, req.PeriodStart)
+				pe := firstNonEmpty(sp.PeriodEnd, req.PeriodEnd)
+				if closed := findOverlappingClosedPeriod(st, ps, pe); closed != nil {
+					return platform.Result{Status: http.StatusConflict, Body: marshalBody(map[string]any{
+						"code":    CodeConflict,
+						"message": "成本期间已关账，请通过跨期调整单入账",
+						"details": map[string]any{"closedPeriodId": closed.ID, "period": closed.Period},
+					})}, nil
+				}
+			}
+		} else if closed := findOverlappingClosedPeriod(st, req.PeriodStart, req.PeriodEnd); closed != nil {
+			return platform.Result{Status: http.StatusConflict, Body: marshalBody(map[string]any{
+				"code":    CodeConflict,
+				"message": "成本期间已关账，请通过跨期调整单入账",
+				"details": map[string]any{"closedPeriodId": closed.ID, "period": closed.Period},
+			})}, nil
+		}
+
 		entryStatus := entryImported
-		if strings.TrimSpace(req.Amount) == "" {
+		srcStatus := sourceImported
+		if req.PendingReceipt {
+			entryStatus = entryProvisional // 待核对回执 → 暂估/未核实，不入生产分摊
+			srcStatus = sourcePending
+		} else if strings.TrimSpace(req.Amount) == "" {
 			entryStatus = entryProvisional // 缺费用 → 暂估，不填零
 		}
 		src := domain.CostSource{
@@ -219,7 +261,7 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 			Currency:     req.Currency,
 			PeriodStart:  req.PeriodStart,
 			PeriodEnd:    req.PeriodEnd,
-			Status:       sourceImported,
+			Status:       srcStatus,
 		}
 		st.CostSources = append(st.CostSources, src)
 
@@ -271,8 +313,8 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 					Bucket:          sp.Bucket,
 					Amount:          shareAmounts[i],
 					Currency:        req.Currency,
-					PeriodStart:     req.PeriodStart,
-					PeriodEnd:       req.PeriodEnd,
+					PeriodStart:     firstNonEmpty(sp.PeriodStart, req.PeriodStart),
+					PeriodEnd:       firstNonEmpty(sp.PeriodEnd, req.PeriodEnd),
 					ResourceBatchID: res.ResourceBatchID,
 					ResourceGroupID: firstNonEmpty(sp.ResourceGroupID, req.ResourceGroupID),
 					OverlapStart:    req.OverlapStart,
@@ -397,7 +439,7 @@ func (s *Service) handleAllocate(w http.ResponseWriter, r *http.Request) {
 		// Pools separated by cost layer + P/D/transport/mixed stage + attribution
 		// snapshot (line/machine/topology). Each production entry belongs to exactly
 		// one pool (fee conservation across pools; no duplicate booking).
-		pools := s.buildPools(st, p.ID, req.PoolID)
+		pools := s.buildPools(st, p, req.PoolID)
 
 		// Compute weights: mixed lines prefer engine actual consumption; without it
 		// use the QA-calibrated weights w = U*a + H*b + O*c (rule factorA/B/C).
@@ -555,7 +597,7 @@ func (s *Service) handleAllocate(w http.ResponseWriter, r *http.Request) {
 		p.UpdatedAt = now
 
 		// conservation: 可分费用 = 已分摊 + 未归属/异常/闲置（差异项）
-		cons := s.conservation(st, p.ID, poolTotalStr)
+		cons := s.conservation(st, p, poolTotalStr)
 		appendAudit(tx.Identity(), now, actor, "cost.allocate", p.ID, req.Reason, traceID, nil, cons)
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(map[string]any{
 			"status": "allocated", "costPeriodId": p.ID, "poolId": primaryPoolID,
@@ -569,14 +611,29 @@ func (s *Service) handleAllocate(w http.ResponseWriter, r *http.Request) {
 }
 
 // conservation reconciles the period: total imported cost, allocated production
-// cost, other-bucket cost and the residual/unattributed difference.
-func (s *Service) conservation(st *domain.M4State, periodID, allocatable string) map[string]any {
+// cost, other-bucket cost, per-bucket breakdown, and the residual/unattributed
+// difference. Only entries matching period p (or unbounded legacy entries) are included.
+func (s *Service) conservation(st *domain.M4State, p *domain.CostPeriod, allocatable string) map[string]any {
 	total := ratZero()
 	allocated := ratZero()
 	other := ratZero()
+	pending := ratZero()
+	buckets := map[string]*big.Rat{
+		BucketProduction:  ratZero(),
+		BucketReserve:     ratZero(),
+		BucketIdle:        ratZero(),
+		BucketFault:       ratZero(),
+		BucketFailureLoss: ratZero(),
+		BucketTest:        ratZero(),
+		BucketBuild:       ratZero(),
+		BucketAbnormal:    ratZero(),
+	}
 	var differences []map[string]any
 	for _, e := range st.CostEntries {
 		if e.Bucket == "" {
+			continue
+		}
+		if !entryMatchesPeriod(e, p) {
 			continue
 		}
 		amt, okA := ratFromDecimal(e.Amount)
@@ -584,7 +641,16 @@ func (s *Service) conservation(st *domain.M4State, periodID, allocatable string)
 			differences = append(differences, map[string]any{"entryId": e.ID, "kind": "unknown", "note": "缺成本不填零"})
 			continue
 		}
+		if e.Status == entryProvisional {
+			pending = ratAdd(pending, amt)
+			differences = append(differences, map[string]any{"entryId": e.ID, "kind": "pending", "amount": ratDec(amt), "note": "待核对回执，未确认不入生产"})
+			continue
+		}
 		total = ratAdd(total, amt)
+		if buckets[e.Bucket] == nil {
+			buckets[e.Bucket] = ratZero()
+		}
+		buckets[e.Bucket] = ratAdd(buckets[e.Bucket], amt)
 		switch e.Bucket {
 		case BucketProduction:
 			if e.Status == entryAllocated {
@@ -594,13 +660,19 @@ func (s *Service) conservation(st *domain.M4State, periodID, allocatable string)
 			other = ratAdd(other, amt)
 		}
 	}
+	bucketOut := make(map[string]string, len(buckets))
+	for k, v := range buckets {
+		bucketOut[k] = ratDec(v)
+	}
 	// CostPoolAllocations already equal the allocated production amount.
 	diff := ratSub(ratSub(total, other), allocated)
 	return map[string]any{
 		"allocatable":  allocatable,
 		"allocated":    ratDec(allocated),
 		"otherBuckets": ratDec(other),
+		"pending":      ratDec(pending),
 		"total":        ratDec(total),
+		"buckets":      bucketOut,
 		"residual":     ratDec(diff),
 		"balanced":     ratIsZero(diff),
 		"differences":  differences,
@@ -776,7 +848,7 @@ func (s *Service) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for _, e := range st.CostEntries {
-			if e.Bucket == BucketProduction {
+			if e.Bucket == BucketProduction && e.Status != entryProvisional && entryMatchesPeriod(e, p) {
 				if amt, okA := ratFromDecimal(e.Amount); okA {
 					productionCost = ratAdd(productionCost, amt)
 				}
@@ -792,7 +864,7 @@ func (s *Service) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
 		p.UpdatedAt = now
 
 		// 关账后差额入调整期：残差写末期调整单，引用原行、不改历史.
-		cons := s.conservation(st, p.ID, "")
+		cons := s.conservation(st, p, "")
 		residual := cons["residual"].(string)
 		var adjID string
 		if rr, okR := ratFromDecimal(residual); okR && ratCmp(rr, ratZero()) != 0 {
@@ -884,12 +956,17 @@ func orDefault(v, def string) string {
 }
 
 // rfcWindowContains reports whether the request period label (YYYY-MM /
-// YYYY-MM-DD) falls inside the entry's [start,end) left-closed right-open
-// window, tolerating label granularity (a month label matches a start of the
-// same month).
+// YYYY-MM-DD) overlaps the entry's [start,end) left-closed right-open window.
 func rfcWindowContains(start, end, period string) bool {
+	if start == "" && end == "" {
+		return true // unbounded legacy entry
+	}
+	ls, le := labelWindow(period)
+	if ls != "" || le != "" {
+		return windowsOverlap(start, end, ls, le)
+	}
 	if start == "" {
-		return true // unbounded left
+		return true
 	}
 	if strings.HasPrefix(start, period) {
 		return true
