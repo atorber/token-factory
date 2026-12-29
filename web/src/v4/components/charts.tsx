@@ -360,8 +360,9 @@ export function BarTrendChart({
   points.forEach((p) => {
     if (p.value != null && p.value > dataMax) dataMax = p.value;
   });
+  const hasAnyValue = points.some((p) => p.value != null && Number.isFinite(p.value));
   const yMax = niceMax(dataMax * 1.15 || 100);
-  const yTicks = [0, 0.5, 1].map((f) => yMax * f);
+  const yTicks = hasAnyValue ? [0, 0.5, 1].map((f) => yMax * f) : [];
 
   const count = Math.max(1, points.length);
   const slotW = innerW / count;

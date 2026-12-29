@@ -1,6 +1,11 @@
 /**
  * P01 生产总览只读派生选择器（不修改 mock/**，不持有持久状态）。
  * 全部计算基于 web/src/v4/mock 的公开类型与纯函数选择器。
+ * 口径原则：
+ * - 小时桶仅消费已到时钟边界的已实现桶（bucketEnd <= clock），不提前计入未来或进行中小时桶
+ * - 缺失采样桶的已实现时段诚实标为 null + 缺测原因，严禁零填充
+ * - 成本主值与 Token 处理量严格同周期；当前小时费率单独作为辅助字段展示
+ * - 保障缺口客户（已保障客户）与需求缺口客户（未满足需求客户）严格分列去重
  */
 import type { OverviewRange, RiskItem, V4State, Vec } from '../../mock/types';
 import {
@@ -9,6 +14,7 @@ import {
   classifyNodeAt,
   costForWindow,
   customerNameOf,
+  hourlyBucketsInRange,
   ledgerAt,
   overviewSummary,
   plantCapacityAt,
@@ -71,8 +77,13 @@ function md(dateStr: string): string {
   return `${Number(parts[1])}/${Number(parts[2])}`;
 }
 
+function bucketEndMs(u: { bucketStart: string; bucketEnd?: string }): number {
+  if (u.bucketEnd) return parseTime(u.bucketEnd);
+  return parseTime(u.bucketStart) + HOUR_MS;
+}
+
 /* ------------------------------------------------------------------ */
-/* 时间序列：输入/输出有效产能叠加吞吐 + 利用率 + 处理量分布              */
+/* 时间序列：仅消费已实现小时桶（bucketEnd <= clock）                    */
 /* ------------------------------------------------------------------ */
 
 export interface OverviewSeries {
@@ -88,6 +99,7 @@ export interface OverviewSeries {
   totalHit: number;
   totalInput: number;
   hitRate: number | null;
+  latestBucketInterval: string | null;
   coverageNote: string;
 }
 
@@ -109,32 +121,20 @@ export function buildOverviewSeries(state: V4State, range: OverviewRange): Overv
   let totalProcessed = 0;
   let totalHit = 0;
   let totalInput = 0;
+  let latestBucketInterval: string | null = null;
 
   if (isSingleDayToday) {
-    const startHour = hourStartMs(startMs);
-    const curHour = hourStartMs(Math.max(startMs, Math.min(endMs, clockMs)));
-    let maxHour = curHour;
-    state.usage.forEach((u) => {
-      const bs = parseTime(u.bucketStart);
-      if (bs >= startHour && bs <= endMs + HOUR_MS && bs > maxHour && bs <= curHour) {
-        maxHour = bs;
-      }
-    });
-    const hours: number[] = [];
-    for (let h = startHour; h <= maxHour; h += HOUR_MS) hours.push(h);
+    // 统一消费共享核心选择器 hourlyBucketsInRange（仅返回 bucketEnd <= clock 的已实现小时桶，缺测 covered=false 不补零）
+    const slots = hourlyBucketsInRange(state, range.startIso, range.endIso);
 
-    hours.forEach((h) => {
-      const hEnd = h + HOUR_MS;
+    slots.forEach((slot) => {
+      const h = parseTime(slot.hourStartIso);
       const label = hhmm(h);
-      const interval = `${hhmm(h)}–${hhmm(hEnd)}`;
-      const cap = plantCapacityAt(state, toBeijingIso(h)).effective;
-      const matched = state.usage.filter((u) => {
-        const bs = parseTime(u.bucketStart);
-        return bs >= h && bs < hEnd;
-      });
+      const interval = slot.label;
+      const cap = plantCapacityAt(state, slot.hourStartIso).effective;
 
-      if (matched.length === 0) {
-        const reason = '缺测：该小时暂无用量桶记录';
+      if (!slot.covered || slot.input == null || slot.output == null || slot.processed == null) {
+        const reason = slot.missingReason || '缺测：该已结束时段暂无用量桶记录';
         inputPoints.push({ label, interval, value: null, refValue: cap.in, missingReason: reason });
         outputPoints.push({ label, interval, value: null, refValue: cap.out, missingReason: reason });
         utilInPoints.push({ label, interval, value: null, refValue: 100, missingReason: reason });
@@ -144,10 +144,11 @@ export function buildOverviewSeries(state: V4State, range: OverviewRange): Overv
       }
 
       coveredCount += 1;
-      const inp = matched.reduce((s, u) => s + (u.input || 0), 0);
-      const hit = matched.reduce((s, u) => s + (u.hit || 0), 0);
-      const out = matched.reduce((s, u) => s + (u.output || 0), 0);
-      const proc = inp + out;
+      latestBucketInterval = interval;
+      const inp = slot.input;
+      const hit = slot.hit ?? 0;
+      const out = slot.output;
+      const proc = slot.processed;
       const tIn = inp / 3600;
       const tOut = out / 3600;
       const uIn = cap.in > 0 ? (tIn / cap.in) * 100 : null;
@@ -176,7 +177,13 @@ export function buildOverviewSeries(state: V4State, range: OverviewRange): Overv
       volumePoints.push({ label, interval, value: proc, secondaryValue: hit });
     });
 
-    const missing = hours.length - coveredCount;
+    const missing = slots.length - coveredCount;
+    const coverageNote =
+      slots.length === 0
+        ? '今日尚无已结束小时桶（统计以整点边界为准）'
+        : missing > 0
+          ? `桶宽 1 小时（已结束时段）· 有效采样 ${coveredCount}/${slots.length} 小时（${missing} 小时缺测未补零）`
+          : `桶宽 1 小时（已结束时段）· 覆盖 ${coveredCount}/${slots.length} 小时`;
     return {
       mode: 'hourly',
       inputPoints,
@@ -185,15 +192,13 @@ export function buildOverviewSeries(state: V4State, range: OverviewRange): Overv
       utilOutPoints,
       volumePoints,
       coveredCount,
-      totalCount: hours.length,
+      totalCount: slots.length,
       totalProcessed,
       totalHit,
       totalInput,
       hitRate: totalInput > 0 ? totalHit / totalInput : null,
-      coverageNote:
-        missing > 0
-          ? `桶宽 1 小时 · 有效采样 ${coveredCount}/${hours.length} 小时（${missing} 小时缺测未补零）`
-          : `桶宽 1 小时 · 覆盖 ${coveredCount}/${hours.length} 小时`,
+      latestBucketInterval,
+      coverageNote,
     };
   }
 
@@ -208,15 +213,17 @@ export function buildOverviewSeries(state: V4State, range: OverviewRange): Overv
   days.forEach((d) => {
     const dateStr = beijingParts(d).dateStr;
     const label = md(dateStr);
-    const interval = dateStr === todayDateStr ? `${dateStr}（今日进行中）` : dateStr;
+    const interval = dateStr === todayDateStr ? `${dateStr}（今日已实现小时）` : dateStr;
 
     if (dateStr === todayDateStr) {
+      // 今日只累计已实现小时桶（bucketEnd <= clock）
       const todayBuckets = state.usage.filter((u) => {
         const bs = parseTime(u.bucketStart);
-        return bs >= todayStart && bs < todayStart + DAY_MS;
+        const be = bucketEndMs(u);
+        return bs >= todayStart && bs < todayStart + DAY_MS && be <= clockMs;
       });
       if (todayBuckets.length === 0) {
-        const reason = '缺测：今日尚无用量桶记录';
+        const reason = '缺测：今日尚无已实现小时桶记录';
         inputPoints.push({ label, interval, value: null, refValue: currentCap.in, missingReason: reason });
         outputPoints.push({ label, interval, value: null, refValue: currentCap.out, missingReason: reason });
         utilInPoints.push({ label, interval, value: null, refValue: 100, missingReason: reason });
@@ -225,11 +232,13 @@ export function buildOverviewSeries(state: V4State, range: OverviewRange): Overv
         return;
       }
       coveredCount += 1;
+      latestBucketInterval = interval;
       const inp = todayBuckets.reduce((s, u) => s + (u.input || 0), 0);
       const hit = todayBuckets.reduce((s, u) => s + (u.hit || 0), 0);
       const out = todayBuckets.reduce((s, u) => s + (u.output || 0), 0);
       const proc = inp + out;
-      const activeSec = Math.max(3600, todayBuckets.length * 3600);
+      const elapsedHours = new Set(todayBuckets.map((u) => u.bucketStart)).size;
+      const activeSec = Math.max(3600, elapsedHours * 3600);
       const tIn = inp / activeSec;
       const tOut = out / activeSec;
       totalProcessed += proc;
@@ -255,6 +264,7 @@ export function buildOverviewSeries(state: V4State, range: OverviewRange): Overv
     }
 
     coveredCount += 1;
+    latestBucketInterval = interval;
     const tIn = row.input / 86400;
     const tOut = row.output / 86400;
     const proc = row.processed || row.input + row.output;
@@ -283,6 +293,7 @@ export function buildOverviewSeries(state: V4State, range: OverviewRange): Overv
     totalHit,
     totalInput,
     hitRate: totalInput > 0 ? totalHit / totalInput : null,
+    latestBucketInterval,
     coverageNote: missing > 0 ? `${baseNote}（${missing} 日缺测未补零）` : baseNote,
   };
 }
@@ -344,7 +355,6 @@ export interface ModelBreakdownRow {
 }
 
 export function buildModelBreakdown(state: V4State): ModelBreakdownRow[] {
-  // 每张卡取最新监控样本
   const latestByCard = new Map<string, { at: number; util: number }>();
   state.monitorSamples.forEach((s) => {
     if (s.kind !== 'card' || !s.cardId) return;
@@ -414,7 +424,7 @@ export function buildModelBreakdown(state: V4State): ModelBreakdownRow[] {
 }
 
 /* ------------------------------------------------------------------ */
-/* 产品线运营行（风险优先）                                              */
+/* 产品线运营行（风险优先，成本与周期一致，缺口客户严格分列）              */
 /* ------------------------------------------------------------------ */
 
 export type ProductLineOpStatus = '保供风险' | '不可用' | '降级' | '需求缺口' | '正常' | '待投产' | '已停产';
@@ -429,18 +439,24 @@ export interface ProductLineOpRow {
   effective: Vec;
   standard: Vec;
   throughput: Vec;
+  throughputInterval: string | null;
   utilIn: number | null;
   guaranteed: Vec;
   remaining: Vec;
   gap: Vec;
   demandGap: Vec;
   processedTokens: number | null;
+  /** 所选周期累计生产成本（与 Token 处理量同一周期口径）。 */
   prodCost: number | null;
-  costUnitLabel: string;
+  /** 当前小时费率（元/时），单独展示、不混入周期主值。 */
+  hourlyProdRate: number | null;
   successRate: number | null;
   healthyLines: number;
   totalLines: number;
-  affectedCustomers: string[];
+  /** 已保障客户（保障缺口场景展示）。 */
+  guaranteedCustomers: string[];
+  /** 未满足需求客户（需求缺口场景展示）。 */
+  unmetDemandCustomers: string[];
   riskWindowStart?: string;
   riskWindowEnd?: string;
   hasMissingThroughput: boolean;
@@ -457,16 +473,22 @@ const OP_STATUS_RANK: Record<ProductLineOpStatus, number> = {
 };
 
 export function buildProductLineRows(state: V4State, range: OverviewRange): ProductLineOpRow[] {
-  const hourStart = hourStartMs(state.clock);
+  const clockMs = parseTime(state.clock);
+  const hourStart = hourStartMs(clockMs);
   const hourStartIso = toBeijingIso(hourStart);
   const hourEndIso = toBeijingIso(hourStart + HOUR_MS);
-  const dayEndIso = toBeijingIso(dayEndMs(state.clock));
+  const dayStart = dayStartMs(clockMs);
+  const dayEndIso = toBeijingIso(dayEndMs(clockMs));
   const summary = overviewSummary(state, range.kind, { startIso: range.startIso, endIso: range.endIso });
   const isToday = range.kind === 'today';
   const singleLine = state.productLines.length === 1;
 
-  // 当前小时小时成本（按绑定产线归集）
+  // 当前小时费率（单独副展示）
   const hourCost = costForWindow(state, hourStartIso, hourEndIso);
+  // 所选周期累计成本（今日从 00:00 到 clock）
+  const periodCost = isToday && parseTime(range.endIso) > parseTime(range.startIso)
+    ? costForWindow(state, range.startIso, range.endIso)
+    : null;
 
   const rows: ProductLineOpRow[] = state.productLines.map((pl) => {
     const cap = productLineCapacityAt(state, pl.id, state.clock);
@@ -476,15 +498,32 @@ export function buildProductLineRows(state: V4State, range: OverviewRange): Prod
     const worstGap = windows.filter((w) => !vIsZero(w.gap)).sort((a, b) => sizeOf(b.gap) - sizeOf(a.gap))[0] || null;
     const worstDemand = windows.filter((w) => !vIsZero(w.demandGap)).sort((a, b) => sizeOf(b.demandGap) - sizeOf(a.demandGap))[0] || null;
 
-    // 实时吞吐取当前小时桶
-    const curBuckets = state.usage.filter((u) => {
-      const bs = parseTime(u.bucketStart);
-      return u.productLineId === pl.id && bs >= hourStart && bs < hourStart + HOUR_MS;
-    });
-    const hasMissingThroughput = curBuckets.length === 0;
-    const curIn = curBuckets.reduce((s, u) => s + (u.input || 0), 0);
-    const curOut = curBuckets.reduce((s, u) => s + (u.output || 0), 0);
-    const throughput: Vec = { in: Math.round(curIn / 3600), out: Math.round(curOut / 3600) };
+    // 实时吞吐：严格取最近一个已实现小时桶（bucketEnd <= clock）
+    const realizedBuckets = state.usage
+      .filter((u) => {
+        if (u.productLineId !== pl.id) return false;
+        const bs = parseTime(u.bucketStart);
+        const be = bucketEndMs(u);
+        return bs >= dayStart && be <= clockMs;
+      })
+      .sort((a, b) => parseTime(b.bucketStart) - parseTime(a.bucketStart));
+
+    let hasMissingThroughput = true;
+    let throughputInterval: string | null = null;
+    let throughput: Vec = { in: 0, out: 0 };
+    if (realizedBuckets.length > 0) {
+      const latestStart = realizedBuckets[0].bucketStart;
+      const latestGroup = realizedBuckets.filter((u) => u.bucketStart === latestStart);
+      const ls = parseTime(latestStart);
+      const le = bucketEndMs(latestGroup[0]);
+      const curIn = latestGroup.reduce((s, u) => s + (u.input || 0), 0);
+      const curOut = latestGroup.reduce((s, u) => s + (u.output || 0), 0);
+      const durSec = Math.max(1, (le - ls) / 1000);
+      throughput = { in: Math.round(curIn / durSec), out: Math.round(curOut / durSec) };
+      throughputInterval = `${hhmm(ls)}–${hhmm(le)}`;
+      hasMissingThroughput = false;
+    }
+
     const utilIn = !hasMissingThroughput && cap.effective.in > 0 ? Math.round((throughput.in / cap.effective.in) * 100) : null;
 
     // 周期处理量 / 成功率
@@ -494,8 +533,10 @@ export function buildProductLineRows(state: V4State, range: OverviewRange): Prod
       processedTokens = summary.processed;
       successRate = summary.successRate;
     } else if (isToday) {
-      const todayStart = dayStartMs(state.clock);
-      const plBuckets = state.usage.filter((u) => u.productLineId === pl.id && parseTime(u.bucketStart) >= todayStart);
+      const plBuckets = state.usage.filter((u) => {
+        if (u.productLineId !== pl.id) return false;
+        return parseTime(u.bucketStart) >= dayStart && bucketEndMs(u) <= clockMs;
+      });
       if (plBuckets.length > 0) {
         processedTokens = plBuckets.reduce((s, u) => s + (u.input || 0) + (u.output || 0), 0);
         const succ = plBuckets.reduce((s, u) => s + (u.success || 0), 0);
@@ -504,22 +545,27 @@ export function buildProductLineRows(state: V4State, range: OverviewRange): Prod
       }
     }
 
-    // 生产成本：今日展示当前小时生产成本速率（与 06 及顶部 KPI 口径对齐），历史周期单产品线展示周期成本
+    // 绑定节点集合（用于归属生产成本与当前小时费率）
+    const boundLineIds = new Set(bindingsAt(state, pl.id, state.clock).map((b) => b.line.id));
+    const boundNodeIds = new Set<string>();
+    state.productionLines.forEach((line) => {
+      if (boundLineIds.has(line.id)) line.nodeIds.forEach((nid) => boundNodeIds.add(nid));
+    });
+
+    // 所选周期累计生产成本（主值，与 Token 处理量同一周期）
     let prodCost: number | null = null;
-    let costUnitLabel = '';
-    if (isToday) {
-      const boundLineIds = new Set(bindingsAt(state, pl.id, state.clock).map((b) => b.line.id));
-      const boundNodeIds = new Set<string>();
-      state.productionLines.forEach((line) => {
-        if (boundLineIds.has(line.id)) line.nodeIds.forEach((nid) => boundNodeIds.add(nid));
-      });
-      prodCost = hourCost.segments
+    if (singleLine) {
+      prodCost = summary.productionCost;
+    } else if (isToday && periodCost) {
+      prodCost = periodCost.segments
         .filter((seg) => seg.category === 'production' && boundNodeIds.has(seg.nodeId))
         .reduce((s, seg) => s + seg.amount, 0);
-      costUnitLabel = '/时';
-    } else if (singleLine) {
-      prodCost = summary.productionCost;
     }
+
+    // 当前小时生产费率（独立辅助）
+    const hourlyProdRate = hourCost.segments
+      .filter((seg) => seg.category === 'production' && boundNodeIds.has(seg.nodeId))
+      .reduce((s, seg) => s + seg.amount, 0);
 
     const healthyLines = cap.lines.filter((l) => l.healthy).length;
     const totalLines = cap.lines.length;
@@ -550,9 +596,14 @@ export function buildProductLineRows(state: V4State, range: OverviewRange): Prod
       statusTone = 'amber';
     }
 
-    const affectedSet = new Set<string>();
-    (worstGap?.customers || ledgerNow.customers).forEach((c) => affectedSet.add(c.name));
-    if (worstDemand) worstDemand.demands.forEach((d) => affectedSet.add(customerNameOf(state, d.customerId)));
+    // 严格分离去重：已保障客户 vs 未满足需求客户
+    const guaranteedCustSet = new Set<string>();
+    (worstGap?.customers || ledgerNow.customers).forEach((c) => guaranteedCustSet.add(c.name));
+
+    const unmetDemandCustSet = new Set<string>();
+    if (worstDemand) {
+      worstDemand.demands.forEach((d) => unmetDemandCustSet.add(customerNameOf(state, d.customerId)));
+    }
 
     return {
       id: pl.id,
@@ -564,6 +615,7 @@ export function buildProductLineRows(state: V4State, range: OverviewRange): Prod
       effective: cap.effective,
       standard: cap.standard,
       throughput,
+      throughputInterval,
       utilIn,
       guaranteed: worstGap ? worstGap.guaranteed : ledgerNow.guaranteed,
       remaining: ledgerNow.remaining,
@@ -571,11 +623,12 @@ export function buildProductLineRows(state: V4State, range: OverviewRange): Prod
       demandGap: worstDemand ? worstDemand.demandGap : ledgerNow.demandGap,
       processedTokens,
       prodCost,
-      costUnitLabel,
+      hourlyProdRate: isToday ? hourlyProdRate : null,
       successRate,
       healthyLines,
       totalLines,
-      affectedCustomers: Array.from(affectedSet),
+      guaranteedCustomers: Array.from(guaranteedCustSet),
+      unmetDemandCustomers: Array.from(unmetDemandCustSet),
       riskWindowStart: worstGap?.startIso || worstDemand?.startIso,
       riskWindowEnd: worstGap?.endIso || worstDemand?.endIso,
       hasMissingThroughput,
@@ -586,7 +639,7 @@ export function buildProductLineRows(state: V4State, range: OverviewRange): Prod
 }
 
 /* ------------------------------------------------------------------ */
-/* 异常与待办（按影响程度排序，路由对齐下钻约定）                         */
+/* 异常与待办（按影响程度排序，客户口径与缺口条一致）                     */
 /* ------------------------------------------------------------------ */
 
 export interface OverviewTaskItem {
@@ -597,6 +650,7 @@ export interface OverviewTaskItem {
   title: string;
   detail: string;
   affectedCount: number;
+  affectedLabel: string;
   targetUrl: string;
 }
 
@@ -646,6 +700,13 @@ function normalizeTaskUrl(r: RiskItem): string {
 export function buildOverviewTasks(state: V4State): OverviewTaskItem[] {
   return riskItems(state).map((r) => {
     const meta = KIND_META[r.kind] || { tag: '待办', tone: 'gray' };
+    const uniqueCusts = new Set(r.customerIds || []);
+    const affectedLabel =
+      r.kind === 'guarantee_gap'
+        ? '已保障客户'
+        : r.kind === 'demand_gap'
+          ? '未满足需求客户'
+          : '影响客户';
     return {
       id: r.id,
       severity: r.severity,
@@ -653,7 +714,8 @@ export function buildOverviewTasks(state: V4State): OverviewTaskItem[] {
       tone: meta.tone,
       title: r.title,
       detail: r.detail,
-      affectedCount: r.customerIds?.length || 0,
+      affectedCount: uniqueCusts.size,
+      affectedLabel,
       targetUrl: normalizeTaskUrl(r),
     };
   });
@@ -694,7 +756,6 @@ export function buildFreshStepStatuses(state: V4State): Array<{
   });
 }
 
-/** 供自定义日期范围使用的默认起止日 YYYY-MM-DD。 */
 export function defaultCustomDates(state: V4State): { startDate: string; endDate: string } {
   const endMs = parseTime(state.clock);
   const startMs = endMs - 6 * DAY_MS;
