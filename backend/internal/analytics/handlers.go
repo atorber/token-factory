@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"token-factory/internal/domain"
 )
@@ -46,12 +47,63 @@ func revenueAndElim(st domain.M4State, period string) (string, string) {
 	return ratDec(rev), ratDec(elim)
 }
 
+func parseTimeBound(s string) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, false
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC(), true
+		}
+	}
+	if len(s) == 7 {
+		if t, err := time.Parse("2006-01", s); err == nil {
+			return t.UTC(), true
+		}
+	}
+	return time.Time{}, false
+}
+
+func labelWindow(label string) (string, string) {
+	label = strings.TrimSpace(label)
+	if len(label) == 7 {
+		if t, err := time.Parse("2006-01", label); err == nil {
+			return t.UTC().Format(time.RFC3339), t.UTC().AddDate(0, 1, 0).Format(time.RFC3339)
+		}
+	}
+	if len(label) == 10 {
+		if t, err := time.Parse("2006-01-02", label); err == nil {
+			return t.UTC().Format(time.RFC3339), t.UTC().AddDate(0, 0, 1).Format(time.RFC3339)
+		}
+	}
+	return "", ""
+}
+
 // windowContainsLabel reports whether a period label (YYYY-MM / YYYY-MM-DD)
-// falls within [start,end) left-closed right-open, tolerating label granularity:
-// a month label matches a start of the same month.
+// overlaps [start,end) left-closed right-open using UTC time bounds.
 func windowContainsLabel(label, start, end string) bool {
 	if label == "" {
 		return true
+	}
+	if start == "" && end == "" {
+		return true
+	}
+	ls, le := labelWindow(label)
+	if ls != "" || le != "" {
+		tls, _ := parseTimeBound(ls)
+		tle, _ := parseTimeBound(le)
+		ts, okS := parseTimeBound(start)
+		te, okE := parseTimeBound(end)
+		if (start == "" || okS) && (end == "" || okE) {
+			if okS && !ts.Before(tle) {
+				return false
+			}
+			if okE && !te.After(tls) {
+				return false
+			}
+			return true
+		}
 	}
 	if start == "" {
 		return true
@@ -65,6 +117,89 @@ func windowContainsLabel(label, start, end string) bool {
 	return label >= start && label < end
 }
 
+func entryMatchesPeriod(e domain.CostEntry, period string) bool {
+	if period == "" || (e.PeriodStart == "" && e.PeriodEnd == "") {
+		return true
+	}
+	return windowContainsLabel(period, e.PeriodStart, e.PeriodEnd)
+}
+
+func allocationMatchesPeriod(st domain.M4State, a domain.CostPoolAllocation, period string) bool {
+	if period == "" {
+		return true
+	}
+	if a.CostPeriodID != "" {
+		for i := range st.CostPeriods {
+			if st.CostPeriods[i].ID == a.CostPeriodID {
+				return st.CostPeriods[i].Period == period
+			}
+		}
+	}
+	if a.AcceptedAt != "" {
+		return windowContainsLabel(period, a.AcceptedAt, "")
+	}
+	return true
+}
+
+type adjustmentRef struct {
+	ID                  string `json:"id"`
+	Kind                string `json:"kind"`
+	Amount              string `json:"amount"`
+	SourceCostPeriodID  string `json:"sourceCostPeriodId,omitempty"`
+	SourceBillID        string `json:"sourceBillId,omitempty"`
+	RefLineID           string `json:"refLineId,omitempty"`
+	RelatedAdjustmentID string `json:"relatedAdjustmentId,omitempty"`
+	Status              string `json:"status"`
+}
+
+func periodAdjustmentsRollup(st domain.M4State, period string) (string, []adjustmentRef) {
+	total := ratZero()
+	refs := []adjustmentRef{}
+	if period == "" {
+		return "0", refs
+	}
+	targetIDs := map[string]bool{}
+	for _, p := range st.CostPeriods {
+		if p.Period == period {
+			targetIDs[p.ID] = true
+		}
+	}
+	if len(targetIDs) == 0 {
+		return "0", refs
+	}
+	fpaByID := map[string]domain.FinalPeriodAdjustment{}
+	for _, fpa := range st.FinalPeriodAdjustments {
+		fpaByID[fpa.ID] = fpa
+	}
+	for _, la := range st.LateAdjustments {
+		if !targetIDs[la.TargetCostPeriodID] || la.Status != "applied" {
+			continue
+		}
+		amt, ok := ratFromDecimal(la.Amount)
+		if !ok {
+			continue
+		}
+		total = ratAdd(total, amt)
+		ref := adjustmentRef{
+			ID:                  la.ID,
+			Kind:                la.Kind,
+			Amount:              la.Amount,
+			SourceBillID:        la.TargetBillID,
+			RelatedAdjustmentID: la.RelatedAdjustmentID,
+			Status:              la.Status,
+		}
+		if fpa, ok := fpaByID[la.RelatedAdjustmentID]; ok {
+			ref.SourceCostPeriodID = fpa.CostPeriodID
+			ref.RefLineID = fpa.RefLineID
+			if ref.SourceBillID == "" {
+				ref.SourceBillID = fpa.BillID
+			}
+		}
+		refs = append(refs, ref)
+	}
+	return ratDec(total), refs
+}
+
 func billPeriodByID(st domain.M4State, id string) *domain.BillPeriod {
 	for i := range st.BillPeriods {
 		if st.BillPeriods[i].ID == id {
@@ -74,13 +209,22 @@ func billPeriodByID(st domain.M4State, id string) *domain.BillPeriod {
 	return nil
 }
 
-// costLayers sums L1/L2/L3 cumulative cost across entries. L2 = L1 + Σ(stage=L2),
-// L3 = L2 + Σ(stage=L3); layers are cumulative and MUST NOT be cross-added.
-func costLayers(st domain.M4State) (l1, l2, l3 string) {
+// costLayers sums L1/L2/L3 cumulative cost across entries matching period.
+// Provisional pending-receipt entries are tracked separately so they do not
+// mis-state confirmed period costs.
+func costLayers(st domain.M4State, period string) (l1, l2, l3, provisional string) {
 	rawL1 := ratZero()
 	rawL2 := ratZero()
 	rawL3 := ratZero()
+	prov := ratZero()
 	for _, e := range st.CostEntries {
+		if !entryMatchesPeriod(e, period) {
+			continue
+		}
+		if e.Status == "provisional" {
+			prov = ratAdd(prov, ratOrZero(e.Amount))
+			continue
+		}
 		switch e.Stage {
 		case "L1":
 			rawL1 = ratAdd(rawL1, ratOrZero(e.Amount))
@@ -93,7 +237,7 @@ func costLayers(st domain.M4State) (l1, l2, l3 string) {
 	l1r := rawL1
 	l2r := ratAdd(rawL1, rawL2)
 	l3r := ratAdd(l2r, rawL3)
-	return ratDec(l1r), ratDec(l2r), ratDec(l3r)
+	return ratDec(l1r), ratDec(l2r), ratDec(l3r), ratDec(prov)
 }
 
 // margin returns profit/revenue as a decimal rate, empty when revenue is zero
@@ -117,7 +261,8 @@ func (s *Service) handleProfits(w http.ResponseWriter, r *http.Request) {
 	var out profitPayload
 	s.db.ReadM4(func(st domain.M4State) {
 		rev, elim := revenueAndElim(st, period)
-		l1, l2, l3 := costLayers(st)
+		l1, l2, l3, prov := costLayers(st, period)
+		periodAdj, adjRefs := periodAdjustmentsRollup(st, period)
 		gross := ratDec(ratSub(ratOrZero(rev), ratOrZero(l2)))
 		full := ratDec(ratSub(ratOrZero(rev), ratOrZero(l3)))
 		out = profitPayload{
@@ -126,6 +271,9 @@ func (s *Service) handleProfits(w http.ResponseWriter, r *http.Request) {
 			L1Cost:             l1,
 			L2Cost:             l2,
 			L3Cost:             l3,
+			ProvisionalCost:    prov,
+			PeriodAdjustments:  periodAdj,
+			AdjustmentRefs:     adjRefs,
 			GrossProfit:        gross,
 			FullCostProfit:     full,
 			GrossMargin:        margin(gross, rev),
@@ -147,6 +295,9 @@ type profitPayload struct {
 	L1Cost             string              `json:"l1Cost"`
 	L2Cost             string              `json:"l2Cost"`
 	L3Cost             string              `json:"l3Cost"`
+	ProvisionalCost    string              `json:"provisionalCost,omitempty"`
+	PeriodAdjustments  string              `json:"periodAdjustments,omitempty"`
+	AdjustmentRefs     []adjustmentRef     `json:"adjustmentRefs,omitempty"`
 	GrossProfit        string              `json:"grossProfit"`
 	FullCostProfit     string              `json:"fullCostProfit"`
 	GrossMargin        string              `json:"grossMargin,omitempty"`
@@ -217,6 +368,9 @@ func (s *Service) drill(st domain.M4State, dimension, period string) drillPayloa
 	//   backfilled from current contract/line configuration.
 	if requestSnapshotDimension(dimension) {
 		for _, a := range st.CostPoolAllocations {
+			if !allocationMatchesPeriod(st, a, period) {
+				continue
+			}
 			stage := a.Stage
 			if stage == "" {
 				stage = "L1"
@@ -224,6 +378,12 @@ func (s *Service) drill(st domain.M4State, dimension, period string) drillPayloa
 			add(allocationDimensionKey(a, dimension), stage, a.ShareAmount)
 		}
 		for _, e := range st.CostEntries {
+			if !entryMatchesPeriod(e, period) {
+				continue
+			}
+			if e.Status == "provisional" {
+				continue
+			}
 			if e.Bucket == "production" && e.Status == "allocated" {
 				continue // represented by CostPoolAllocations (no double count)
 			}
@@ -235,6 +395,12 @@ func (s *Service) drill(st domain.M4State, dimension, period string) drillPayloa
 		}
 	} else {
 		for _, e := range st.CostEntries {
+			if !entryMatchesPeriod(e, period) {
+				continue
+			}
+			if e.Status == "provisional" {
+				continue
+			}
 			k := entryDimensionKey(e, dimension)
 			if e.Bucket == "abnormal" && dimension != "bucket" {
 				add("unallocated", e.Stage, e.Amount)

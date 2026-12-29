@@ -154,7 +154,7 @@ func (s *Service) handleGetBill(w http.ResponseWriter, r *http.Request) {
 	m2 := s.readM2()
 	id := r.PathValue("id")
 	var bill *domain.SettlementBill
-	var lines, offsets, payments, invoices, adjustments []any
+	var lines, offsets, payments, invoices, adjustments, lateAdjustments, finalPeriodAdjustments []any
 	s.db.ReadM4(func(st domain.M4State) {
 		bill = findBillByID(st.Bills, id)
 		for _, ln := range st.BillLines {
@@ -182,6 +182,16 @@ func (s *Service) handleGetBill(w http.ResponseWriter, r *http.Request) {
 				adjustments = append(adjustments, a)
 			}
 		}
+		for _, la := range st.LateAdjustments {
+			if la.TargetBillID == id {
+				lateAdjustments = append(lateAdjustments, la)
+			}
+		}
+		for _, fpa := range st.FinalPeriodAdjustments {
+			if fpa.BillID == id {
+				finalPeriodAdjustments = append(finalPeriodAdjustments, fpa)
+			}
+		}
 	})
 	if bill == nil {
 		writeAPIError(w, http.StatusNotFound, CodeNotFound, "账单不存在", newTrace(), false, nil)
@@ -192,12 +202,14 @@ func (s *Service) handleGetBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"bill":        *bill,
-		"lines":       ensureSlice(lines),
-		"offsets":     ensureSlice(offsets),
-		"payments":    ensureSlice(payments),
-		"invoices":    ensureSlice(invoices),
-		"adjustments": ensureSlice(adjustments),
+		"bill":                   *bill,
+		"lines":                  ensureSlice(lines),
+		"offsets":                ensureSlice(offsets),
+		"payments":               ensureSlice(payments),
+		"invoices":               ensureSlice(invoices),
+		"adjustments":            ensureSlice(adjustments),
+		"lateAdjustments":        ensureSlice(lateAdjustments),
+		"finalPeriodAdjustments": ensureSlice(finalPeriodAdjustments),
 	})
 }
 
@@ -488,10 +500,11 @@ func newRatMul(a, b *big.Rat) *big.Rat { return new(big.Rat).Mul(a, b) }
 // ---- POST /api/v2/bills/{id}/late-adjustments ----
 
 type lateAdjustmentReq struct {
-	Kind      string `json:"kind"`
-	Amount    string `json:"amount"`
-	RefLineID string `json:"refLineId"`
-	Reason    string `json:"reason"`
+	Kind               string `json:"kind"`
+	Amount             string `json:"amount"`
+	RefLineID          string `json:"refLineId"`
+	TargetCostPeriodID string `json:"targetCostPeriodId,omitempty"`
+	Reason             string `json:"reason"`
 }
 
 func (s *Service) handleLateAdjustment(w http.ResponseWriter, r *http.Request) {
@@ -531,22 +544,42 @@ func (s *Service) handleLateAdjustment(w http.ResponseWriter, r *http.Request) {
 		if !billAllowedByTenant(m2, *bill, tenant) {
 			return billForbiddenResult(), nil
 		}
-		la := domain.LateAdjustment{
-			Metadata:     metadataOf(auth.RandomID("late"), 1, actor, now),
+		if req.TargetCostPeriodID != "" {
+			var found bool
+			var closed bool
+			for i := range st.CostPeriods {
+				if st.CostPeriods[i].ID == req.TargetCostPeriodID {
+					found = true
+					closed = st.CostPeriods[i].Status == "closed"
+					break
+				}
+			}
+			if !found {
+				return platform.Result{Status: http.StatusNotFound, Body: marshalBody(map[string]any{"code": CodeNotFound, "message": "目标调整期间不存在"})}, nil
+			}
+			if closed {
+				return platform.Result{Status: http.StatusConflict, Body: marshalBody(map[string]any{"code": CodeConflict, "message": "目标调整期间已关账，不可写入"})}, nil
+			}
+		}
+		fpa := domain.FinalPeriodAdjustment{
+			Metadata:     metadataOf(auth.RandomID("fpa"), 1, actor, now),
+			BillID:       id,
+			CostPeriodID: req.TargetCostPeriodID,
 			Kind:         req.Kind,
-			TargetBillID: id,
 			Amount:       req.Amount,
+			RefLineID:    req.RefLineID,
 			Status:       "applied",
 		}
-		st.LateAdjustments = append(st.LateAdjustments, la)
-		fpa := domain.FinalPeriodAdjustment{
-			Metadata:  metadataOf(auth.RandomID("fpa"), 1, actor, now),
-			BillID:    id,
-			Kind:      req.Kind,
-			Amount:    req.Amount,
-			RefLineID: req.RefLineID,
-			Status:    "applied",
+		la := domain.LateAdjustment{
+			Metadata:            metadataOf(auth.RandomID("late"), 1, actor, now),
+			Kind:                req.Kind,
+			TargetBillID:        id,
+			TargetCostPeriodID:  req.TargetCostPeriodID,
+			RelatedAdjustmentID: fpa.ID,
+			Amount:              req.Amount,
+			Status:              "applied",
 		}
+		st.LateAdjustments = append(st.LateAdjustments, la)
 		st.FinalPeriodAdjustments = append(st.FinalPeriodAdjustments, fpa)
 		// 关账后差额入调整期：写关联调整单，不改历史关账。
 		ln := domain.BillLine{
@@ -564,7 +597,7 @@ func (s *Service) handleLateAdjustment(w http.ResponseWriter, r *http.Request) {
 		bill.Outstanding = ratDec(ratAdd(ratOrZero(bill.Outstanding), amt))
 		bill.Status = BillAdjusted
 		bill.UpdatedAt = now
-		tx.Emit(event(map[string]any{"billId": id, "amount": req.Amount},
+		tx.Emit(event(map[string]any{"billId": id, "relatedAdjustmentId": fpa.ID, "targetCostPeriodId": req.TargetCostPeriodID, "amount": req.Amount},
 			"ProfitAdjustmentPosted", fpa.ID, 1, now, traceID))
 		appendAudit(tx.Identity(), now, actor, "bill.adjust", id, req.Reason, traceID, nil, fpa)
 		return platform.Result{Status: http.StatusOK, Body: marshalBody(fpa)}, nil

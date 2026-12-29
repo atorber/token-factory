@@ -248,12 +248,19 @@ type poolSpec struct {
 
 func normalizeTopology(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
-func (s *Service) buildPools(st *domain.M4State, periodID, explicitPoolID string) []*poolSpec {
+func (s *Service) buildPools(st *domain.M4State, period *domain.CostPeriod, explicitPoolID string) []*poolSpec {
+	periodID := ""
+	if period != nil {
+		periodID = period.ID
+	}
 	byKey := map[string]*poolSpec{}
 	var order []string
 	for i := range st.CostEntries {
 		e := &st.CostEntries[i]
 		if e.Status != entryImported || e.Bucket != BucketProduction {
+			continue
+		}
+		if !entryMatchesPeriod(*e, period) {
 			continue
 		}
 		amt, okA := ratFromDecimal(e.Amount)

@@ -129,17 +129,43 @@ func deriveUsageKey(in UsageInput) string {
 }
 
 // RecordAttemptCost persists (or updates) an attempt's cost, preserving failed
-// attempts' cost (T11 成本追到各次尝试/失败尝试成本保留). Cost is a decimal
-// string, decimal-exact.
+// attempts' cost and previously recorded attribution (T11 / V21-21). Cost is a
+// decimal string, decimal-exact.
 func (s *Service) RecordAttemptCost(ctx context.Context, in AttemptInput) error {
 	_, err := s.db.CommitM3(ctx, platform.Operation{}, func(st *domain.M3State, tx platform.Tx) (platform.Result, error) {
 		for i := range st.Attempts {
 			a := &st.Attempts[i]
 			if a.RequestID == in.RequestID && a.AttemptNo == in.AttemptNo {
-				a.Outcome = in.Outcome
-				a.Cost = in.Cost
-				a.PartialDelivered = in.PartialDelivered
-				a.FailureReason = in.FailureReason
+				if in.Outcome != "" {
+					a.Outcome = in.Outcome
+				}
+				if in.Cost != "" {
+					a.Cost = in.Cost
+				}
+				if in.PartialDelivered {
+					a.PartialDelivered = true
+				}
+				if in.FailureReason != "" {
+					a.FailureReason = in.FailureReason
+				}
+				if in.LineID != "" && a.LineID == "" {
+					a.LineID = in.LineID
+				}
+				if in.GroupID != "" && a.GroupID == "" {
+					a.GroupID = in.GroupID
+				}
+				if in.InstanceID != "" && a.InstanceID == "" {
+					a.InstanceID = in.InstanceID
+				}
+				if in.TTFT != "" && a.TTFT == "" {
+					a.TTFT = in.TTFT
+				}
+				if in.TPOT != "" && a.TPOT == "" {
+					a.TPOT = in.TPOT
+				}
+				if in.DurationMs > 0 && a.DurationMs == 0 {
+					a.DurationMs = in.DurationMs
+				}
 				a.Usage = domain.Usage{InputTokens: in.InputTokens, HitTokens: in.HitTokens, OutputTokens: in.OutputTokens, Source: in.Source}
 				a.UpdatedAt = s.now()
 				return platform.Result{}, nil
@@ -149,9 +175,15 @@ func (s *Service) RecordAttemptCost(ctx context.Context, in AttemptInput) error 
 			Metadata:         domain.Metadata{ID: auth.RandomID("att"), FactoryID: domain.DefaultFactoryID, Revision: 1, CreatedAt: s.now(), UpdatedAt: s.now()},
 			RequestID:        in.RequestID,
 			AttemptNo:        in.AttemptNo,
+			LineID:           in.LineID,
+			GroupID:          in.GroupID,
+			InstanceID:       in.InstanceID,
 			Outcome:          in.Outcome,
 			PartialDelivered: in.PartialDelivered,
+			TTFT:             in.TTFT,
+			TPOT:             in.TPOT,
 			Cost:             in.Cost,
+			DurationMs:       in.DurationMs,
 			FailureReason:    in.FailureReason,
 			Usage:            domain.Usage{InputTokens: in.InputTokens, HitTokens: in.HitTokens, OutputTokens: in.OutputTokens, Source: in.Source},
 		}
@@ -165,9 +197,15 @@ func (s *Service) RecordAttemptCost(ctx context.Context, in AttemptInput) error 
 type AttemptInput struct {
 	RequestID        string
 	AttemptNo        int
+	LineID           string
+	GroupID          string
+	InstanceID       string
 	Outcome          string
-	Cost             string
 	PartialDelivered bool
+	TTFT             string
+	TPOT             string
+	Cost             string
+	DurationMs       int64
 	FailureReason    string
 	InputTokens      int64
 	HitTokens        int64
