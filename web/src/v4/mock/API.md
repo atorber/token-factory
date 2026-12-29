@@ -37,9 +37,12 @@ tx<T>(fn: (draft: V4State) => T, meta?: TxMeta): T
 ### `tx` 约定
 
 - `fn` 接收当前状态的深拷贝 `draft`，直接修改 `draft` 并返回结果；成功后 `seq + 1`、写入操作日志、持久化并通知订阅者。
-- 权限：`meta.permission` 默认 `'write'`（管理员/操作员）；`'system:edit'`、`'user:manage'` 仅管理员；`'demo:control'` 三类角色均可（演示时钟/故障/场景控制）。查看者业务写入抛 `TxPermissionError`。
+- 权限（角色）：`meta.permission` 默认 `'write'`（管理员/操作员）；`'system:edit'`、`'user:manage'` 仅管理员；`'demo:control'` 三类角色均可（演示时钟/故障/场景控制/重置）。查看者业务写入抛 `TxPermissionError`。
+- 权限（有效账号）：执行**业务写操作**（`meta.permission` 非 `'demo:control'`，包括默认 `write` 与 `system:edit`/`user:manage` 等）前，`tx` 必须校验当前演示角色存在同工厂/场景下 `status='正常'` 且 `role` 匹配的有效账号（fresh 场景 `factoryId=null` 沿用 `inFactory` 规则，见 `core.findActiveAccount/userInFactory`）；撤权/停用后无有效账号时抛 `TxPermissionError`（“当前演示身份已停用或撤权”），不产生业务变更，也不写入 `ROLE-<role>` 放行日志。`demo:control`（模拟器控制，以及系统域在事务内自行校验的系统事务）不受有效账号前置校验限制，避免演示锁死；读操作/路由权限保持按演示角色，操作日志由 system 按有效账号过滤（无有效账号为空）。
+- 写前身份捕获：进入 `fn` 前从原始 state 与当前 role 捕获 actor（id/name/account）与 role，成功/失败审计均使用该快照；事务内修改当前账号自身角色/状态时日志仍归属操作前身份。`meta.actorName` 可覆盖显示名（仍会脱敏）。
+- 审计脱敏：`appendAudit` 在写入状态与持久化前统一脱敏 `action/objectType/objectId/objectName/taskId/reason/before/after/result`（含失败 message）。命中 `password/passwd/secret/credential/authorization/api key/access token/request body/bearer/private key/口令/密码/密钥/凭据/请求正文/环境变量`、`sk-…`/`ghp_…`/`github_pat_…`/`AKIA…`、含 `://user@` 的文本整字段标为“（已脱敏）”；超过 300 字的文本截断并标“（已截断）”；正常业务文本（数字、产品线、客户名、`Token` 等）保持可读。`normalizeState` 载入历史日志时同样清洗，确保 `state.auditLogs` 与 localStorage 不含明文凭据。
 - 防重复：嵌套 `tx` 抛错；`meta.dedupeKey` 相同键处理中抛错。
-- 失败：不提交业务修改，保留原状态（追加失败日志）并抛出异常。
+- 失败：不提交业务修改，保留原状态（追加脱敏后的失败日志，日志人员仍为事务开始前身份）并抛出异常；抛给调用方的原始错误消息不被改写。
 
 ```ts
 interface TxMeta {
@@ -108,7 +111,7 @@ interface FaultTarget { targetType: 'line' | 'node' | 'card'; targetId: string; 
 | `overviewSummary(state, kind?, custom?)` | 总览聚合：处理量、输入/输出/命中、请求/成功率、成本/单位成本、产能、卡数/部署率；`currentHour` 字段给出当前小时速率口径；`empty` 标记空厂 |
 | `riskItems(state)` / `todoItems(state)` | 风险与待办：保障缺口、需求缺口、待评估需求、故障、活动告警、空闲计租、待接管、待评测配方、未关联产线 |
 | `searchObjects(state, query, role)` | 按角色权限过滤的菜单 + 业务对象搜索 |
-| 辅助 | `vAdd/vSub/vSubClampZero/vScale/vMin/vMax/vEq`、`classifyNodeAt`、`activeReservationsAt`、`pendingGuaranteedDemandsAt`、`currentActor`、`factoryDisplayName`、`fmtVec`、`formatInt` |
+| 辅助 | `vAdd/vSub/vSubClampZero/vScale/vMin/vMax/vEq`、`classifyNodeAt`、`activeReservationsAt`、`pendingGuaranteedDemandsAt`、`currentActor`、`userInFactory`、`findActiveAccount`、`factoryDisplayName`、`fmtVec`、`formatInt`；store 导出 `sanitizeAuditText` |
 
 实现口径备注：
 - 默认「今日」范围 `[北京时间当日 00:00, 时钟]`，并包含时钟所在小时桶（`08:00` 起可立即看到 1 亿）；独立成本对照请使用显式窗口 `costForWindow / unitCostsForWindow('2026-12-29T08:00+08:00','2026-12-29T09:00+08:00')`。
@@ -154,8 +157,14 @@ interface FaultTarget { targetType: 'line' | 'node' | 'card'; targetId: string; 
 - `actions` 已绑定当前 store，例如：`__v4.actions.expandLine('L02')`、`__v4.actions.validateLine('L02')`、`__v4.actions.confirmDemand('D-C02')`。
 - `window.__v4SelfCheck()` 返回 `{ ok, total, passed, failed, finishedAt, results: [{ name, pass, detail }] }`；自检前快照 `tf-v4` 存储键并在结束后恢复，不破坏用户进度。
 
-## 7. 权限（`permissions.ts`）
+## 7. 权限（`permissions.ts` + `store.ts` 有效账号校验）
 
 角色 `admin | operator | viewer`；`can(role, action)` 动作：`view`、`write`、`view:audit`、`audit:all`、`audit:own`、`system:edit`、`user:manage`、`demo:control`。
 页面访问 `canAccessPage(role, pageId)`：`system-audit` 仅管理员/操作员；`system-users` 仅管理员；其余三角色可见。
-操作日志读取 `systemSelectors.auditLogsForRole(state, role)`：管理员全厂 / 操作员仅本人 / 查看者空。
+操作日志读取 `systemSelectors.auditLogsForRole(state, role)`：管理员全厂 / 操作员仅本人 / 查看者空；有效账号校验缺失时返回空。
+
+共享 `tx` 的两层校验：
+1. 角色能力：`can(roleAtEntry, meta.permission || 'write')`。
+2. 业务写操作有效账号：`meta.permission !== 'demo:control'` 时必须存在 `findActiveAccount(state, roleAtEntry)`（同工厂/场景、`status='正常'`、角色匹配）。停用或降权某角色唯一账号后，即使顶栏仍切换到该演示角色，共享 `tx` 业务写也会被 `TxPermissionError` 拒绝且不改变业务数据。
+3. `demo:control` 仅用于演示控制（时钟/故障/场景/重置）与系统域在事务内自行做权限检查的系统事务；`system.ts` 的 `systemTx` 保持 `permission='demo:control'` + 事务内 `can`/有效账号校验，不影响其拒绝日志与 `meta.actorName` 覆盖。
+4. 身份与审计：`tx` 在进入 `fn` 前捕获 actor/role；日志 `role` 为事务开始时角色；`meta.actorName` 可覆盖显示名；所有审计字段落盘前统一脱敏（见 `tx` 约定）。

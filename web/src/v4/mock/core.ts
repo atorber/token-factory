@@ -96,9 +96,21 @@ export function factoryDisplayName(state: V4State): string {
   return state.factory?.name || '尚未创建工厂';
 }
 
+/** 用户是否属于当前工厂/场景（fresh 未建厂时允许 factoryId=null，与系统域 inFactory 规则一致）。 */
+export function userInFactory(state: V4State, user: { factoryId: string | null }): boolean {
+  return user.factoryId === (state.factory?.id ?? null) || (state.scenario === 'fresh' && user.factoryId === null);
+}
+
+/** 当前演示角色对应的有效账号（同工厂/场景、status='正常' 且角色匹配）；无则返回 null。 */
+export function findActiveAccount(state: V4State, role: Role): { id: string; name: string; account: string } | null {
+  const u = state.users.find((x) => x.role === role && x.status === '正常' && userInFactory(state, x));
+  if (!u) return null;
+  return { id: u.id, name: u.name, account: u.account };
+}
+
 export function currentActor(state: V4State, role: Role): { id: string; name: string; account: string } {
-  const u = state.users.find((x) => x.role === role && x.status === '正常' && (x.factoryId === (state.factory?.id ?? null)));
-  if (u) return { id: u.id, name: u.name, account: u.account };
+  const active = findActiveAccount(state, role);
+  if (active) return active;
   return { id: `ROLE-${role}`, name: ROLE_LABEL[role], account: role };
 }
 

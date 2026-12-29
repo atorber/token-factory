@@ -39,7 +39,7 @@ import {
 import { productionActions } from './production';
 import { schedulingSelectors, schedulingActions } from './scheduling';
 import { opsSelectors, opsActions } from './ops';
-import { systemSelectors } from './system';
+import { systemActions, systemSelectors } from './system';
 import { canAccessPage, can } from '../permissions';
 
 export interface SelfCheckItem {
@@ -446,6 +446,157 @@ export function runSelfCheck(): SelfCheckResult {
       assert(own.length > 0 && own.every((l) => l.role === 'operator' || l.actorName === '李操作'), '操作员日志未按本人过滤');
       assert(can('viewer', 'demo:control') === true, '查看者应可操作演示控制');
       return 'viewer 写拒绝/日志为空；operator 仅本人；admin 可管理用户';
+    });
+
+    /* ---------------- 8b. 共享契约：有效账号校验 / 写前身份捕获 / 审计脱敏 ---------------- */
+    check('有效操作员写入：审计 actorId 为 U02，而非 ROLE-operator', () => {
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('operator');
+      const created = productionActions.createCustomer({ code: 'C-QA', name: '契约自检客户' });
+      const lastAudit = getState().auditLogs[getState().auditLogs.length - 1];
+      assert(created && created.code === 'C-QA', '新增客户未成功');
+      assert(lastAudit.actorId === 'U02', `actorId=${lastAudit.actorId} ≠ U02`);
+      assert(lastAudit.actorId !== 'ROLE-operator', '日志 actorId 不应回退为 ROLE-operator');
+      assert(lastAudit.actorName === '李操作' && lastAudit.role === 'operator', `actor=${lastAudit.actorName}/${lastAudit.role}`);
+      return `actor=${lastAudit.actorId}/${lastAudit.actorName}/${lastAudit.role}`;
+    });
+
+    check('停用或降权 U02 后无有效账号：共享 tx 业务写被拒且业务数据不变，demo:control 仍可用', () => {
+      // 停用 U02
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('admin');
+      systemActions.setUserStatus('U02', '停用');
+      setRole('operator');
+      const beforeDisabled = JSON.stringify({
+        customers: getState().customers,
+        seq: getState().seq,
+        auditCount: getState().auditLogs.length,
+      });
+      let disabledErr = '';
+      try {
+        productionActions.createCustomer({ code: 'C-BLOCK1', name: '不应创建客户1' });
+      } catch (e) {
+        disabledErr = e instanceof Error ? e.message : String(e);
+      }
+      assert(disabledErr.includes('停用或撤权'), `停用后未以身份失效拒绝：${disabledErr || '未抛错'}`);
+      const afterDisabled = JSON.stringify({
+        customers: getState().customers,
+        seq: getState().seq,
+        auditCount: getState().auditLogs.length,
+      });
+      assert(afterDisabled === beforeDisabled, '停用后业务数据/审计发生变化');
+      assert(!getState().customers.some((c) => c.code === 'C-BLOCK1'), '停用后仍创建了客户');
+      // demo:control 不被锁死：时钟可推进
+      const clockBefore = getState().clock;
+      advanceClock(60 * 1000);
+      assert(getState().clock !== clockBefore, '无有效账号时 demo:control 时钟推进被错误阻止');
+      // 降权 U02 为查看者
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('admin');
+      systemActions.setUserRole('U02', 'viewer');
+      setRole('operator');
+      const beforeDowngrade = JSON.stringify({ customers: getState().customers, seq: getState().seq });
+      let downgradeErr = '';
+      try {
+        productionActions.createCustomer({ code: 'C-BLOCK2', name: '不应创建客户2' });
+      } catch (e) {
+        downgradeErr = e instanceof Error ? e.message : String(e);
+      }
+      assert(downgradeErr.includes('停用或撤权'), `降权后未以身份失效拒绝：${downgradeErr || '未抛错'}`);
+      assert(JSON.stringify({ customers: getState().customers, seq: getState().seq }) === beforeDowngrade, '降权后业务数据发生变化');
+      setRole('admin');
+      return '停用/降权后 createCustomer 均抛“当前演示身份已停用或撤权”，数据不变；时钟 demo 控制可用';
+    });
+
+    check('改动自身角色/状态：成功与失败审计 actor 均为操作前身份（U01 admin）', () => {
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('admin');
+      tx(
+        (draft) => {
+          const u = draft.users.find((x) => x.id === 'U01');
+          if (u) u.role = 'viewer';
+        },
+        { action: '自检：变更自身角色', objectType: 'user', objectId: 'U01', objectName: '张厂长', permission: 'demo:control' },
+      );
+      const successLog = getState().auditLogs[getState().auditLogs.length - 1];
+      assert(successLog.action === '自检：变更自身角色' && successLog.result === '成功', '自身角色变更日志动作/结果不符');
+      assert(successLog.actorId === 'U01' && successLog.actorName === '张厂长' && successLog.role === 'admin', `成功日志 actor=${successLog.actorId}/${successLog.actorName}/${successLog.role}`);
+      assert(getState().users.find((u) => u.id === 'U01')?.role === 'viewer', 'draft 自身角色变更未生效');
+      // 失败路径：事务内停用自己后抛错，仍归属操作前身份，且草稿丢弃
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('admin');
+      let threw = false;
+      try {
+        tx(
+          (draft) => {
+            const u = draft.users.find((x) => x.id === 'U01');
+            if (u) u.status = '停用';
+            throw new Error('自检：模拟事务失败');
+          },
+          { action: '自检：自身状态变更失败', objectType: 'user', objectId: 'U01', permission: 'demo:control' },
+        );
+      } catch {
+        threw = true;
+      }
+      assert(threw, '失败事务未抛出');
+      const failLog = getState().auditLogs[getState().auditLogs.length - 1];
+      assert(failLog.action === '自检：自身状态变更失败' && failLog.result.startsWith('失败'), '失败日志未记录');
+      assert(failLog.actorId === 'U01' && failLog.actorName === '张厂长' && failLog.role === 'admin', `失败日志 actor=${failLog.actorId}/${failLog.actorName}/${failLog.role}`);
+      assert(getState().users.find((u) => u.id === 'U01')?.status === '正常', '失败事务未回滚状态');
+      return '成功/失败日志 actor=U01 张厂长 admin（操作前身份）';
+    });
+
+    check('审计脱敏：明文密钥/凭据/请求正文在落盘前统一脱敏，正常文本可读', () => {
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('admin');
+      const secrets = ['hunter2pass', 'sk-live-xyz987654', 'dbpass-9988', 'AKIAABCDEFGHIJKLMN'];
+      tx(() => null, {
+        action: '脱敏自检',
+        objectType: 'customer',
+        objectId: 'C-TEST',
+        objectName: '正常客户 C-TEST',
+        taskId: 'TASK-SEC',
+        reason: `环境变量 API_KEY=${secrets[0]}；凭据明文`,
+        before: `password=${secrets[0]}; Authorization: Bearer ${secrets[1]}; 请求正文：敏感正文样本`,
+        after: `postgres://admin:${secrets[2]}@db.local/app; key=${secrets[3]}`,
+      });
+      const log = getState().auditLogs[getState().auditLogs.length - 1];
+      const stateRaw = JSON.stringify(getState().auditLogs);
+      const storedRaw = storageSnapshot()[KEY_SCENARIO_OPS] || '';
+      secrets.forEach((secret, idx) => {
+        assert(!stateRaw.includes(secret), `state.auditLogs 含明文凭据[${idx}]`);
+        assert(!storedRaw.includes(secret), `localStorage 含明文凭据[${idx}]`);
+      });
+      assert(log.action === '脱敏自检' && log.objectId === 'C-TEST' && log.objectName === '正常客户 C-TEST' && log.taskId === 'TASK-SEC', '正常业务字段被误脱敏');
+      assert(log.before === '（已脱敏）' && log.after === '（已脱敏）' && log.reason === '（已脱敏）', `敏感字段未标已脱敏：${log.before}/${log.after}/${log.reason}`);
+      assert(log.actorId === 'U01' && log.actorName === '张厂长', '正常人员字段被破坏');
+      // 失败消息脱敏
+      let failedMsg = '';
+      try {
+        tx(() => {
+          throw new Error('boom password=leak-fail-777 token sk-fail-abcdef123');
+        }, { action: '脱敏失败自检', objectType: 'customer', objectId: 'C-TEST' });
+      } catch (e) {
+        failedMsg = e instanceof Error ? e.message : String(e);
+      }
+      assert(failedMsg.includes('leak-fail-777'), '抛错原文应保持供调用方处理');
+      const failLog = getState().auditLogs[getState().auditLogs.length - 1];
+      const raw2 = JSON.stringify(getState().auditLogs) + (storageSnapshot()[KEY_SCENARIO_OPS] || '');
+      assert(failLog.action === '脱敏失败自检' && failLog.result.startsWith('失败') && failLog.result.includes('（已脱敏）'), `失败日志未脱敏：${failLog.result}`);
+      assert(failLog.actorId === 'U01' && failLog.actorName === '张厂长', '失败日志人员字段不符');
+      assert(!raw2.includes('leak-fail-777') && !raw2.includes('sk-fail-abcdef123'), '失败消息明文凭据落盘');
+      // 超长截断且正常文本可读
+      tx(() => null, { action: '超长文本自检', objectType: 'customer', objectId: 'C-LONG', after: '正常业务记录-'.repeat(60) });
+      const longLog = getState().auditLogs[getState().auditLogs.length - 1];
+      assert(longLog.after && longLog.after.endsWith('（已截断）') && longLog.after.length < 360, `超长审计文本未截断：len=${longLog.after?.length}`);
+      assert(longLog.action === '超长文本自检' && longLog.objectId === 'C-LONG', '超长事务正常字段被破坏');
+      return '敏感 before/after/reason/失败消息 → （已脱敏）且不落盘；超长截断；正常字段可读';
     });
 
     /* ---------------- 9. 推进时钟与刷新/持久化 ---------------- */
