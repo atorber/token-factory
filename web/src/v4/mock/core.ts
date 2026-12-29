@@ -29,6 +29,7 @@ import type {
 } from './types';
 import {
   addHours,
+  beijingParts,
   dayEndMs,
   type TimeInput,
   dayStartMs,
@@ -96,9 +97,21 @@ export function factoryDisplayName(state: V4State): string {
   return state.factory?.name || '尚未创建工厂';
 }
 
+/** 用户是否属于当前工厂/场景（fresh 未建厂时允许 factoryId=null，与系统域 inFactory 规则一致）。 */
+export function userInFactory(state: V4State, user: { factoryId: string | null }): boolean {
+  return user.factoryId === (state.factory?.id ?? null) || (state.scenario === 'fresh' && user.factoryId === null);
+}
+
+/** 当前演示角色对应的有效账号（同工厂/场景、status='正常' 且角色匹配）；无则返回 null。 */
+export function findActiveAccount(state: V4State, role: Role): { id: string; name: string; account: string } | null {
+  const u = state.users.find((x) => x.role === role && x.status === '正常' && userInFactory(state, x));
+  if (!u) return null;
+  return { id: u.id, name: u.name, account: u.account };
+}
+
 export function currentActor(state: V4State, role: Role): { id: string; name: string; account: string } {
-  const u = state.users.find((x) => x.role === role && x.status === '正常' && (x.factoryId === (state.factory?.id ?? null)));
-  if (u) return { id: u.id, name: u.name, account: u.account };
+  const active = findActiveAccount(state, role);
+  if (active) return active;
   return { id: `ROLE-${role}`, name: ROLE_LABEL[role], account: role };
 }
 
@@ -601,18 +614,144 @@ export function addUsageAggregate(agg: UsageAggregate, u: Partial<UsageRecord> &
   return agg;
 }
 
-/** 时间窗内业务用量：包含 bucketStart ∈ [start, end) 的用量桶；includeCurrentHour 时含当前小时桶（bucketStart <= end）。 */
+/**
+ * 桶是否已实现：
+ * - live=true（实际发生的增量用量，如模拟调用）：立即可计入，不受 bucketEnd 限制；
+ * - 非 live（种子预置整小时桶等）：仅当 bucketEnd <= 当前模拟时钟时才计入（不提前计入 08–09）。
+ */
+export function isUsageBucketRealized(state: V4State, u: UsageRecord): boolean {
+  if (u.live === true) return true;
+  if (!u.bucketStart || !u.bucketEnd) return false;
+  return parseTime(u.bucketEnd) <= parseTime(state.clock);
+}
+
+/**
+ * 窗口成员判定（左闭右开为主，live 记录在右端放宽）：
+ * - start <= bucketStart；
+ * - 非 live：bucketStart < end 且 bucketEnd <= clock；
+ * - live：bucketStart < end 或 bucketStart <= end（允许落在周期右端整点，如 08:00 今日窗口 [00:00,08:00]），且立即可计入。
+ */
+function includeUsageRecordInWindow(u: UsageRecord, startMs: number, endMs: number, clockMs: number): boolean {
+  if (!u.bucketStart) return false;
+  const bs = parseTime(u.bucketStart);
+  if (bs < startMs) return false;
+  const live = u.live === true;
+  if (!(bs < endMs || (live && bs <= endMs))) return false;
+  if (live) return true;
+  if (!u.bucketEnd) return false;
+  return parseTime(u.bucketEnd) <= clockMs;
+}
+
+/**
+ * 时间窗内已实现业务用量：非 live 桶要求 bucketEnd <= state.clock 且 bucketStart ∈ [start, end)；
+ * live 桶立即可见（bucketStart ∈ [start, end]，右端可等于 end）。
+ * includeCurrentHour 参数保留签名兼容但已废弃（不再提前纳入当前小时未实现桶）。
+ */
 export function usageInWindow(state: V4State, startIso: string, endIso: string, includeCurrentHour = false): UsageAggregate {
+  void includeCurrentHour;
   const start = parseTime(startIso);
   const end = parseTime(endIso);
+  const clockMs = parseTime(state.clock);
   const agg = emptyUsageAggregate();
   state.usage.forEach((u) => {
-    const bs = parseTime(u.bucketStart);
-    if (bs < start) return;
-    if (!(bs < end || (includeCurrentHour && bs <= end))) return;
+    if (!includeUsageRecordInWindow(u, start, end, clockMs)) return;
     addUsageAggregate(agg, u);
   });
   return agg;
+}
+
+export const HOURLY_MISSING_REASON = '缺测：该小时暂无用量桶记录';
+
+export interface HourlyBucketSlot {
+  hourStartIso: string;
+  hourEndIso: string;
+  /** 例如 00:00–01:00 */
+  label: string;
+  input: number | null;
+  hit: number | null;
+  output: number | null;
+  processed: number | null;
+  requests: number | null;
+  success: number | null;
+  failed: number | null;
+  timeout: number | null;
+  ttftAvgMs: number | null;
+  tpotAvgMs: number | null;
+  covered: boolean;
+  missingReason: string | null;
+}
+
+/**
+ * 已到时钟整点边界的小时槽列表（用于今日/自定义趋势图）。
+ * - 仅返回 hourEnd <= min(end, clock) 的小时；08:00 返回 00–08 共 8 槽，不返回未实现的 08–09
+ *   （即使 08–09 存在 live 增量桶，趋势槽也不提前出现，仍只 8 个已完成槽；09:00 后出现第 9 槽并合并 live+种子）。
+ * - 某小时无任何已实现用量桶时 covered=false、数值均为 null、missingReason=缺测原因（不得以 0 填充）。
+ * - 昨日/近 7/近 30 日等历史日仍按 history.daily 汇总；无分时桶时各槽 covered=false、数值 null。
+ */
+export function hourlyBucketsInRange(state: V4State, startIso: string, endIso: string): HourlyBucketSlot[] {
+  const start = parseTime(startIso);
+  const endRaw = parseTime(endIso);
+  const clockMs = parseTime(state.clock);
+  const end = Math.min(endRaw, clockMs);
+  const slots: HourlyBucketSlot[] = [];
+  let cur = hourStartMs(start);
+  let guard = 0;
+  while (cur + HOUR_MS <= end && guard < 24 * 400) {
+    const hourStartIso = toBeijingIso(cur);
+    const hourEndIso = toBeijingIso(cur + HOUR_MS);
+    const records = state.usage.filter((u) => {
+      if (!u.bucketStart) return false;
+      const bs = parseTime(u.bucketStart);
+      if (!(bs >= cur && bs < cur + HOUR_MS)) return false;
+      if (u.live === true) return true;
+      if (!u.bucketEnd) return false;
+      return parseTime(u.bucketEnd) <= clockMs;
+    });
+    const hourNum = beijingParts(cur).hour;
+    const label = `${String(hourNum).padStart(2, '0')}:00–${String(hourNum + 1).padStart(2, '0')}:00`;
+    if (records.length === 0) {
+      slots.push({
+        hourStartIso,
+        hourEndIso,
+        label,
+        input: null,
+        hit: null,
+        output: null,
+        processed: null,
+        requests: null,
+        success: null,
+        failed: null,
+        timeout: null,
+        ttftAvgMs: null,
+        tpotAvgMs: null,
+        covered: false,
+        missingReason: HOURLY_MISSING_REASON,
+      });
+    } else {
+      const agg = emptyUsageAggregate();
+      records.forEach((u) => addUsageAggregate(agg, u));
+      slots.push({
+        hourStartIso,
+        hourEndIso,
+        label,
+        input: agg.input,
+        hit: agg.hit,
+        output: agg.output,
+        processed: agg.processed || agg.input + agg.output,
+        requests: agg.requests,
+        success: agg.success,
+        failed: agg.failed,
+        timeout: agg.timeout,
+        ttftAvgMs: agg.ttftWeight > 0 ? agg.ttftWeighted / agg.ttftWeight : null,
+        tpotAvgMs: agg.tpotWeight > 0 ? agg.tpotWeighted / agg.tpotWeight : null,
+        covered: true,
+        missingReason: null,
+      });
+    }
+    cur += HOUR_MS;
+    guard += 1;
+  }
+  return slots;
 }
 
 function addDailyToAgg(agg: UsageAggregate, d: DailyHistoryStat): void {
@@ -628,8 +767,7 @@ function addDailyToAgg(agg: UsageAggregate, d: DailyHistoryStat): void {
 }
 
 export function requestStatsInWindow(state: V4State, startIso: string, endIso: string): RequestStats {
-  const includeCurrent = parseTime(endIso) >= parseTime(state.clock);
-  const agg = aggregateUsageAndHistory(state, startIso, endIso, includeCurrent);
+  const agg = aggregateUsageAndHistory(state, startIso, endIso, false);
   const denom = agg.success + agg.failed;
   return {
     requests: agg.requests,
@@ -644,16 +782,20 @@ export function requestStatsInWindow(state: V4State, startIso: string, endIso: s
   };
 }
 
-/** 合并过去日历史与今日用量桶的聚合（供总览/分析）。 */
-export function aggregateUsageAndHistory(state: V4State, startIso: string, endIso: string, includeCurrentHour: boolean): UsageAggregate {
+/**
+ * 合并过去日历史（history.daily 整日）与今日已实现用量桶的聚合（供总览/分析）。
+ * 非 live 桶仅在 bucketEnd <= state.clock 时计入；live 增量桶立即可计入（右端可等于 end）。
+ * includeCurrentHour 参数保留签名兼容但已废弃。
+ */
+export function aggregateUsageAndHistory(state: V4State, startIso: string, endIso: string, includeCurrentHour = false): UsageAggregate {
+  void includeCurrentHour;
   const start = parseTime(startIso);
   const end = parseTime(endIso);
   const todayStart = dayStartMs(state.clock);
+  const clockMs = parseTime(state.clock);
   const agg = emptyUsageAggregate();
   state.usage.forEach((u) => {
-    const bs = parseTime(u.bucketStart);
-    if (bs < start) return;
-    if (!(bs < end || (includeCurrentHour && bs <= end))) return;
+    if (!includeUsageRecordInWindow(u, start, end, clockMs)) return;
     addUsageAggregate(agg, u);
   });
   state.history.daily.forEach((d) => {
@@ -734,8 +876,8 @@ export function overviewSummary(state: V4State, kind: OverviewRange['kind'] = 't
   const range = resolveRange(state, kind, custom);
   const startMs = parseTime(range.startIso);
   const endMs = parseTime(range.endIso);
-  const includeCurrent = kind !== 'custom' || endMs >= parseTime(state.clock);
-  const agg = aggregateUsageAndHistory(state, range.startIso, range.endIso, includeCurrent);
+  // 周期累计：仅聚合已实现小时桶（bucketEnd <= clock）；与 currentHour 费率快照分开。
+  const agg = aggregateUsageAndHistory(state, range.startIso, range.endIso, false);
   const cost = aggCostForRange(state, startMs, endMs);
   const cap = plantCapacityAt(state, state.clock);
 
@@ -748,7 +890,8 @@ export function overviewSummary(state: V4State, kind: OverviewRange['kind'] = 't
     else if (cat === 'idle') idleCards += n.cards;
   });
 
-  // 当前小时速率口径
+  // 当前小时费率快照（独立于周期累计）：[clock 所在整点, +1h) 的费率归集与其中已实现用量。
+  // 当前小时尚未到整点边界时，其中用量桶未实现，processedTokens=0、单位成本为 null。
   const hourStart = hourStartMs(state.clock);
   const hourStartIso = toBeijingIso(hourStart);
   const hourEndIso = toBeijingIso(hourStart + HOUR_MS);

@@ -1331,7 +1331,63 @@ export function buildOpsSeed(): V4State {
     },
   ];
 
+  // 今日已实现历史小时桶（00:00–08:00）：每小时总量依次为 72/68/85/95/105/115/130/130 百万 Token，合计 8 亿。
+  // 每桶输入 60%、输出 40%，命中 = 输入 60%；按 L01 55% / L02 45% 拆分，请求数按 08:00 桶同口径（每亿 Token 6,000 请求）。
+  const historyHourTotals = [72_000_000, 68_000_000, 85_000_000, 95_000_000, 105_000_000, 115_000_000, 130_000_000, 130_000_000];
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const historyUsage: UsageRecord[] = [];
+  historyHourTotals.forEach((processedTotal, hour) => {
+    const bucketStart = `${OPS_DATE}T${pad2(hour)}:00:00+08:00`;
+    const bucketEnd = `${OPS_DATE}T${pad2(hour + 1)}:00:00+08:00`;
+    const input = Math.round(processedTotal * 0.6);
+    const output = processedTotal - input;
+    const hit = Math.round(input * 0.6);
+    const requests = Math.round((processedTotal / 100_000_000) * 6000);
+    const inputL01 = Math.round(input * 0.55);
+    const inputL02 = input - inputL01;
+    const hitL01 = Math.round(inputL01 * 0.6);
+    const hitL02 = hit - hitL01;
+    const outputL01 = Math.round(output * 0.55);
+    const outputL02 = output - outputL01;
+    const reqL01 = Math.round(requests * 0.55);
+    const reqL02 = requests - reqL01;
+    const mkLine = (
+      lineId: 'L01' | 'L02',
+      shareInput: number,
+      shareHit: number,
+      shareOutput: number,
+      shareReq: number,
+    ): UsageRecord => {
+      const failed = Math.max(1, Math.round(shareReq * 0.005));
+      const success = shareReq - failed;
+      return {
+        id: `USE-${OPS_DATE.replace(/-/g, '')}-${pad2(hour)}-${lineId}`,
+        bucketStart,
+        bucketEnd,
+        productLineId: 'PL01',
+        lineId,
+        customerId: 'C01',
+        requests: shareReq,
+        accepted: shareReq,
+        success,
+        failed,
+        timeout: Math.round(failed * 0.6),
+        input: shareInput,
+        hit: shareHit,
+        output: shareOutput,
+        ttftAvgMs: lineId === 'L01' ? 304 + (hour % 5) * 3 : 360 + (hour % 5) * 3,
+        tpotAvgMs: lineId === 'L01' ? 40 + (hour % 4) : 45 + (hour % 4),
+        note: `模拟历史小时桶：${pad2(hour)}:00–${pad2(hour + 1)}:00（${lineId} 份额）`,
+      };
+    };
+    historyUsage.push(
+      mkLine('L01', inputL01, hitL01, outputL01, reqL01),
+      mkLine('L02', inputL02, hitL02, outputL02, reqL02),
+    );
+  });
+
   const usage: UsageRecord[] = [
+    ...historyUsage,
     {
       id: 'USE-20261229-08-L01',
       bucketStart: '2026-12-29T08:00:00+08:00',

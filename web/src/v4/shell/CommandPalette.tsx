@@ -4,6 +4,7 @@ import type { Role } from '../permissions';
 import { searchObjects } from '../mock/core';
 import { navigate } from '../router';
 import { Modal, Badge } from '../components/ui';
+import { NavIcon } from './icons';
 
 const KIND_LABEL: Record<string, string> = {
   page: '菜单',
@@ -51,33 +52,50 @@ export function CommandPalette({ open, onClose, state, role }: CommandPalettePro
   };
 
   return (
-    <Modal open={open} title="功能与对象搜索" onClose={onClose} width={680} testId="command-palette">
+    <Modal open={open} title="搜索功能与对象" onClose={onClose} width={640} testId="command-palette">
       <div className="v4-search-box">
-        <input
-          ref={inputRef}
-          data-testid="search-input"
-          className="v4-input v4-search-input"
-          placeholder="搜索菜单、节点、客户、产品线、模型、需求、告警、请求…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              setActive((i) => Math.min(i + 1, Math.max(results.length - 1, 0)));
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              setActive((i) => Math.max(i - 1, 0));
-            } else if (e.key === 'Enter') {
-              e.preventDefault();
-              const item = results[active];
-              if (item) choose(item.path);
-            }
-          }}
-        />
-        <div className="v4-search-tip">按角色权限过滤；输入关键字搜索业务对象。↑↓ 选择，Enter 打开，Esc 关闭。</div>
+        <div style={{ position: 'relative' }}>
+          <input
+            ref={inputRef}
+            data-testid="search-input"
+            className="v4-input"
+            style={{ paddingLeft: 34, height: 38 }}
+            placeholder="输入菜单、节点、产品线、生产线、客户、需求或告警…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setActive((i) => Math.min(i + 1, Math.max(results.length - 1, 0)));
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setActive((i) => Math.max(i - 1, 0));
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const item = results[active];
+                if (item) choose(item.path);
+              }
+            }}
+          />
+          <span
+            style={{
+              position: 'absolute',
+              left: 11,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: '#8894a7',
+              display: 'inline-flex',
+              pointerEvents: 'none',
+            }}
+          >
+            <NavIcon name="search" size={15} />
+          </span>
+        </div>
+        <div className="v4-search-tip">仅展示当前角色授权范围内的菜单与对象 · ↑↓ 选择 · Enter 打开 · Esc 关闭</div>
       </div>
+
       {results.length === 0 ? (
-        <div className="v4-search-empty">未找到匹配的菜单或对象（当前角色权限范围内）。</div>
+        <div className="v4-search-empty">未找到匹配的菜单或对象</div>
       ) : (
         <ul className="v4-search-results">
           {results.map((item, idx) => (
@@ -89,7 +107,7 @@ export function CommandPalette({ open, onClose, state, role }: CommandPalettePro
                 onMouseEnter={() => setActive(idx)}
                 onClick={() => choose(item.path)}
               >
-                <Badge tone="gray">{KIND_LABEL[item.kind] || item.kind}</Badge>
+                <Badge tone={item.kind === 'page' ? 'blue' : 'gray'}>{KIND_LABEL[item.kind] || item.kind}</Badge>
                 <span className="v4-search-result-main">
                   <span className="v4-search-result-label">{item.label}</span>
                   {item.sub ? <span className="v4-search-result-sub">{item.sub}</span> : null}

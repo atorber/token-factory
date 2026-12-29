@@ -8,11 +8,58 @@
 import { useSyncExternalStore } from 'react';
 import type { Role } from '../permissions';
 import { can, isRole, ROLE_LABEL, type Action } from '../permissions';
-import type { FaultRecord, Scenario, V4State } from './types';
+import type { AuditLog, FaultRecord, Scenario, V4State } from './types';
 import { STATE_VERSION } from './types';
 import { buildSeed, emptyStateShell } from './seed';
 import { addHours, atBeijingTime, beijingParts, parseTime, toBeijingIso } from './time';
-import { currentActor } from './core';
+import { currentActor, findActiveAccount } from './core';
+
+/* ------------------------------------------------------------------ */
+/* 审计文本脱敏（写入前统一处理，确保 auditLogs/持久化不含明文凭据）      */
+/* ------------------------------------------------------------------ */
+
+/** 敏感凭据/密钥/请求正文/环境变量等模式（不匹配裸 "token" 业务词，保持正常文本可读）。 */
+const SENSITIVE_AUDIT_RE =
+  /(?:password|passwd|secret|credential|authorization|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|request[ _-]?(?:body|payload)|bearer\s|private[ _-]?key|口令|密码|密钥|凭据|请求正文|环境变量|sk-[A-Za-z0-9_-]{6,}|ghp_[A-Za-z0-9]{6,}|github_pat_[A-Za-z0-9_]{6,}|AKIA[A-Z0-9]{12,}|:\/\/[^\s/@]+@)/i;
+const MAX_AUDIT_TEXT = 300;
+
+/** 统一脱敏单个审计文本字段：命中敏感模式标“（已脱敏）”；超长截断并标“（已截断）”。 */
+export function sanitizeAuditText(value?: string | null): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const text = String(value);
+  if (!text) return text;
+  if (SENSITIVE_AUDIT_RE.test(text)) return '（已脱敏）';
+  if (text.length > MAX_AUDIT_TEXT) return `${text.slice(0, MAX_AUDIT_TEXT)}…（已截断）`;
+  return text;
+}
+
+function sanitizeAuditResult(result: string): string {
+  if (!result) return result;
+  if (result.startsWith('失败')) {
+    const raw = result.replace(/^失败[：:]?\s*/, '');
+    if (!raw) return '失败';
+    const clean = sanitizeAuditText(raw);
+    return `失败：${clean || '操作失败'}`;
+  }
+  return sanitizeAuditText(result) || result;
+}
+
+function sanitizeAuditFields(log: AuditLog): AuditLog {
+  return {
+    ...log,
+    actorId: sanitizeAuditText(log.actorId) || '—',
+    actorName: sanitizeAuditText(log.actorName) || '—',
+    action: sanitizeAuditText(log.action) || '—',
+    objectType: sanitizeAuditText(log.objectType) || 'system',
+    objectId: sanitizeAuditText(log.objectId) || '—',
+    objectName: sanitizeAuditText(log.objectName),
+    taskId: sanitizeAuditText(log.taskId),
+    reason: sanitizeAuditText(log.reason),
+    before: sanitizeAuditText(log.before),
+    after: sanitizeAuditText(log.after),
+    result: sanitizeAuditResult(log.result),
+  };
+}
 
 export const STORAGE_PREFIX = 'tf-v4:';
 export const KEY_SCENARIO_FRESH = 'tf-v4:scenario:fresh:v1';
@@ -148,6 +195,7 @@ export function normalizeState(raw: unknown, scenario: Scenario): V4State | null
   merged.meta = r.meta && typeof r.meta === 'object' ? r.meta : {};
   merged.ext = r.ext && typeof r.ext === 'object' ? r.ext : {};
   if (!Array.isArray(merged.auditLogs)) merged.auditLogs = [];
+  merged.auditLogs = merged.auditLogs.map(sanitizeAuditFields);
   return merged;
 }
 
@@ -341,15 +389,26 @@ function nextAuditId(state: V4State): string {
   return id;
 }
 
-function appendAudit(state: V4State, meta: TxMeta, result: string): void {
+interface CapturedActor {
+  id: string;
+  name: string;
+  account: string;
+}
+
+function appendAudit(
+  state: V4State,
+  meta: TxMeta,
+  result: string,
+  actorAtEntry: CapturedActor,
+  roleAtEntry: Role,
+): void {
   if (meta.skipAudit) return;
-  const actor = currentActor(state, getRole());
-  state.auditLogs.push({
+  const log: AuditLog = {
     id: nextAuditId(state),
     at: state.clock,
-    actorId: actor.id,
-    actorName: meta.actorName || actor.name,
-    role: getRole(),
+    actorId: actorAtEntry.id,
+    actorName: meta.actorName || actorAtEntry.name,
+    role: roleAtEntry,
     action: meta.action,
     objectType: meta.objectType || 'system',
     objectId: meta.objectId || '—',
@@ -359,7 +418,9 @@ function appendAudit(state: V4State, meta: TxMeta, result: string): void {
     after: meta.after,
     result,
     taskId: meta.taskId,
-  });
+  };
+  // 写入前统一脱敏：状态内存与持久化均不含明文凭据；正常业务文本保持可读。
+  state.auditLogs.push(sanitizeAuditFields(log));
   if (state.auditLogs.length > 1000) state.auditLogs = state.auditLogs.slice(state.auditLogs.length - 1000);
 }
 
@@ -371,10 +432,23 @@ function appendAudit(state: V4State, meta: TxMeta, result: string): void {
 export function tx<T>(fn: (draft: V4State) => T, meta?: TxMeta): T {
   const effectiveMeta: TxMeta = meta || { action: '更新数据', skipAudit: true };
   const need = effectiveMeta.permission || 'write';
-  const currentRole = getRole();
-  if (!can(currentRole, need)) {
-    throw new TxPermissionError(`无权限：当前角色（${ROLE_LABEL[currentRole]}）不能执行「${effectiveMeta.action}」`);
+  const roleAtEntry = getRole();
+  if (!can(roleAtEntry, need)) {
+    throw new TxPermissionError(`无权限：当前角色（${ROLE_LABEL[roleAtEntry]}）不能执行「${effectiveMeta.action}」`);
   }
+  const current = getState();
+  // 业务写操作（非 demo:control）要求当前演示角色存在同工厂/场景下 status='正常' 且角色匹配的有效账号。
+  // 撤权/停用后即使演示角色仍切到该角色，也不能通过共享 tx 写入，避免日志出现 ROLE-<role> 的放行记录。
+  if (need !== 'demo:control') {
+    const activeAccount = findActiveAccount(current, roleAtEntry);
+    if (!activeAccount) {
+      throw new TxPermissionError(
+        `当前演示身份已停用或撤权：${ROLE_LABEL[roleAtEntry]}没有有效账号，不能执行「${effectiveMeta.action}」`,
+      );
+    }
+  }
+  // 写前身份捕获：事务内修改当前账号自身角色/状态时，成功/失败日志仍归属操作前身份。
+  const actorAtEntry: CapturedActor = currentActor(current, roleAtEntry);
   const dedupeKey = effectiveMeta.dedupeKey;
   if (dedupeKey) {
     if (inFlightKeys.has(dedupeKey)) throw new Error('重复提交：相同操作正在处理中');
@@ -386,19 +460,18 @@ export function tx<T>(fn: (draft: V4State) => T, meta?: TxMeta): T {
   }
   txLock = true;
   const scenario = activeScenario;
-  const current = getState();
   const draft = deepClone(current);
   try {
     const result = fn(draft);
     draft.seq = current.seq + 1;
-    if (!effectiveMeta.skipAudit) appendAudit(draft, effectiveMeta, '成功');
+    if (!effectiveMeta.skipAudit) appendAudit(draft, effectiveMeta, '成功', actorAtEntry, roleAtEntry);
     commitState(scenario, draft);
     return result;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const failed = deepClone(current);
     failed.seq = current.seq + 1;
-    if (!effectiveMeta.skipAudit) appendAudit(failed, effectiveMeta, `失败：${message}`);
+    if (!effectiveMeta.skipAudit) appendAudit(failed, effectiveMeta, `失败：${message}`, actorAtEntry, roleAtEntry);
     commitState(scenario, failed);
     throw err;
   } finally {

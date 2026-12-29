@@ -1,0 +1,186 @@
+{
+  "capturedAt": "2026-12-29T14:27:11.270Z",
+  "url": "http://127.0.0.1:18390/overview",
+  "screenshot": "qa/v4/integration/phase2a-overview-1440.png",
+  "viewport": {
+    "width": 1440,
+    "height": 900,
+    "dpr": 1
+  },
+  "assertions": [
+    {
+      "name": "18390 /overview 路径正确",
+      "ok": true,
+      "detail": "/overview"
+    },
+    {
+      "name": "视口为 1440×900",
+      "ok": true,
+      "detail": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1
+      }
+    },
+    {
+      "name": "加载新首页：8.00 亿 / 生产 ¥2,080 / 单位 ¥2.60 / 综合 ¥3.10 + 费率另标",
+      "ok": true,
+      "detail": {
+        "tokens": "Token 处理量\n8.00 亿\n输入 4.80 亿 · 输出 3.20 亿",
+        "cost": "生产成本\n¥2,080\n总租 ¥2,480 · 费率 ¥260/时",
+        "unit": "单位成本\n¥2.60/ 百万 Token\n工厂综合 ¥3.10"
+      }
+    },
+    {
+      "name": "趋势 8 个已实现桶（覆盖 8/8，8 个唯一点位，不含 08–09）",
+      "ok": true,
+      "detail": {
+        "coverageNote": "桶宽 1 小时（已结束时段）· 覆盖 8/8 小时",
+        "uniquePointX": 8,
+        "trendCircleCount": 9
+      }
+    },
+    {
+      "name": "趋势 4 tab（输入/输出/利用率/处理量）",
+      "ok": true,
+      "detail": [
+        "trend-tab-in",
+        "trend-tab-out",
+        "trend-tab-util",
+        "trend-tab-volume"
+      ]
+    },
+    {
+      "name": "1440×900 首屏产品线表行与缺口条可见",
+      "ok": true,
+      "detail": {
+        "productLines": {
+          "top": 571,
+          "bottom": 753,
+          "left": 224,
+          "right": 1412,
+          "width": 1188,
+          "height": 183
+        },
+        "productRow": {
+          "top": 660,
+          "bottom": 708,
+          "left": 225,
+          "right": 1411,
+          "width": 1186,
+          "height": 48
+        },
+        "riskBanner": {
+          "top": 708,
+          "bottom": 752,
+          "left": 225,
+          "right": 1411,
+          "width": 1186,
+          "height": 45
+        },
+        "topbar": {
+          "top": 0,
+          "bottom": 60,
+          "left": 196,
+          "right": 1440,
+          "width": 1244,
+          "height": 60
+        }
+      }
+    },
+    {
+      "name": "无横向溢出",
+      "ok": true,
+      "detail": {
+        "scrollW": 1440
+      }
+    },
+    {
+      "name": "无 console error 与 page error",
+      "ok": true,
+      "detail": {
+        "consoleErrors": [],
+        "logs": []
+      }
+    },
+    {
+      "name": "无后端请求（/api、/v1、/healthz）",
+      "ok": true,
+      "detail": {
+        "network": [],
+        "perf": [],
+        "resourcePaths": []
+      }
+    }
+  ],
+  "observed": {
+    "pathname": "/overview",
+    "viewport": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1
+    },
+    "clock": "2026-12-29T08:00:00+08:00",
+    "scenario": "ops",
+    "role": "admin",
+    "tokensText": "Token 处理量\n8.00 亿\n输入 4.80 亿 · 输出 3.20 亿",
+    "costText": "生产成本\n¥2,080\n总租 ¥2,480 · 费率 ¥260/时",
+    "unitText": "单位成本\n¥2.60/ 百万 Token\n工厂综合 ¥3.10",
+    "coverageNote": "桶宽 1 小时（已结束时段）· 覆盖 8/8 小时",
+    "bannerText": "通用文本生成产品线：待满足需求缺口 20,000 / 4,000 Token/s（当前剩余 100,000 / 20,000 Token/s） · 未满足需求客户（1）：青禾智能\n查看台账时间窗",
+    "um": {
+      "processed": 800000000,
+      "productionCost": 2080,
+      "totalCost": 2480,
+      "productionUnitCost": 2.6,
+      "totalUnitCost": 3.1
+    },
+    "trendTabs": [
+      "trend-tab-in",
+      "trend-tab-out",
+      "trend-tab-util",
+      "trend-tab-volume"
+    ],
+    "trendCircleCount": 9,
+    "trendUniquePointX": 8,
+    "overflow": false,
+    "scrollW": 1440,
+    "topbar": {
+      "top": 0,
+      "bottom": 60,
+      "left": 196,
+      "right": 1440,
+      "width": 1244,
+      "height": 60
+    },
+    "productLines": {
+      "top": 571,
+      "bottom": 753,
+      "left": 224,
+      "right": 1412,
+      "width": 1188,
+      "height": 183
+    },
+    "productRow": {
+      "top": 660,
+      "bottom": 708,
+      "left": 225,
+      "right": 1411,
+      "width": 1186,
+      "height": 48
+    },
+    "riskBanner": {
+      "top": 708,
+      "bottom": 752,
+      "left": 225,
+      "right": 1411,
+      "width": 1186,
+      "height": 45
+    },
+    "resourcePaths": []
+  },
+  "consoleErrors": [],
+  "logs": [],
+  "network": [],
+  "resourcePaths": []
+}
