@@ -1138,3 +1138,40 @@ table.tbl th.num { text-align: right; }
 .nav-item.nav-top.has-active .ic,
 .nav-item.nav-parent.has-active .ic,
 .nav-item.nav-child.active .ic { color: var(--brand); }
+
+/* ==================== V21-25 build wizard ==================== */
+.nav-loading { color: var(--t3, #7e8fab); font-size: 12.5px; padding: 18px 10px; }
+.wiz-page .page-title { font-size: 20px; font-weight: 600; }
+.wiz-steps { gap: 2px; margin-bottom: 14px; align-items: center; }
+.wiz-step-btn { border: 0; background: transparent; cursor: pointer; padding: 2px 0; font: inherit; color: inherit; }
+.wiz-step-btn:hover { color: var(--brand); }
+.wiz-step-btn.on { color: var(--brand); font-weight: 600; }
+.wiz-step-btn.done { color: var(--ok); }
+.wiz-step-btn.done.on { color: var(--brand); }
+.wiz-form .form-grid { align-items: center; }
+.wiz-form .form-grid .inp.w-full { width: 100%; }
+.wiz-list-preview { line-height: 1.7; }
+.wiz-kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; align-items: baseline; }
+.wiz-kv .k { color: var(--t3); }
+.wiz-kv .v { color: var(--t1); min-width: 0; overflow-wrap: anywhere; }
+.wiz-refs { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 6px 12px; font-size: 12px; align-items: baseline; }
+.wiz-refs .k { color: var(--t3); }
+.wiz-refs .v { min-width: 0; }
+.wiz-id { word-break: break-all; overflow-wrap: anywhere; line-height: 1.55; }
+.wiz-handoff { display: inline-block; max-width: 100%; word-break: break-word; }
+.wiz-task { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line2, #eef1f6); border-radius: 8px; background: #fafbfc; }
+.wiz-task.err { background: #fff6f6; border-color: #f7d4d4; }
+.wiz-task-label { font-size: 13px; font-weight: 500; color: var(--t1); }
+.wiz-task-time { margin-left: auto; font-size: 11.5px; }
+.wiz-task-detail { width: 100%; font-size: 12px; line-height: 1.6; word-break: break-word; }
+.wiz-side .card + .card { margin-top: 12px; }
+@media (max-width: 900px) {
+  .wiz-steps { gap: 4px 8px; }
+  .wiz-steps .step-line { width: 16px; margin: 0 2px; }
+}
+@media (max-width: 520px) {
+  .wiz-kv, .wiz-refs { grid-template-columns: 84px minmax(0, 1fr); gap: 6px 10px; }
+  .wiz-task-time { margin-left: 0; }
+  .wiz-steps .step-line { display: none; }
+  .wiz-steps { gap: 4px; }
+}

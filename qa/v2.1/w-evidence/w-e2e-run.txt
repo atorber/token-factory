@@ -1,0 +1,42 @@
+[w-browser] 空库隔离服务已启动 http://127.0.0.1:18320 (DATA_FILE=/tmp/tf-w-browser.WNGpqH/data/state.json)
+PASS | W1.OPEN 第 1 步入口 /compute/build 可打开且为空库初始态 | ready=true url=/compute/build
+PASS | W1.CREATE 页面点击创建中心与工厂（唯一池/首授权） | clicked=true createdText=true centerId=center-4d957bdd factoryId=factory-d3bc7867 parsedCenter=hz-w01
+PASS | W1.SAVE 保存草稿并进入第 2 步（草稿保存 factoryId+draftId） | clicked=true entered=true draftId=draft-932f039c step=node_delivery
+PASS | W1.HANDOFF_LINK 第 2 步待办链接包含工厂、草稿与目标步骤 | href=/compute/build?factoryId=factory-d3bc7867&draftId=draft-932f039c&centerId=center-4d957bdd&step=node_delivery
+PASS | W2.HANDOFF 跨角色待办链接移交：计划员打开链接恢复第 2 步草稿 | ready=true step=node_delivery draft=draft-932f039c expectedDraft=draft-932f039c
+PASS | W2.SUBMIT 页面提交交付批次并验收 2 台节点（8 卡/台） | entered=true nodes=2 devices=16 uiNodes=node-b6c33dbc、node-e233c693
+PASS | W3.HANDOFF 跨角色待办链接移交：节点运维打开链接恢复第 3 步 | ready=true step=takeover_env
+PASS | W3.SUBMIT 页面完成接管、Agent 注册与自检（凭据仅引用别名） | entered=true selfCheck=passed agents=node-b6c33dbc=agent-node-b6c33dbc,node-e233c693=agent-node-e233c693 driver=550.54.07
+PASS | W3.TAKEOVER_READ 节点接管读面显示已纳管且健康（无凭据泄漏） | status=200 state=managed health=healthy certRef=cert-node-b6c33dbc-g0
+PASS | W4.SUBMIT 页面创建集群（就绪）与资源组并分配空卡 | entered=true clusterStatus=ready assignedCards=8 devices=8
+PASS | W5.HANDOFF 跨角色待办链接移交：产线工程师打开链接恢复第 5 步 | ready=true step=model_line
+PASS | W5.SUBMIT 页面完成配方/基线/产线/联合验收并登记认证产能窗口 | entered=true recipe=rcp-3631a108 baseline=bsl-0bfcca7a line=line-2386cf4a placement=lp-1074bc9d endpoint=ep-3178f3c1
+PASS | W6.HANDOFF 跨角色待办链接移交：商务打开链接恢复第 6 步（不改侧栏导航） | ready=true step=service_online
+PASS | W6.HANDOFF_PAGE 商务通过待办链接直达第 6 步且侧栏无空组/白屏 | step=service_online commercialNav=["商务管理","算力管理","生产管理","Token 服务","财务管理"]
+PASS | W6.PUBLISH 页面发布服务接入、探测通过并发布路由版本 | published=true binding=sb-7d1fc655 policy=v1 endpoint=ep-3178f3c1
+PASS | W6.FAIL_PRESERVES 最后一步失败：首笔试调用被阻断、保留已验收产线与发布结果、不自动创建正式合同 | blockerShown=true contracts=0 lineStatus=serving errorSnippet=首笔测试调用失败：service item is not active (contract terminated or superseded)；已验收产线与已发布服务保留，未自动创建正式合同
+最近任务
+失败
+服务上线操作失败
+2026/12
+PASS | W6.CONTRACT 页面创建并开通有效权益合同（权益生效 + 产能台账锁定变化） | contractSeen=true contract=ctr-d5f058b4 entitlements=1 reservations=res-5b9c1cd693c29ce66b52 ledgerBeforeIn=0 ledgerAfterIn=10000 ledgerSellableIn=90000
+PASS | W6.FIRST_CALL 首笔测试调用成功并展示 traceId、路由/尝试、用量、费用/成本与产能台账变化 | traceId=req-db865471 draftTrace=req-db865471 route=line-2386cf4a policy=v1 attempts=1 usage=10/5 charge=4.00 completed=["center_factory","node_delivery","takeover_env","cluster_groups","model_line","service_online"]
+PASS | W6.RELOAD 刷新页面后按工厂与草稿恢复第 6 步并读回首笔结果 | ready=true step=service_online traceAfterReload=req-db865471 expected=req-db865471
+PASS | W6.REVOKE 中途撤权后写操作被阻断并提示按待办链接移交 | revokeOk=true blockerShown=true bindingsReadStatus=403
+PASS | W6.STRANGER 无授权角色打开投建向导待办链接被拒（无白屏/越权） | ready=true denied=true text=Token 工厂
+当前身份暂无可访问的菜单
+连接重连中
+算力中心
+/
+投建向导
+搜索
+⌘K
+当前权限无法访问此页面，请从左侧选择其他页面。
+PASS | VP.1440.CONTENT 1440 宽 /compute/centers main 内容可渲染 | bodyLen=362
+PASS | VP.768 768 宽 /compute/centers main.content 文本可读且无横向溢出（修复复核） | {"innerW":768,"docW":768,"bodyW":768,"textLen":270,"mainText":"算力中心\n投建向导\n算力中心\n登记算力中心、验证连接引用、创建或绑定工厂。未验证的中心仅可作为草稿保存。\n开始投建\n新建算力中心\n中心编码\n地域\n时区\n底座连接引用\n保存中心\n说明\nℹ️\n一个中心可管理多个工厂；工厂的有效归属唯一。默认工厂"}
+PASS | VP.360 360 宽 /overview 可渲染、无横向溢出、移动导航按钮可见 | {"innerW":360,"docW":360,"bodyW":360,"mobileBtn":true,"textLen":638}
+PASS | VP.360.DRAWER_NAV 360 抽屉展开后点击「算力中心」成功跳转 /compute/centers（修复复核） | drawer={"open":true,"mask":true} clicked=true after={"pathname":"/compute/centers","textLen":270,"menuClosed":true}
+PASS | VP.KEYBOARD_WHEEL_SCROLL 侧栏键盘 ArrowDown 滚动/焦点保持 + 滚轮滚动（内容溢出可滚动时） | metrics={"scrollH":501,"clientH":314,"scrollable":true,"cx":116,"cy":217,"open":true,"heightAdjusted":420} keyboard={"scrollTop":134,"focusInside":true} wheel={"scrollTop":187}
+SKIP | VP.SCROLL_360x800_BOUNDARY 360x800 一屏无滚动边界 | scrollHeight=694 clientHeight=694; 溢出场景已在 360 抽屉展开态验证键盘/滚轮滚动
+
+结果: 26/26 通过, 0 失败, 1 跳过；证据 /Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/w-e2e-results.json

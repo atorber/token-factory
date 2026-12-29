@@ -38,8 +38,9 @@ import {
 } from './m4';
 import {
   ComputeCentersPage, ComputePoolPage, ComputeDemandsPage,
-  BuildWizardPage, LegacyCompatPage,
+  LegacyCompatPage,
 } from './v21/ComputePages';
+import { BuildWizardPage } from './v21/WizardPages';
 import {
   ComputeClustersPage, ComputeGroupsPage, ComputeOperationsPage, NodeTakeoverView,
 } from './v21';
@@ -143,6 +144,14 @@ const v21Actions: Record<string, string[]> = {
   'legacy-cluster-detail': ['capacity.read'],
   'legacy-pool-detail': ['capacity.read'],
 };
+
+// 投建向导跨角色待办链接：除既有中心管理员入口外，各步骤负责人可凭自身动作
+// 直接打开向导页（不改变侧栏导航与权限 oracle；仅放行该路由直达）。
+const wizardHandoffActions: string[] = [
+  ...v21Actions['compute-build'],
+  'demand.write', 'node.accept', 'operation.create', 'recipe.write', 'baseline.publish',
+  'line.deploy', 'binding.manage', 'contract.activate', 'cluster.manage', 'placement.manage', 'reservation.write',
+];
 
 // 企业控制台入口按后端 handlers/legacy rules 实际所需动作精确过滤。
 // ent-market 仅需登录（企业角色）；其余 GET 列表规则见 backend/internal/identity/legacy_policy.go。
@@ -783,7 +792,8 @@ export default function App() {
   const commonProps = { go, notify, liveTick, can: canAction, canAccess: visible };
 
   const renderPage = () => {
-    if (route === 'access-denied' || !visible(route)) {
+    const wizardHandoffAllowed = route === 'compute-build' && !!user && !!access && actionReadable(access, user.sub, wizardHandoffActions);
+    if (route === 'access-denied' || (!visible(route) && !wizardHandoffAllowed)) {
       return <div className="alert warn">{access ? '当前权限无法访问此页面，请从左侧选择其他页面。' : '正在读取权限…'}</div>;
     }
     switch (route) {
@@ -987,8 +997,10 @@ export default function App() {
           <span className="t">Token 工厂</span>
         </div>
         <nav className="side-nav" aria-label="主导航" onKeyDown={onNavKeyDown}>
-          {navWithVisible.length > 0 ? renderNavGroups() : (
+          {navWithVisible.length > 0 ? renderNavGroups() : access ? (
             <div className="nav-empty">当前身份暂无可访问的菜单</div>
+          ) : (
+            <div className="nav-loading">正在读取权限…</div>
           )}
         </nav>
         <div className="side-foot">

@@ -1,0 +1,1020 @@
+{
+  "generatedAt": "2026-12-29T05:43:20.490Z",
+  "env": {
+    "base": "http://127.0.0.1:18320",
+    "node": "v26.14.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "emptyStore": true,
+    "dataFile": "/tmp/tf-w-browser.WNGpqH/data/state.json",
+    "isolated": true
+  },
+  "fixture": "空库隔离 server（临时 DATA_FILE/OBJECT_DIR，无业务预置）+ 真实授权 API 创建角色成员/授权（访问配置仅身份数据）",
+  "label": "页面点击 + HTTP 调用（D4，真实 headless Chrome）",
+  "summary": {
+    "total": 26,
+    "pass": 26,
+    "fail": 0,
+    "skip": 1
+  },
+  "results": [
+    {
+      "id": "W1.OPEN",
+      "name": "第 1 步入口 /compute/build 可打开且为空库初始态",
+      "pass": true,
+      "detail": "ready=true url=/compute/build"
+    },
+    {
+      "id": "W1.CREATE",
+      "name": "页面点击创建中心与工厂（唯一池/首授权）",
+      "pass": true,
+      "detail": "clicked=true createdText=true centerId=center-4d957bdd factoryId=factory-d3bc7867 parsedCenter=hz-w01"
+    },
+    {
+      "id": "W1.SAVE",
+      "name": "保存草稿并进入第 2 步（草稿保存 factoryId+draftId）",
+      "pass": true,
+      "detail": "clicked=true entered=true draftId=draft-932f039c step=node_delivery"
+    },
+    {
+      "id": "W1.HANDOFF_LINK",
+      "name": "第 2 步待办链接包含工厂、草稿与目标步骤",
+      "pass": true,
+      "detail": "href=/compute/build?factoryId=factory-d3bc7867&draftId=draft-932f039c&centerId=center-4d957bdd&step=node_delivery"
+    },
+    {
+      "id": "W2.HANDOFF",
+      "name": "跨角色待办链接移交：计划员打开链接恢复第 2 步草稿",
+      "pass": true,
+      "detail": "ready=true step=node_delivery draft=draft-932f039c expectedDraft=draft-932f039c"
+    },
+    {
+      "id": "W2.SUBMIT",
+      "name": "页面提交交付批次并验收 2 台节点（8 卡/台）",
+      "pass": true,
+      "detail": "entered=true nodes=2 devices=16 uiNodes=node-b6c33dbc、node-e233c693"
+    },
+    {
+      "id": "W3.HANDOFF",
+      "name": "跨角色待办链接移交：节点运维打开链接恢复第 3 步",
+      "pass": true,
+      "detail": "ready=true step=takeover_env"
+    },
+    {
+      "id": "W3.SUBMIT",
+      "name": "页面完成接管、Agent 注册与自检（凭据仅引用别名）",
+      "pass": true,
+      "detail": "entered=true selfCheck=passed agents=node-b6c33dbc=agent-node-b6c33dbc,node-e233c693=agent-node-e233c693 driver=550.54.07"
+    },
+    {
+      "id": "W3.TAKEOVER_READ",
+      "name": "节点接管读面显示已纳管且健康（无凭据泄漏）",
+      "pass": true,
+      "detail": "status=200 state=managed health=healthy certRef=cert-node-b6c33dbc-g0"
+    },
+    {
+      "id": "W4.SUBMIT",
+      "name": "页面创建集群（就绪）与资源组并分配空卡",
+      "pass": true,
+      "detail": "entered=true clusterStatus=ready assignedCards=8 devices=8"
+    },
+    {
+      "id": "W5.HANDOFF",
+      "name": "跨角色待办链接移交：产线工程师打开链接恢复第 5 步",
+      "pass": true,
+      "detail": "ready=true step=model_line"
+    },
+    {
+      "id": "W5.SUBMIT",
+      "name": "页面完成配方/基线/产线/联合验收并登记认证产能窗口",
+      "pass": true,
+      "detail": "entered=true recipe=rcp-3631a108 baseline=bsl-0bfcca7a line=line-2386cf4a placement=lp-1074bc9d endpoint=ep-3178f3c1"
+    },
+    {
+      "id": "W6.HANDOFF",
+      "name": "跨角色待办链接移交：商务打开链接恢复第 6 步（不改侧栏导航）",
+      "pass": true,
+      "detail": "ready=true step=service_online"
+    },
+    {
+      "id": "W6.HANDOFF_PAGE",
+      "name": "商务通过待办链接直达第 6 步且侧栏无空组/白屏",
+      "pass": true,
+      "detail": "step=service_online commercialNav=[\"商务管理\",\"算力管理\",\"生产管理\",\"Token 服务\",\"财务管理\"]"
+    },
+    {
+      "id": "W6.PUBLISH",
+      "name": "页面发布服务接入、探测通过并发布路由版本",
+      "pass": true,
+      "detail": "published=true binding=sb-7d1fc655 policy=v1 endpoint=ep-3178f3c1"
+    },
+    {
+      "id": "W6.FAIL_PRESERVES",
+      "name": "最后一步失败：首笔试调用被阻断、保留已验收产线与发布结果、不自动创建正式合同",
+      "pass": true,
+      "detail": "blockerShown=true contracts=0 lineStatus=serving errorSnippet=首笔测试调用失败：service item is not active (contract terminated or superseded)；已验收产线与已发布服务保留，未自动创建正式合同\n最近任务\n失败\n服务上线操作失败\n2026/12"
+    },
+    {
+      "id": "W6.CONTRACT",
+      "name": "页面创建并开通有效权益合同（权益生效 + 产能台账锁定变化）",
+      "pass": true,
+      "detail": "contractSeen=true contract=ctr-d5f058b4 entitlements=1 reservations=res-5b9c1cd693c29ce66b52 ledgerBeforeIn=0 ledgerAfterIn=10000 ledgerSellableIn=90000"
+    },
+    {
+      "id": "W6.FIRST_CALL",
+      "name": "首笔测试调用成功并展示 traceId、路由/尝试、用量、费用/成本与产能台账变化",
+      "pass": true,
+      "detail": "traceId=req-db865471 draftTrace=req-db865471 route=line-2386cf4a policy=v1 attempts=1 usage=10/5 charge=4.00 completed=[\"center_factory\",\"node_delivery\",\"takeover_env\",\"cluster_groups\",\"model_line\",\"service_online\"]"
+    },
+    {
+      "id": "W6.RELOAD",
+      "name": "刷新页面后按工厂与草稿恢复第 6 步并读回首笔结果",
+      "pass": true,
+      "detail": "ready=true step=service_online traceAfterReload=req-db865471 expected=req-db865471"
+    },
+    {
+      "id": "W6.REVOKE",
+      "name": "中途撤权后写操作被阻断并提示按待办链接移交",
+      "pass": true,
+      "detail": "revokeOk=true blockerShown=true bindingsReadStatus=403"
+    },
+    {
+      "id": "W6.STRANGER",
+      "name": "无授权角色打开投建向导待办链接被拒（无白屏/越权）",
+      "pass": true,
+      "detail": "ready=true denied=true text=Token 工厂\n当前身份暂无可访问的菜单\n连接重连中\n算力中心\n/\n投建向导\n搜索\n⌘K\n当前权限无法访问此页面，请从左侧选择其他页面。"
+    },
+    {
+      "id": "VP.1440.CONTENT",
+      "name": "1440 宽 /compute/centers main 内容可渲染",
+      "pass": true,
+      "detail": "bodyLen=362"
+    },
+    {
+      "id": "VP.768",
+      "name": "768 宽 /compute/centers main.content 文本可读且无横向溢出（修复复核）",
+      "pass": true,
+      "detail": "{\"innerW\":768,\"docW\":768,\"bodyW\":768,\"textLen\":270,\"mainText\":\"算力中心\\n投建向导\\n算力中心\\n登记算力中心、验证连接引用、创建或绑定工厂。未验证的中心仅可作为草稿保存。\\n开始投建\\n新建算力中心\\n中心编码\\n地域\\n时区\\n底座连接引用\\n保存中心\\n说明\\nℹ️\\n一个中心可管理多个工厂；工厂的有效归属唯一。默认工厂\"}"
+    },
+    {
+      "id": "VP.360",
+      "name": "360 宽 /overview 可渲染、无横向溢出、移动导航按钮可见",
+      "pass": true,
+      "detail": "{\"innerW\":360,\"docW\":360,\"bodyW\":360,\"mobileBtn\":true,\"textLen\":638}"
+    },
+    {
+      "id": "VP.360.DRAWER_NAV",
+      "name": "360 抽屉展开后点击「算力中心」成功跳转 /compute/centers（修复复核）",
+      "pass": true,
+      "detail": "drawer={\"open\":true,\"mask\":true} clicked=true after={\"pathname\":\"/compute/centers\",\"textLen\":270,\"menuClosed\":true}"
+    },
+    {
+      "id": "VP.KEYBOARD_WHEEL_SCROLL",
+      "name": "侧栏键盘 ArrowDown 滚动/焦点保持 + 滚轮滚动（内容溢出可滚动时）",
+      "pass": true,
+      "detail": "metrics={\"scrollH\":501,\"clientH\":314,\"scrollable\":true,\"cx\":116,\"cy\":217,\"open\":true,\"heightAdjusted\":420} keyboard={\"scrollTop\":134,\"focusInside\":true} wheel={\"scrollTop\":187}"
+    }
+  ],
+  "failures": [],
+  "skips": [
+    {
+      "id": "VP.SCROLL_360x800_BOUNDARY",
+      "name": "360x800 一屏无滚动边界",
+      "detail": "scrollHeight=694 clientHeight=694; 溢出场景已在 360 抽屉展开态验证键盘/滚轮滚动"
+    }
+  ],
+  "evidence": {
+    "actions": [
+      {
+        "at": "2026-12-29T05:43:09.685Z",
+        "label": "访问配置：角色成员与默认工厂授权创建完成（无业务数据预置）",
+        "detail": ""
+      },
+      {
+        "at": "2026-12-29T05:43:11.563Z",
+        "label": "访问配置：新工厂权限授予后续步骤负责人",
+        "detail": "factoryId=factory-d3bc7867"
+      }
+    ],
+    "apiCalls": [],
+    "screenshots": [
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/01-step1-center-factory.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/02-step1-created.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/03-step2-node-delivery.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/04-step3-takeover.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/05-step4-cluster-groups.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/06-step5-model-line.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/07-step6-service-online.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/08-step6-service-published.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/09-step6-laststep-blocked.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/10-step6-contract-ledger.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/11-step6-first-call.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/12-step6-after-reload.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/13-step6-revoked-blocked.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/14-stranger-denied.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/15-viewport-1440-centers.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/16-viewport-768-centers.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/17-viewport-360-drawer.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/17b-viewport-360-drawer-nav.png",
+      "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/18-viewport-360-scroll.png"
+    ],
+    "checks": {
+      "viewport768": {
+        "innerW": 768,
+        "docW": 768,
+        "bodyW": 768,
+        "textLen": 270,
+        "mainText": "算力中心\n投建向导\n算力中心\n登记算力中心、验证连接引用、创建或绑定工厂。未验证的中心仅可作为草稿保存。\n开始投建\n新建算力中心\n中心编码\n地域\n时区\n底座连接引用\n保存中心\n说明\nℹ️\n一个中心可管理多个工厂；工厂的有效归属唯一。默认工厂"
+      },
+      "viewport360DrawerNav": {
+        "drawerOpen": {
+          "open": true,
+          "mask": true
+        },
+        "clickedNav": true,
+        "navAfter": {
+          "pathname": "/compute/centers",
+          "textLen": 270,
+          "menuClosed": true
+        }
+      },
+      "sidebarScroll": {
+        "metrics": {
+          "scrollH": 501,
+          "clientH": 314,
+          "scrollable": true,
+          "cx": 116,
+          "cy": 217,
+          "open": true,
+          "heightAdjusted": 420
+        },
+        "keyboard": {
+          "scrollTop": 134,
+          "focusInside": true
+        },
+        "wheel": {
+          "scrollTop": 187
+        }
+      },
+      "sidebarScroll360x800Boundary": {
+        "scrollH": 694,
+        "clientH": 694,
+        "scrollable": false,
+        "note": "overview collapsed groups fit one screen: no overflow to scroll (boundary)"
+      }
+    },
+    "data": {
+      "centerId": "center-4d957bdd",
+      "factoryId": "factory-d3bc7867",
+      "draftId": "draft-932f039c",
+      "nodeIds": [
+        "node-b6c33dbc",
+        "node-e233c693"
+      ],
+      "deviceIds": [
+        "dev-1b519e8c",
+        "dev-38e4b2fd",
+        "dev-2aaab1dc",
+        "dev-6281a23c",
+        "dev-d9fd2737",
+        "dev-f1e8ebc2",
+        "dev-40b309e6",
+        "dev-218f3791",
+        "dev-15229bfa",
+        "dev-2b32cabb",
+        "dev-17ad5848",
+        "dev-91621d5f",
+        "dev-b24493da",
+        "dev-e9339790",
+        "dev-ab62de49",
+        "dev-931d1863"
+      ],
+      "clusterId": "clu-1",
+      "groupId": "grp-4",
+      "lineId": "line-2386cf4a",
+      "lineRevisionId": "rev-7eab80b8",
+      "recipeId": "rcp-3631a108",
+      "baselineId": "bsl-0bfcca7a",
+      "placementId": "lp-1074bc9d",
+      "contractId": "ctr-d5f058b4",
+      "ledger": {
+        "before": [],
+        "after": [
+          {
+            "windowStart": "2027-01-01T00:00:00Z",
+            "windowEnd": "2027-02-01T00:00:00Z",
+            "lineId": "line-2386cf4a",
+            "committedInputTps": 100000,
+            "lockedInputTps": 10000,
+            "sellableInputTps": 90000,
+            "gapInputTps": 0,
+            "committedOutputTps": 20000,
+            "lockedOutputTps": 2000,
+            "sellableOutputTps": 18000,
+            "gapOutputTps": 0,
+            "loadType": "mixed",
+            "ledgerId": "led-d851eac752892296d0ee",
+            "supplyId": "line-2386cf4a",
+            "supplyVersion": "v-8fa57604309b",
+            "eligible": true,
+            "authoritative": true,
+            "blockedByMaintenance": false,
+            "reservedInputTps": 10000,
+            "reservedOutputTps": 2000,
+            "surplusInputTps": 90000,
+            "surplusOutputTps": 18000,
+            "version": 1
+          }
+        ]
+      },
+      "traceId": "req-db865471",
+      "trace": {
+        "attempts": [
+          {
+            "id": "att-f84b6c0d",
+            "factoryId": "factory-default",
+            "revision": 1,
+            "createdAt": "2026-12-29T05:43:14Z",
+            "updatedAt": "2026-12-29T05:43:14Z",
+            "actorId": "",
+            "requestId": "req-db865471",
+            "attemptNo": 1,
+            "lineId": "line-2386cf4a",
+            "groupId": "line-2386cf4a",
+            "instanceId": "instm-6fd38276",
+            "outcome": "success",
+            "partialDelivered": false,
+            "usage": {
+              "id": "usage-f07bebfc",
+              "factoryId": "factory-default",
+              "revision": 1,
+              "createdAt": "2026-12-29T05:43:14Z",
+              "updatedAt": "2026-12-29T05:43:14Z",
+              "actorId": "",
+              "usageKey": "ukey-055c6e05",
+              "requestId": "req-db865471",
+              "attemptNo": 1,
+              "inputTokens": 10,
+              "cachedTokens": 0,
+              "hitTokens": 0,
+              "missTokens": 0,
+              "outputTokens": 5,
+              "source": "measured",
+              "recordedAt": "2026-12-29T05:43:14Z"
+            },
+            "cost": "4.00"
+          }
+        ],
+        "decision": {
+          "id": "rdec-4b233018",
+          "factoryId": "factory-default",
+          "revision": 1,
+          "createdAt": "2026-12-29T05:43:14Z",
+          "updatedAt": "2026-12-29T05:43:14Z",
+          "actorId": "",
+          "requestId": "req-db865471",
+          "policyVersion": "v1",
+          "candidates": [
+            {
+              "lineId": "line-2386cf4a",
+              "normalizedScore": "0.000000"
+            }
+          ],
+          "exclusions": null,
+          "chosenGroup": "line-2386cf4a",
+          "decidedAt": "2026-12-29T05:43:14Z"
+        },
+        "depthAttempts": true,
+        "request": {
+          "id": "req-6ed0ad7e",
+          "factoryId": "factory-default",
+          "revision": 1,
+          "createdAt": "2026-12-29T05:43:14Z",
+          "updatedAt": "2026-12-29T05:43:14Z",
+          "actorId": "",
+          "requestId": "req-db865471",
+          "tenantId": "t-unknown",
+          "serviceItemId": "srv-fb4fb125",
+          "productId": "line-2386cf4a",
+          "contractId": "ctr-d5f058b4",
+          "snapshot": {
+            "priceBaseId": "",
+            "priceBaseVersion": "",
+            "acceptedAt": "",
+            "unitInputRate": "",
+            "unitHitRate": "",
+            "unitOutputRate": "",
+            "currency": "",
+            "precision": 0
+          },
+          "acceptedAt": "2026-12-29T05:43:14Z",
+          "status": "delivered",
+          "salesId": "w-comm",
+          "customerId": "cus-e5d7ecac",
+          "lineId": "line-2386cf4a",
+          "lineName": "首条推理产线",
+          "groupId": "line-2386cf4a",
+          "resourceGroupId": "grp-f9849d81",
+          "resourceGroupRole": "full",
+          "machineModel": "H800-8",
+          "topology": "mixed",
+          "policyVersion": "v1"
+        },
+        "usages": [
+          {
+            "id": "usage-f07bebfc",
+            "factoryId": "factory-default",
+            "revision": 1,
+            "createdAt": "2026-12-29T05:43:14Z",
+            "updatedAt": "2026-12-29T05:43:14Z",
+            "actorId": "",
+            "usageKey": "ukey-055c6e05",
+            "requestId": "req-db865471",
+            "attemptNo": 1,
+            "inputTokens": 10,
+            "cachedTokens": 0,
+            "hitTokens": 0,
+            "missTokens": 0,
+            "outputTokens": 5,
+            "source": "measured",
+            "recordedAt": "2026-12-29T05:43:14Z"
+          }
+        ]
+      },
+      "usage": [
+        {
+          "id": "usage-f07bebfc",
+          "factoryId": "factory-default",
+          "revision": 1,
+          "createdAt": "2026-12-29T05:43:14Z",
+          "updatedAt": "2026-12-29T05:43:14Z",
+          "actorId": "",
+          "usageKey": "ukey-055c6e05",
+          "requestId": "req-db865471",
+          "attemptNo": 1,
+          "inputTokens": 10,
+          "cachedTokens": 0,
+          "hitTokens": 0,
+          "missTokens": 0,
+          "outputTokens": 5,
+          "source": "measured",
+          "recordedAt": "2026-12-29T05:43:14Z"
+        }
+      ],
+      "charges": [
+        {
+          "id": "chg-6ee8133d",
+          "factoryId": "factory-default",
+          "revision": 1,
+          "createdAt": "2026-12-29T05:43:14Z",
+          "updatedAt": "2026-12-29T05:43:14Z",
+          "actorId": "",
+          "businessKey": "charge:req-db865471:1",
+          "requestId": "req-db865471",
+          "attemptNo": 1,
+          "priceSnapshot": {
+            "priceBaseId": "",
+            "priceBaseVersion": "",
+            "acceptedAt": "2026-12-29T05:43:14Z",
+            "unitInputRate": "200000",
+            "unitHitRate": "40000",
+            "unitOutputRate": "400000",
+            "timeBandFactor": "1",
+            "discount": "1",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "startAt": "2026-12-29T05:43:14Z",
+                "endAt": "2026-12-29T05:43:14Z",
+                "inputTokens": 10,
+                "hitTokens": 0,
+                "outputTokens": 5,
+                "amount": "4"
+              }
+            ],
+            "currency": "CNY",
+            "precision": 2
+          },
+          "amount": "4.00",
+          "roundingDebit": "0",
+          "currency": "CNY",
+          "status": "posted"
+        }
+      ]
+    },
+    "traceId": "req-db865471",
+    "draftId": "draft-932f039c",
+    "network": [
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/compute-centers",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/compute-centers/center-4d957bdd/validate",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/compute-factories",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/build-drafts",
+        "status": 201
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/deliveries",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/deliveries/dlv-24c3e685/accept-nodes",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/nodes/node-b6c33dbc/devices",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/nodes/node-b6c33dbc",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/nodes/node-e233c693/devices",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/nodes/node-e233c693",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-wizard/node-onboard",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-wizard/node-onboard",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/compute-clusters",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/cluster-groups",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/cluster-groups/grp-4/devices",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/cluster-groups/grp-4/assign",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/cluster-groups/grp-4/devices",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/recipes",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/recipes/rcp-3631a108/baseline-runs",
+        "status": 202
+      },
+      {
+        "path": "/api/v2/baseline-runs/run-469500d9",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/baselines?recipeVersionId=rcp-3631a108&limit=20",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/baselines/bsl-0bfcca7a/publish",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/lines",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/lines/line-2386cf4a",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/lines/line-2386cf4a/preheat",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/lines/line-2386cf4a/commission",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-wizard/capacity-window",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/line-placements",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/line-placements/lp-1074bc9d/accept",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/service-bindings",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/service-bindings/sb-7d1fc655/probe",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/service-bindings/sb-7d1fc655/publish?reason=%E6%8A%95%E5%BB%BA%E5%90%91%E5%AF%BC%EF%BC%9A%E7%A1%AE%E8%AE%A4%E5%8F%91%E5%B8%83",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-wizard/service-route",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/policies/publish",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/production/try",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/customers",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/prices",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/contracts",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/contracts/ctr-d5f058b4/versions",
+        "status": 201
+      },
+      {
+        "path": "/api/v2/contracts/ctr-d5f058b4",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/contracts/ctr-d5f058b4/sign",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/contracts/ctr-d5f058b4",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/capacity/ledgers?lineId=line-2386cf4a&limit=20",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/contracts/ctr-d5f058b4/activate",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/capacity/ledgers?lineId=line-2386cf4a&limit=20",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/production/try",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/usage?requestId=req-db865471",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/charges?requestId=req-db865471",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/requests/req-db865471/trace",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/build-drafts/draft-932f039c?factoryId=factory-d3bc7867",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/usage?requestId=req-db865471",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/charges?requestId=req-db865471",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/requests/req-db865471/trace",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/service-bindings",
+        "status": 403
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/compute-centers",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/compute-centers",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v1/ops/overview",
+        "status": 200
+      },
+      {
+        "path": "/api/v2/compute-centers",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/ops/overview",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/stream",
+        "status": 403
+      },
+      {
+        "path": "/api/v2/me",
+        "status": 200
+      }
+    ]
+  },
+  "shots": [
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/01-step1-center-factory.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/02-step1-created.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/03-step2-node-delivery.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/04-step3-takeover.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/05-step4-cluster-groups.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/06-step5-model-line.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/07-step6-service-online.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/08-step6-service-published.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/09-step6-laststep-blocked.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/10-step6-contract-ledger.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/11-step6-first-call.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/12-step6-after-reload.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/13-step6-revoked-blocked.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/14-stranger-denied.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/15-viewport-1440-centers.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/16-viewport-768-centers.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/17-viewport-360-drawer.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/17b-viewport-360-drawer-nav.png",
+    "/Users/luyuchao/orca/workspaces/token-factory/tf-v2.1-w/qa/v2.1/w-evidence/shots/18-viewport-360-scroll.png"
+  ]
+}

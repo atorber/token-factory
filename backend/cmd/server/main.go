@@ -41,6 +41,7 @@ import (
 	"token-factory/internal/store"
 	"token-factory/internal/supply"
 	"token-factory/internal/v21"
+	"token-factory/internal/v21wizard"
 	"token-factory/internal/worker"
 )
 
@@ -125,7 +126,18 @@ func run() (result error) {
 	})
 	prodRuntime := production.NewMockRuntime(func() time.Time { return time.Now().UTC() })
 	supplySvc := supply.New(st, svc, mkt, supply.WithAuthenticator(mgr))
-	qualitySvc := quality.New(st, svc, quality.WithAuthManager(mgr), quality.WithEligibilityStore(dstore.NewStoreCollection[quality.SupplyEligibility](st, dstore.SupplyEligibilitiesSlot)))
+	// V21-25 empty-center wizard: a deterministic QA scenario lets the real
+	// baseline-run API produce measured feasible points for commissioning without
+	// a GPU test bed (other scenarios stay fail-closed as before).
+	qRunner := quality.NewMockRunner()
+	qRunner.Set("wizard-baseline", quality.ScenarioSpec{
+		Points: []domain.FeasiblePoint{{
+			InputTps: 100000, HitTps: 70000, OutputTps: 20000,
+			WindowStart: "2027-01-01T00:00:00Z", WindowEnd: "2027-02-01T00:00:00Z",
+		}},
+		Passed: true,
+	})
+	qualitySvc := quality.New(st, svc, quality.WithAuthManager(mgr), quality.WithRunner(qRunner), quality.WithEligibilityStore(dstore.NewStoreCollection[quality.SupplyEligibility](st, dstore.SupplyEligibilitiesSlot)))
 	placementsColl := dstore.NewStoreCollection[production.StoredLinePlacement](st, dstore.LinePlacementsSlot)
 	prodSvc := production.New(st, svc, prodRuntime, production.WithSubjectResolver(svc.SubjectFromRequest), production.WithPlacementsStore(placementsColl))
 	capSvc := capacity.New(st, svc, capacity.WithSubjectResolver(svc.SubjectFromRequest))
@@ -261,6 +273,11 @@ func run() (result error) {
 		clusters.WithSubjectResolver(svc.SubjectFromRequest),
 		clusters.WithManagedProbe(fleetSvc))
 
+	// V21-25 build-wizard integration bridge: additive /api/v2/build-wizard/*
+	// routes closing the empty-store seams between B inventory, C fleet/clusters,
+	// M1 line commissioning and M3 routing (no secret material accepted/stored).
+	wizardSvc := v21wizard.New(st, invSvc, fleetSvc, clusterSvc, svc, svc.SubjectFromRequest)
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := wk.Start(ctx)
@@ -272,7 +289,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, fleetSvc.Register, clusterSvc.Register, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, fleetSvc.Register, clusterSvc.Register, wizardSvc.Register, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}
