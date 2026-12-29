@@ -4,6 +4,7 @@ import { Drawer, Tag } from './ui';
 import { useV3Store } from '../mock/store';
 import { formatShDate, formatShTime, formatShDateTime, parseMs, toShDay } from '../mock/time';
 import { fmtRate } from '../format';
+import { borrowerDeptOf } from '../mock/depts';
 
 type FaultKey = 'l02Fault' | 'weightUnreachable' | 'warmupFail' | 'endpointFail' | 'guaranteeRecover';
 
@@ -27,7 +28,7 @@ export function DemoDrawer({
   const target900 = parseMs(`${today}T09:00:00+08:00`);
   const target1800 = parseMs(`${today}T18:00:00+08:00`);
   const s01Cap = useMemo(() => selectors.computeServiceCapacity(state, 'S01'), [state]);
-  const borrowA01 = useMemo(() => selectors.computeBorrowCap(state, 'A01', 'S01'), [state]);
+  const borrowDept = useMemo(() => selectors.computeBorrowCap(state, '客服部', 'S01'), [state]);
   const steps = useMemo(() => selectors.guideSteps(state, scenario), [state, scenario]);
   const doneCount = steps.filter((s) => s.done).length;
   const liveBorrows = state.borrows.filter((b) => b.status === 'reclaiming');
@@ -109,8 +110,8 @@ export function DemoDrawer({
     {
       key: 'guaranteeRecover', title: '保障流量回升（借用回收）', on: state.faults.guaranteeRecover, testId: 'toggle-guarantee-recover',
       impact: state.faults.guaranteeRecover
-        ? `当前影响：A01 实时用量回升至 ${fmtRate(state.realtimeUsage.A01?.input ?? 0)} / ${fmtRate(state.realtimeUsage.A01?.output ?? 0)}，可借上限降为 ${fmtRate(borrowA01.maxBorrowInput)} / ${fmtRate(borrowA01.maxBorrowOutput)}；已停止新增借用并收紧共享新请求；${liveBorrows.length ? `借用 ${liveBorrows.map((b) => `${b.borrowerAppId} 借 ${fmtRate(b.input)}/${fmtRate(b.output)}（回收中）`).join('、')}` : state.borrows.some((b) => b.status === 'returned') ? '借用已归还' : '借用回收中'}。`
-        : `未开启：A01 当前用量 ${fmtRate(state.realtimeUsage.A01?.input ?? 0)} / ${fmtRate(state.realtimeUsage.A01?.output ?? 0)}，可借上限 ${fmtRate(borrowA01.maxBorrowInput)} / ${fmtRate(borrowA01.maxBorrowOutput)}；A03 借用 10,000 / 2,000 生效中。`,
+        ? `当前影响：客服部实时用量回升至 ${fmtRate((state.realtimeUsage['客服部'] || state.realtimeUsage.A01)?.input ?? 0)} / ${fmtRate((state.realtimeUsage['客服部'] || state.realtimeUsage.A01)?.output ?? 0)}，可借上限降为 ${fmtRate(borrowDept.maxBorrowInput)} / ${fmtRate(borrowDept.maxBorrowOutput)}；已停止新增借用并收紧共享新请求；${liveBorrows.length ? `借用 ${liveBorrows.map((b) => `${borrowerDeptOf(b, state.apps)} 借 ${fmtRate(b.input)}/${fmtRate(b.output)}（回收中）`).join('、')}` : state.borrows.some((b) => b.status === 'returned') ? '借用已归还' : '借用回收中'}。`
+        : `未开启：客服部当前用量 ${fmtRate((state.realtimeUsage['客服部'] || state.realtimeUsage.A01)?.input ?? 0)} / ${fmtRate((state.realtimeUsage['客服部'] || state.realtimeUsage.A01)?.output ?? 0)}，可借上限 ${fmtRate(borrowDept.maxBorrowInput)} / ${fmtRate(borrowDept.maxBorrowOutput)}；办公室借用 10,000 / 2,000 生效中。`,
       recovery: '恢复入口：再次点击关闭开关恢复原借用状态；开启状态下推进模拟时间 15 分钟，在途请求完成后借用归还、告警可复检关闭。',
     },
   ];
@@ -156,7 +157,7 @@ export function DemoDrawer({
           <div className="v3-confirm-panel" data-testid="demo-reset-panel">
             <div className="v3-confirm-head">确认重置当前场景「{SCENARIO_LABEL[scenario]}」？</div>
             <ul className="v3-confirm-list">
-              <li>将清除本场景内新增/修改的对象：中心、节点、集群、资源组、模型、配方、基线、产线、服务、应用、授权、保障、需求</li>
+              <li>将清除本场景内新增/修改的对象：中心、节点、集群、资源组、模型、推理镜像、配方、基线、产线、服务、部门授权、保障、需求</li>
               <li>将清除本场景内的请求记录、告警、任务、操作日志与演示故障开关</li>
               <li>模拟时钟回到 {today} 08:00，数据回到该场景初始 seed（昨日汇总与成本恢复初始值）</li>
               <li>另一场景的进度与数据<strong>不受影响</strong></li>
@@ -273,7 +274,7 @@ export function DemoDrawer({
         {state.guide.open && !state.guide.dismissed && (
           <>
             <div className="v3-demo-note">
-              脚本：{scenario === 'fresh' ? '演示一 · 从零建厂（11 步）' : '演示二 · 从需求缺口到在线生产（9 步）'}。步骤完成状态随业务状态自动勾选，点击步骤可定位到相关页面；指引不阻塞菜单操作。
+              脚本：{scenario === 'fresh' ? `演示一 · 从零建厂（${steps.length} 步）` : `演示二 · 从需求缺口到在线生产（${steps.length} 步）`}。步骤完成状态随业务状态自动勾选，点击步骤可定位到相关页面；指引不阻塞菜单操作。
             </div>
             <div className="v3-guide-list">
               {steps.map((s, idx) => (

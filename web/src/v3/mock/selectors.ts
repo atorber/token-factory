@@ -1,10 +1,12 @@
 import type {
-  DemandEvalResult, DemandEvalWindow, DemandRecord, GuaranteeRecord,
-  LineRecord, NodeRecord, PolicyType, RoutingPolicy, V3State,
+  DemandEvalResult, DemandEvalWindow, DemandRecord, GuaranteeRecord, ImageVersion,
+  LineRecord, NodeRecord, PolicyType, RecipeRecord, RecipeTemplate, RoutingPolicy, V3State,
 } from './types';
 import { computeCostBreakdown, type CostBreakdown } from './costing';
 import { computeHourlyUsage, computeUsageForRange } from './usage';
 import { DAY_MS, addDays, dayMinutes, dayEndMs, dayStartMs, parseMs, shParts, toShDay } from './time';
+import { borrowerDeptOf, deptOfGrant, deptOfGuarantee, deptOfRequest, lenderDeptOf, normalizeChipModel, normalizeEngine, normalizeVendor, resolveDept } from './depts';
+import { deriveFromImage, imageMatchesChip, imageMatchesRecipe, type RecipeLike } from './image-utils';
 
 export const STATUS_LABEL: Record<string, string> = {
   draft: '草稿', pending_eval: '待评测', approved: '已通过', published: '已发布', disabled: '已停用',
@@ -19,6 +21,117 @@ export const STATUS_LABEL: Record<string, string> = {
 
 export function labelStatus(s: string): string {
   return STATUS_LABEL[s] || s;
+}
+
+/* ---------- 推理镜像选择器 ---------- */
+
+export function imageVersionById(state: V3State, imageVersionId?: string | null): ImageVersion | null {
+  if (!imageVersionId) return null;
+  return (state.imageVersions || []).find((x) => x.id === imageVersionId) || null;
+}
+
+/**
+ * 可匹配已启用镜像：只返 status==='enabled' 且匹配的镜像版本。
+ * 配方草稿只提供机型（vendor+chipModel）时返回该机型全部已启用镜像（供“先选机型再选镜像”下拉）；
+ * 若同时提供 engine/engineVersion（已选镜像或校验场景），则按推理框架名+版本进一步匹配。
+ */
+export function compatibleImages(state: V3State, recipeDraftOrRecipe: RecipeLike | RecipeRecord | RecipeTemplate): ImageVersion[] {
+  const draft = (recipeDraftOrRecipe || {}) as RecipeLike;
+  if (!draft.vendor || !draft.chipModel) return [];
+  const hasEngine = !!(draft.engine && draft.engine.trim());
+  const hasEngineVersion = !!(draft.engineVersion && draft.engineVersion.trim());
+  return (state.imageVersions || []).filter((img) => {
+    if (!img || img.status !== 'enabled') return false;
+    if (!imageMatchesChip(img, draft)) return false;
+    if (hasEngine && normalizeEngine(img.engine) !== normalizeEngine(draft.engine)) return false;
+    if (hasEngine && hasEngineVersion && img.engineVersion.trim() !== draft.engineVersion!.trim()) return false;
+    return true;
+  });
+}
+
+export interface ImageVersionFilter {
+  q?: string;
+  engine?: string;
+  engineVersion?: string;
+  vendor?: string;
+  chipModel?: string;
+  runtime?: string;
+  status?: string;
+}
+
+/** 推理镜像列表筛选：支持推理框架名称/版本、厂商、具体加速卡型号、运行环境、状态与关键词。 */
+export function filterImageVersions(state: V3State, filter: ImageVersionFilter = {}): ImageVersion[] {
+  const q = (filter.q || '').trim().toLowerCase();
+  return (state.imageVersions || []).filter((img) => {
+    if (!img) return false;
+    if (filter.status && img.status !== filter.status) return false;
+    if (filter.engine && normalizeEngine(img.engine) !== normalizeEngine(filter.engine)) return false;
+    if (filter.engineVersion && img.engineVersion.trim() !== filter.engineVersion.trim()) return false;
+    if (filter.vendor && normalizeVendor(img.vendor) !== normalizeVendor(filter.vendor)) return false;
+    if (filter.chipModel && normalizeChipModel(img.chipModel) !== normalizeChipModel(filter.chipModel)) return false;
+    if (filter.runtime && img.runtime.toUpperCase() !== filter.runtime.toUpperCase()) return false;
+    if (q) {
+      const hay = `${img.id} ${img.name} ${img.repoUrl} ${img.tag} ${img.version} ${img.vendor} ${img.chipModel} ${img.engine} ${img.engineVersion} ${img.runtime} ${img.runtimeVersion} ${img.status}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+export function imageVersionRelatedRecipes(state: V3State, imageVersionId: string): Array<{
+  id: string; version: number; name: string; status: string; activeLineCount: number; runningLineCount: number;
+}> {
+  const out: Array<{ id: string; version: number; name: string; status: string; activeLineCount: number; runningLineCount: number }> = [];
+  for (const r of state.recipes || []) {
+    if (r.imageVersionId !== imageVersionId) continue;
+    const lines = (state.lines || []).filter((l) => l.recipeId === r.id && l.recipeVersion === r.version && l.status !== 'offline' && l.status !== 'draft' && l.status !== 'failed');
+    out.push({
+      id: r.id, version: r.version, name: r.name, status: r.status,
+      activeLineCount: lines.length,
+      runningLineCount: lines.filter((l) => l.status === 'running').length,
+    });
+  }
+  return out;
+}
+
+export function imageVersionUsageLines(state: V3State, imageVersionId: string): Array<{
+  lineId: string; name: string; status: string; recipeId: string; recipeVersion: number; serviceId: string | null; schedulable: boolean; reason: string;
+}> {
+  const out: Array<{ lineId: string; name: string; status: string; recipeId: string; recipeVersion: number; serviceId: string | null; schedulable: boolean; reason: string }> = [];
+  for (const line of state.lines || []) {
+    const recipe = (state.recipes || []).find((r) => r.id === line.recipeId);
+    if (!recipe || recipe.imageVersionId !== imageVersionId) continue;
+    const cap = computeLineCapacity(state, line.id);
+    out.push({
+      lineId: line.id, name: line.name, status: line.status, recipeId: line.recipeId, recipeVersion: line.recipeVersion,
+      serviceId: line.serviceId, schedulable: cap.schedulable, reason: cap.reason,
+    });
+  }
+  return out;
+}
+
+/** 校验配方关联镜像：必须存在、已启用且匹配当前配方机型/推理框架/运行环境。 */
+export function validateRecipeImage(state: V3State, recipe: Partial<RecipeRecord | RecipeTemplate> | null | undefined): { ok: boolean; reason: string } {
+  if (!recipe) return { ok: false, reason: '配方不存在，无法校验推理镜像' };
+  if (!recipe.imageVersionId) return { ok: false, reason: '未选择推理镜像（无匹配推理镜像，请先登记并启用镜像版本）' };
+  const img = (state.imageVersions || []).find((x) => x.id === recipe.imageVersionId);
+  if (!img) return { ok: false, reason: `未找到推理镜像版本 ${recipe.imageVersionId}，请重新选择或登记` };
+  if (img.status === 'disabled') return { ok: false, reason: `镜像版本已停用，请启用或改选镜像（${img.id} ${img.name}；基于此版本新建版本后重新校验启用）` };
+  if (img.status !== 'enabled') {
+    const label = img.status === 'draft' ? '草稿未校验' : img.status === 'invalid' ? '模拟校验失败' : '已校验未启用';
+    return { ok: false, reason: `镜像版本未启用（${img.id} ${img.name}，${label}），请先校验并启用` };
+  }
+  if (normalizeVendor(img.vendor) !== normalizeVendor(recipe.vendor)) return { ok: false, reason: '镜像与机型/引擎不匹配（厂商不一致）' };
+  if (normalizeChipModel(img.chipModel) !== normalizeChipModel(recipe.chipModel)) return { ok: false, reason: '镜像与机型/引擎不匹配（加速卡型号不一致）' };
+  if (recipe.engine && normalizeEngine(img.engine) !== normalizeEngine(recipe.engine)) return { ok: false, reason: '镜像与机型/引擎不匹配（推理框架不一致）' };
+  if (recipe.engineVersion && img.engineVersion.trim() !== recipe.engineVersion.trim()) return { ok: false, reason: '镜像与机型/引擎不匹配（推理框架版本不一致）' };
+  if (recipe.runtime && img.runtime !== recipe.runtime) return { ok: false, reason: '镜像与运行环境不匹配（CUDA/CANN 不一致）' };
+  if (recipe.runtimeVersion && img.runtimeVersion !== recipe.runtimeVersion) return { ok: false, reason: '镜像与运行环境不匹配（运行环境版本不一致）' };
+  return { ok: true, reason: '' };
+}
+
+export function recipeDerivedFromImage(image: ImageVersion): ReturnType<typeof deriveFromImage> {
+  return deriveFromImage(image);
 }
 
 export function isLeaseCovering(node: NodeRecord, atMs: number): boolean {
@@ -392,6 +505,7 @@ function toShIsoSafe(iso: string): string {
 
 export interface BorrowCapInfo {
   appId: string;
+  dept: string;
   serviceId: string;
   guaranteeId: string | null;
   allowBorrow: boolean;
@@ -417,18 +531,19 @@ export interface BorrowCapInfo {
   reason: string;
 }
 
-export function computeBorrowCap(state: V3State, appId: string, serviceId: string): BorrowCapInfo {
-  const grant = state.grants.find((g) => g.appId === appId && g.serviceId === serviceId && g.status === 'active');
-  const guar = state.guarantees.find((g) => g.appId === appId && g.serviceId === serviceId && g.status === 'active');
-  const usage = state.realtimeUsage[appId] || { input: 0, output: 0 };
+export function computeBorrowCap(state: V3State, deptOrAppId: string, serviceId: string): BorrowCapInfo {
+  const dept = resolveDept(deptOrAppId, state.apps);
+  const grant = state.grants.find((g) => g.serviceId === serviceId && g.status === 'active' && deptOfGrant(g, state.apps) === dept);
+  const guar = state.guarantees.find((g) => g.serviceId === serviceId && g.status === 'active' && deptOfGuarantee(g, state.apps) === dept);
+  const usage = state.realtimeUsage[dept] || state.realtimeUsage[deptOrAppId] || state.realtimeUsage[guar?.appId || ''] || { input: 0, output: 0 };
   const guaranteeInput = guar?.input ?? 0;
   const guaranteeOutput = guar?.output ?? 0;
   const usedInput = usage.input;
   const usedOutput = usage.output;
   const unusedInput = Math.max(guaranteeInput - usedInput, 0);
   const unusedOutput = Math.max(guaranteeOutput - usedOutput, 0);
-  const active = state.borrows.filter((b) => b.serviceId === serviceId && b.lenderAppId === appId && b.status === 'active');
-  const reclaiming = state.borrows.filter((b) => b.serviceId === serviceId && b.lenderAppId === appId && b.status === 'reclaiming');
+  const active = state.borrows.filter((b) => b.serviceId === serviceId && lenderDeptOf(b, state.apps) === dept && b.status === 'active');
+  const reclaiming = state.borrows.filter((b) => b.serviceId === serviceId && lenderDeptOf(b, state.apps) === dept && b.status === 'reclaiming');
   const activeBorrowInput = active.reduce((a, b) => a + b.input, 0);
   const activeBorrowOutput = active.reduce((a, b) => a + b.output, 0);
   const reclaimingInput = reclaiming.reduce((a, b) => a + b.input, 0);
@@ -440,20 +555,20 @@ export function computeBorrowCap(state: V3State, appId: string, serviceId: strin
   const serviceRemainingInput = cur?.sInput ?? 0;
   const serviceRemainingOutput = cur?.sOutput ?? 0;
   const allowBorrow = !!(grant?.allowBorrow && guar?.allowBorrow);
-  const stopNewBorrow = reclaiming.length > 0 || (state.faults.guaranteeRecover && appId === 'A01');
+  const stopNewBorrow = reclaiming.length > 0 || (state.faults.guaranteeRecover && dept === '客服部');
   const maxBorrowInput = allowBorrow && !stopNewBorrow && serviceGapInput === 0 && serviceGapOutput === 0 ? Math.min(unusedInput, serviceRemainingInput) : 0;
   const maxBorrowOutput = allowBorrow && !stopNewBorrow && serviceGapInput === 0 && serviceGapOutput === 0 ? Math.min(unusedOutput, serviceRemainingOutput) : 0;
   const availableNowInput = Math.max(maxBorrowInput - activeBorrowInput - reclaimingInput, 0);
   const availableNowOutput = Math.max(maxBorrowOutput - activeBorrowOutput - reclaimingOutput, 0);
   let reason = '可借用（未使用保障部分，受可用余量约束）';
-  if (!grant) reason = '应用未授权该服务';
+  if (!grant) reason = '部门未授权该服务';
   else if (!guar) reason = '无生效保障，不支持借用';
-  else if (!allowBorrow) reason = '原应用未开启借用许可';
-  else if (stopNewBorrow) reason = '原应用需求回升：已停止新增借用，借用回收中';
+  else if (!allowBorrow) reason = '原部门未开启借用许可';
+  else if (stopNewBorrow) reason = '原部门需求回升：已停止新增借用，借用回收中';
   else if (serviceGapInput > 0 || serviceGapOutput > 0) reason = '服务存在保障缺口，暂停借用';
   else if (unusedInput === 0 || unusedOutput === 0) reason = '原保障无未使用余量';
   return {
-    appId, serviceId, guaranteeId: guar?.id ?? null, allowBorrow,
+    appId: guar?.appId || '', dept, serviceId, guaranteeId: guar?.id ?? null, allowBorrow,
     guaranteeInput, guaranteeOutput, usedInput, usedOutput, unusedInput, unusedOutput,
     activeBorrowInput, activeBorrowOutput, reclaimingInput, reclaimingOutput,
     serviceGapInput, serviceGapOutput, serviceRemainingInput, serviceRemainingOutput,
@@ -462,7 +577,8 @@ export function computeBorrowCap(state: V3State, appId: string, serviceId: strin
 }
 
 export interface DemandDraft {
-  appId: string;
+  appId?: string;
+  dept?: string;
   modelId: string;
   versionId: string;
   serviceId: string;
@@ -711,6 +827,8 @@ export interface AlertImpact {
   gapInput: number;
   gapOutput: number;
   affectedAppIds: string[];
+  /** 受影响部门（新口径；页面展示部门）。 */
+  affectedDepts: string[];
   note: string;
 }
 
@@ -723,7 +841,9 @@ export function computeAlertImpact(state: V3State, alert: V3State['alerts'][numb
     const ledger = computeLedger(state, { serviceId });
     const cur = ledger.current;
     const activeGuarantees = cur?.activeGuaranteeIds || [];
-    const affectedAppIds = state.guarantees.filter((g) => activeGuarantees.includes(g.id)).map((g) => g.appId);
+    const activeGuaranteeRecs = state.guarantees.filter((g) => activeGuarantees.includes(g.id));
+    const affectedAppIds = activeGuaranteeRecs.map((g) => g.appId).filter(Boolean);
+    const affectedDepts = [...new Set(activeGuaranteeRecs.map((g) => deptOfGuarantee(g, state.apps)))];
     let note = '';
     if (alert.type === 'node_fault') {
       note = '故障占用继续计费，已保障流量出现缺口时需等待复检恢复。';
@@ -734,9 +854,9 @@ export function computeAlertImpact(state: V3State, alert: V3State['alerts'][numb
     }
     const liveGap = cur ? { input: cur.gInput, output: cur.gOutput } : { input: 0, output: 0 };
     if (alert.type === 'node_fault' || alert.type === 'endpoint' || alert.type === 'gap') {
-      return { serviceId, gapInput: liveGap.input, gapOutput: liveGap.output, affectedAppIds, note };
+      return { serviceId, gapInput: liveGap.input, gapOutput: liveGap.output, affectedAppIds, affectedDepts, note };
     }
-    return { serviceId, gapInput: alert.impact?.gapInput ?? 0, gapOutput: alert.impact?.gapOutput ?? 0, affectedAppIds, note };
+    return { serviceId, gapInput: alert.impact?.gapInput ?? 0, gapOutput: alert.impact?.gapOutput ?? 0, affectedAppIds, affectedDepts, note };
   }
   if (alert.type === 'borrow_reclaim') {
     const svcId = alert.impact?.serviceId || alert.resourceId;
@@ -745,9 +865,10 @@ export function computeAlertImpact(state: V3State, alert: V3State['alerts'][numb
       serviceId: svcId,
       gapInput: alert.impact?.gapInput ?? 0,
       gapOutput: alert.impact?.gapOutput ?? 0,
-      affectedAppIds: [...new Set(active.map((b) => b.lenderAppId).concat(active.map((b) => b.borrowerAppId)))],
+      affectedAppIds: [...new Set(active.map((b) => b.lenderAppId).concat(active.map((b) => b.borrowerAppId)))].filter(Boolean),
+      affectedDepts: [...new Set(active.map((b) => lenderDeptOf(b, state.apps)).concat(active.map((b) => borrowerDeptOf(b, state.apps))))],
       note: active.some((b) => b.status === 'reclaiming')
-        ? '原应用需求回升：已停止新增借用、收紧共享新请求；在途流式请求完成后归还，未归还量显示“回收中”。'
+        ? '原部门需求回升：已停止新增借用、收紧共享新请求；在途流式请求完成后归还，未归还量显示“回收中”。'
         : '借用已归还，原保障恢复正常。',
     };
   }
@@ -756,6 +877,7 @@ export function computeAlertImpact(state: V3State, alert: V3State['alerts'][numb
     gapInput: alert.impact?.gapInput ?? 0,
     gapOutput: alert.impact?.gapOutput ?? 0,
     affectedAppIds: alert.impact?.appIds || [],
+    affectedDepts: [],
     note: alert.impact?.note || '',
   };
 }
@@ -806,7 +928,7 @@ export interface UtilizationResult {
   timeline: Array<{ from: string; to: string; input: number; output: number }>;
 }
 
-export function computeUtilization(state: V3State, serviceId: string, fromMs: number, toMs: number, appIds?: string[]): UtilizationResult {
+export function computeUtilization(state: V3State, serviceId: string, fromMs: number, toMs: number, depts?: string[]): UtilizationResult {
   const pts = new Set<number>([fromMs, toMs]);
   for (const o of state.occupancy) {
     const s = parseMs(o.start);
@@ -827,7 +949,8 @@ export function computeUtilization(state: V3State, serviceId: string, fromMs: nu
     capOutSec += cap.output * ((b - a) / 1000);
     timeline.push({ from: toShIsoSafe(new Date(a).toISOString()), to: toShIsoSafe(new Date(b).toISOString()), input: cap.input, output: cap.output });
   }
-  const usage = computeUsageForRange(state, fromMs, toMs, { serviceIds: [serviceId], appIds });
+  const resolvedDepts = depts ? depts.map((d) => resolveDept(d, state.apps)) : undefined;
+  const usage = computeUsageForRange(state, fromMs, toMs, { serviceIds: [serviceId], depts: resolvedDepts });
   return {
     serviceId,
     from: toShIsoSafe(new Date(fromMs).toISOString()),
@@ -1010,29 +1133,29 @@ export function guideSteps(state: V3State, scenario: 'fresh' | 'ops'): GuideStep
       { key: 'fresh-nodes', script: 'fresh', title: '登记节点并分配给工厂', detail: '登记两台 H800 与一台 910B，勾选分配给 F01', path: '/compute/centers?tab=nodes', done: state.nodes.length >= 3 && state.nodes.some((n) => n.factoryId === state.factory?.id) },
       { key: 'fresh-cluster', script: 'fresh', title: '建集群并将 H800 整机入组', detail: 'P04 选择 H800 建集群，异构 910B 禁选；P05 创建 G-A', path: '/compute/groups', done: state.clusters.some((c) => c.status === 'ready') && state.groups.some((g) => state.nodes.some((n) => n.clusterId === g.clusterId && n.groupId === g.id && n.model === 'H800')) },
       { key: 'fresh-model', script: 'fresh', title: '登记模型 M01 V1 并校验权重地址', detail: 'P06 登记模型版本，模拟校验通过', path: '/models/repository', done: state.models.some((m) => m.versions.some((v) => v.status === 'valid')) },
-      { key: 'fresh-recipe', script: 'fresh', title: '复制 R01 模板创建配方', detail: 'P07 复制预置模板后配方为待评测', path: '/models/recipes', done: state.recipes.length > 0 },
+      { key: 'fresh-image', script: 'fresh', title: '确认推理镜像（H800 / 910B）已启用', detail: 'P22 查看预置镜像（推理框架 vLLM 0.7.2 / MindIE 2.0.RC1）已启用', path: '/models/images', done: (state.imageVersions || []).some((img) => img.status === 'enabled') },
+      { key: 'fresh-recipe', script: 'fresh', title: '选择机型与已启用镜像复制 R01 模板', detail: 'P07 先选机型 H800、再选匹配镜像复制预置模板，配方为待评测', path: '/models/recipes', done: state.recipes.length > 0 },
       { key: 'fresh-baseline', script: 'fresh', title: '录入并发布 QA 基线及配方', detail: 'P08 输入 1 台 8 卡、50,000、70%、10,000，发布基线及配方', path: '/models/baselines', done: state.baselines.some((b) => b.status === 'published') && state.recipes.some((r) => r.status === 'published') },
       { key: 'fresh-line', script: 'fresh', title: '选择 G-A 中 NV-01 部署产线', detail: 'P11 部署并完成任务，8 卡占用，部署 80 元/小时', path: '/production-line/lines', done: state.lines.some((l) => l.status === 'running') },
       { key: 'fresh-service', script: 'fresh', title: '创建模型服务并绑定启用', detail: 'P12 创建 S01，绑定产线并启用', path: '/services/bindings', done: state.services.some((s) => s.status === 'enabled' && s.lineIds.length > 0) },
-      { key: 'fresh-app', script: 'fresh', title: '创建共享应用、授权并发放演示 Key', detail: 'P13 创建应用、授权服务并发放 Key', path: '/services/apps', done: state.apps.some((a) => a.keys.some((k) => k.status === 'active') && state.grants.some((g) => g.appId === a.id && g.status === 'active')) },
-      { key: 'fresh-request', script: 'fresh', title: '发送一次模拟对话', detail: '返回输入 1,000、命中 700、输出 200，可在 P14 查到追踪号', path: '/services/requests', done: realReqs.some((r) => r.status === 'success' || r.status === 'failed') },
+      { key: 'fresh-request', script: 'fresh', title: '从模型服务在线体验直接调用', detail: 'P12 在线体验直接按服务调用（无需创建应用），返回 1,000 / 700 / 200，可在 P14 查到追踪号', path: '/services/requests', done: realReqs.some((r) => r.status === 'success' || r.status === 'failed') },
       { key: 'fresh-advance', script: 'fresh', title: '保持部署推进 1 小时', detail: '推进模拟时间 1 小时，查看租金与服务成本变化', path: '/analytics/cost', done: parseMs(state.clock) >= parseMs('2027-01-02T09:00:00+08:00') },
     ];
   }
   const l02 = state.lines.find((l) => l.id === 'L02');
-  const a03Demand = state.demands.find((d) => d.appId === 'A03' && d.serviceId === 'S01');
-  const a03Guar = state.guarantees.find((g) => g.demandId && g.appId === 'A03' && g.status === 'active');
+  const officeDemand = state.demands.find((d) => (d.dept === '办公室' || d.appId === 'A03') && d.serviceId === 'S01');
+  const officeGuar = state.guarantees.find((g) => g.demandId && deptOfGuarantee(g, state.apps) === '办公室' && g.status === 'active');
   const faultRecovered = state.alerts.some((a) => (a.code === 'L02-FAULT' || a.dedupeKey === 'L02-FAULT') && !!a.recoveredAt) || visited('ops-fault-handled');
   const opsSteps: GuideStep[] = [
     { key: 'ops-overview', script: 'ops', title: '查看昨日生产总览', detail: '确认 8 台 / 64 卡、3 条产线、2 个服务、86.4 亿、¥12,480、99.98%', path: '/overview?period=yesterday', done: visited('ops-overview'), visitKey: '/overview' },
-    { key: 'ops-ledger', script: 'ops', title: '查看 S01 产能台账', detail: 'S01 剩余 100,000 / 20,000；A01 可借上限 30,000 / 6,000', path: '/capacity/ledger', done: visited('ops-ledger'), visitKey: '/capacity/ledger' },
-    { key: 'ops-demand', script: 'ops', title: '为 A03 新建 S01 保障需求', detail: '今天 09:00–18:00，输入 120,000、命中 70%、输出 24,000', path: '/planning/demands', done: !!a03Demand },
-    { key: 'ops-eval-gap', script: 'ops', title: '评估需求发现缺口', detail: '缺口 20,000 / 4,000；点击“去扩产”', path: '/planning/demands', done: !!a03Demand?.evalResult && a03Demand.evalResult.gapInput > 0 },
+    { key: 'ops-ledger', script: 'ops', title: '查看 S01 产能台账', detail: 'S01 剩余 100,000 / 20,000；客服部可借上限 30,000 / 6,000', path: '/capacity/ledger', done: visited('ops-ledger'), visitKey: '/capacity/ledger' },
+    { key: 'ops-demand', script: 'ops', title: '为办公室新建 S01 保障需求', detail: '今天 09:00–18:00，输入 120,000、命中 70%、输出 24,000', path: '/planning/demands', done: !!officeDemand },
+    { key: 'ops-eval-gap', script: 'ops', title: '评估需求发现缺口', detail: '缺口 20,000 / 4,000；点击“去扩产”', path: '/planning/demands', done: !!officeDemand?.evalResult && officeDemand.evalResult.gapInput > 0 },
     { key: 'ops-scale-l02', script: 'ops', title: '扩产 L02：G-D 加入 AS-03', detail: 'L02 变为 3 台 / 24 卡，S01 可用 220,000 / 44,000，分流比例 5:6', path: '/production-line/lines', done: !!l02 && l02.assignments.length >= 3 },
-    { key: 'ops-activate', script: 'ops', title: '重新评估并确认开通保障', detail: '推进到 09:00：S01 保障 200,000 / 40,000，剩余 20,000 / 4,000', path: '/planning/demands', done: !!a03Guar },
-    { key: 'ops-trial', script: 'ops', title: 'A03 在线体验并查看用量', detail: '从应用在线体验进入 P14、P16；新增请求计入今日用量', path: '/services/requests', done: realReqs.some((r) => r.appId === 'A03') },
+    { key: 'ops-activate', script: 'ops', title: '重新评估并确认开通保障', detail: '推进到 09:00：S01 保障 200,000 / 40,000，剩余 20,000 / 4,000', path: '/planning/demands', done: !!officeGuar },
+    { key: 'ops-trial', script: 'ops', title: '办公室在线体验并查看用量', detail: '从模型服务在线体验直接调用 S01，进入 P14、P16；新增请求计入今日用量', path: '/services/requests', done: realReqs.some((r) => deptOfRequest(r, state.apps) === '办公室') },
     { key: 'ops-fault', script: 'ops', title: '注入 L02 故障并复检恢复', detail: '注入后缺口 100,000 / 20,000，告警同步 P01/P20；复检恢复后可关闭', path: '/system/alerts', done: faultRecovered },
-    { key: 'ops-18', script: 'ops', title: '推进至 18:00 验证释放', detail: '18:00 后 A03 时段保障失效，回到 80,000 / 16,000 保障', path: '/capacity/ledger', done: parseMs(state.clock) >= parseMs(`${today}T18:00:00+08:00`) },
+    { key: 'ops-18', script: 'ops', title: '推进至 18:00 验证释放', detail: '18:00 后办公室时段保障失效，回到 80,000 / 16,000 保障', path: '/capacity/ledger', done: parseMs(state.clock) >= parseMs(`${today}T18:00:00+08:00`) },
   ];
   return opsSteps;
 }
@@ -1060,13 +1183,15 @@ export function searchObjects(state: V3State, q: string): SearchHit[] {
   for (const m of state.models) add('模型', m.id, m.name, `${m.provider} · ${m.params}`, `/models/repository?id=${m.id}`);
   for (const r of state.recipes) add('配方', r.id, r.name, `${r.id} · ${r.chipLabel} · ${r.engine}`, `/models/recipes?id=${r.id}`);
   for (const b of state.baselines) add('QA 基线', b.id, `${b.code}`, `${b.id} · ${b.testScale.label}`, `/models/baselines?id=${b.id}`);
+  for (const iv of state.imageVersions || []) {
+    add('推理镜像', iv.id, iv.name, `${iv.id} · ${iv.repoUrl}:${iv.tag} · v${iv.version} · ${iv.vendor} ${iv.chipModel} · ${iv.engine} ${iv.engineVersion} · ${iv.runtime} ${iv.runtimeVersion} · ${iv.status}`, `/models/images?id=${iv.id}`);
+  }
   for (const l of state.lines) add('产线', l.id, l.name, `${l.modelId} ${l.versionId} · ${l.status}`, `/production-line/lines?id=${l.id}`);
   for (const s of state.services) add('模型服务', s.id, s.displayName, `${s.callId} · ${s.status}`, `/services/bindings?id=${s.id}`);
-  for (const a of state.apps) add('业务应用', a.id, a.name, `${a.dept} · ${a.owner}`, `/services/apps?id=${a.id}`);
-  for (const d of state.demands) add('生产需求', d.id, d.name, `${d.appId} · ${d.status}`, `/planning/demands?id=${d.id}`);
+  for (const d of state.demands) add('生产需求', d.id, d.name, `${d.dept || '—'} · ${d.serviceId} · ${d.status}`, `/planning/demands?id=${d.id}`);
   for (const r of state.requests) {
     if (r.isSample) continue;
-    add('请求', r.id, r.requestNo, `${r.appId} → ${r.serviceId} · ${r.status}`, `/services/requests?id=${r.id}`);
+    add('请求', r.id, r.requestNo, `${deptOfRequest(r, state.apps)} → ${r.serviceId} · ${r.status}`, `/services/requests?id=${r.id}`);
   }
   for (const al of state.alerts) add('告警', al.id, al.title, `${al.level} · ${al.status}`, `/system/alerts?id=${al.id}`);
   for (const u of state.users) add('用户', u.id, u.name, `${u.dept} · ${u.roles.join('/')}`, `/system/users?id=${u.id}`);

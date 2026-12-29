@@ -30,6 +30,7 @@ const ID_SOURCES: Record<string, { ids: (state: V3State) => string[]; re: RegExp
   group: { ids: (s) => s.groups.map((g) => g.id), re: /^G-(\d+)$/ },
   model: { ids: (s) => s.models.map((m) => m.id), re: /^M(\d+)$/ },
   recipe: { ids: (s) => s.recipes.map((r) => r.id), re: /^R(\d+)$/ },
+  imageVersion: { ids: (s) => (s.imageVersions || []).map((i) => i.id), re: /^IV-(\d+)$/ },
   baseline: { ids: (s) => s.baselines.map((b) => b.id), re: /^QA-(\d+)$/ },
   demand: { ids: (s) => s.demands.map((d) => d.id), re: /^D-(\d+)$/ },
   line: { ids: (s) => s.lines.map((l) => l.id), re: /^L(\d+)$/ },

@@ -1,5 +1,5 @@
 import type {
-  BaselineRecord, DeviceSpec, RecipeRecord, RecipeTemplate, ScenarioKey, V3State,
+  BaselineRecord, DeviceSpec, ImageVersion, RecipeRecord, RecipeTemplate, ScenarioKey, V3State,
   FormExamples, UserRecord, ModelRecord, Center, Factory, NodeRecord, Cluster,
   ResourceGroup, LineRecord, ServiceRecord, AppRecord, GrantRecord, GuaranteeRecord,
   OccupancySegment, LineBindingSegment, PolicyVersion, RequestRecord, BorrowRecord,
@@ -26,6 +26,25 @@ export const DEVICE_CATALOG: DeviceSpec[] = [
   { vendor: 'NVIDIA', model: 'A100', chipLabel: 'NVIDIA A100', cards: 8, hourlyRate: 60, engines: ['vLLM'] },
 ];
 
+export const IMAGE_PRESETS: ImageVersion[] = [
+  {
+    id: 'IV-01', name: 'NVIDIA H800 vLLM 运行时',
+    repoUrl: 'harbor.mock.local/token-factory/vllm-runtime', tag: 'v1.4.2-h800-cu124',
+    version: '1.4.2', vendor: 'NVIDIA', chipModel: 'H800',
+    engine: 'vLLM', engineVersion: '0.7.2', runtime: 'CUDA', runtimeVersion: '12.4',
+    status: 'enabled', validationMessage: '预置镜像校验通过：仓库地址与 tag 可拉取（模拟）', source: 'preset',
+    createdAt: '2026-12-01T00:00:00+08:00', updatedAt: '2026-12-01T00:00:00+08:00',
+  },
+  {
+    id: 'IV-02', name: '昇腾 910B MindIE 运行时',
+    repoUrl: 'harbor.mock.local/token-factory/mindie-runtime', tag: 'v2.0.1-910b-cann80',
+    version: '2.0.1', vendor: '华为', chipModel: '910B',
+    engine: 'MindIE', engineVersion: '2.0.RC1', runtime: 'CANN', runtimeVersion: '8.0',
+    status: 'enabled', validationMessage: '预置镜像校验通过：仓库地址与 tag 可拉取（模拟）', source: 'preset',
+    createdAt: '2026-12-01T00:00:00+08:00', updatedAt: '2026-12-01T00:00:00+08:00',
+  },
+];
+
 export const RECIPE_TEMPLATES: RecipeTemplate[] = [
   {
     id: 'TPL-R01',
@@ -35,8 +54,11 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     chipModel: 'H800',
     chipLabel: 'NVIDIA H800',
     engine: 'vLLM',
-    engineVersion: '0.6.3',
-    imageRef: 'mock://images/vllm-0.6.3-cuda12.4',
+    engineVersion: '0.7.2',
+    imageVersionId: 'IV-01',
+    runtime: 'CUDA',
+    runtimeVersion: '12.4',
+    imageRef: 'harbor.mock.local/token-factory/vllm-runtime:v1.4.2-h800-cu124',
     topology: 'mixed',
     roleSpec: { mixed: { nodesPerUnit: 1, cardsPerNode: 8, tp: 8, pp: 1, dp: 1, replicas: 1 } },
     inference: { precision: 'BF16', maxConcurrency: 256, maxContext: 32768, kvCache: 'paged', gpuMemUtil: 0.9 },
@@ -54,8 +76,11 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     chipModel: 'H800',
     chipLabel: 'NVIDIA H800',
     engine: 'vLLM',
-    engineVersion: '0.6.3',
-    imageRef: 'mock://images/vllm-0.6.3-cuda12.4',
+    engineVersion: '0.7.2',
+    imageVersionId: 'IV-01',
+    runtime: 'CUDA',
+    runtimeVersion: '12.4',
+    imageRef: 'harbor.mock.local/token-factory/vllm-runtime:v1.4.2-h800-cu124',
     topology: 'mixed',
     roleSpec: { mixed: { nodesPerUnit: 1, cardsPerNode: 8, tp: 8, pp: 1, dp: 1, replicas: 1 } },
     inference: { precision: 'BF16', maxConcurrency: 512, maxContext: 32768, kvCache: 'paged', gpuMemUtil: 0.88 },
@@ -75,8 +100,9 @@ export const FORM_EXAMPLES: FormExamples = {
   modelVersion: { version: 'V1', weightUri: 'mock://weights/M01/V1', format: 'safetensors', sizeGb: 64, precision: 'BF16' },
   recipe: { name: 'Qwen3-32B H800 混合 v1', templateId: 'TPL-R01', engine: 'vLLM', precision: 'BF16', maxConcurrency: 256, maxContext: 32768 },
   baseline: { testScale: '1 台 8 卡', inputThroughput: 50000, hitRatePct: 70, outputThroughput: 10000, concurrency: 64, cacheCondition: '前缀缓存命中 70%', reportRef: 'mock://reports/QA-新.pdf' },
-  demand: { name: '智能办公 S01 时段保障', dept: '办公室', appId: 'A03', modelId: 'M01', versionId: 'V1', serviceId: 'S01', input: 120000, output: 24000, hitRatePct: 70, dailyStart: '09:00', dailyEnd: '18:00' },
-  app: { name: '新业务助手', dept: '运营部', owner: '应用负责人', description: '演示共享应用' },
+  demand: { name: '办公室 S01 时段保障', dept: '办公室', modelId: 'M01', versionId: 'V1', serviceId: 'S01', input: 120000, output: 24000, hitRatePct: 70, dailyStart: '09:00', dailyEnd: '18:00' },
+  app: { name: '新业务助手', dept: '运营部', owner: '部门负责人', description: '旧应用示例（兼容保留）' },
+  imageVersion: { name: 'H800 vLLM 运行时（新版本）', repoUrl: 'harbor.mock.local/token-factory/vllm-runtime', tag: 'v1.4.3-h800-cu124', version: '1.4.3', vendor: 'NVIDIA', chipModel: 'H800', engine: 'vLLM', engineVersion: '0.7.2', runtime: 'CUDA', runtimeVersion: '12.4' },
   service: { name: 'qwen3-32b', displayName: 'Qwen3-32B 推理服务', callId: 'qwen3-32b', modelId: 'M01', versionId: 'V1' },
   line: { name: 'L04', modelId: 'M01', versionId: 'V1', recipeId: 'R01', clusterId: 'K-NV', assignments: [{ nodeId: 'NV-01', role: 'mixed' }] },
   prompt: '你好，请介绍一下 Token 工厂 V3 演示。',
@@ -84,9 +110,9 @@ export const FORM_EXAMPLES: FormExamples = {
 
 const USERS: UserRecord[] = [
   { id: 'u-operator', name: '综合操作员', dept: '平台运营', email: 'operator@demo.mock', roles: ['admin', 'compute_admin', 'model_engineer', 'qa', 'planner', 'ops', 'app_owner', 'sys_admin'], scope: 'all', status: 'active', createdAt: T0 },
-  { id: 'u-appowner', name: '林晓', dept: '客服部', email: 'linxiao@demo.mock', roles: ['app_owner'], scope: { appIds: ['A01'] }, status: 'active', createdAt: T0 },
-  { id: 'u-zhou', name: '周琳', dept: '产品部', email: 'zhoulin@demo.mock', roles: ['app_owner'], scope: { appIds: ['A02'] }, status: 'active', createdAt: T0 },
-  { id: 'u-chen', name: '陈昊', dept: '办公室', email: 'chenhao@demo.mock', roles: ['app_owner'], scope: { appIds: ['A03'] }, status: 'active', createdAt: T0 },
+  { id: 'u-appowner', name: '林晓', dept: '客服部', email: 'linxiao@demo.mock', roles: ['app_owner'], scope: { appIds: ['A01'], depts: ['客服部'] }, status: 'active', createdAt: T0 },
+  { id: 'u-zhou', name: '周琳', dept: '产品部', email: 'zhoulin@demo.mock', roles: ['app_owner'], scope: { appIds: ['A02'], depts: ['产品部'] }, status: 'active', createdAt: T0 },
+  { id: 'u-chen', name: '陈昊', dept: '办公室', email: 'chenhao@demo.mock', roles: ['app_owner'], scope: { appIds: ['A03'], depts: ['办公室'] }, status: 'active', createdAt: T0 },
   { id: 'u-li', name: '李娜', dept: '质量部', email: 'lina@demo.mock', roles: ['qa'], scope: 'all', status: 'active', createdAt: T0 },
   { id: 'u-wang', name: '王强', dept: '算力运维', email: 'wangqiang@demo.mock', roles: ['compute_admin'], scope: 'all', status: 'active', createdAt: T0 },
   { id: 'u-zhao', name: '赵敏', dept: '生产计划', email: 'zhaomin@demo.mock', roles: ['planner'], scope: 'all', status: 'active', createdAt: T0 },
@@ -174,38 +200,38 @@ function buildOpsSeed(): V3State {
   const recipes: RecipeRecord[] = [
     {
       id: 'R01', name: 'Qwen3-32B H800 混合 v1', modelId: 'M01', versionId: 'V1', source: 'preset', templateId: 'TPL-R01',
-      vendor: 'NVIDIA', chipModel: 'H800', chipLabel: 'NVIDIA H800', engine: 'vLLM', engineVersion: '0.6.3',
-      imageRef: 'mock://images/vllm-0.6.3-cuda12.4', topology: 'mixed', roleSpec: mixedRole(1), inference: { ...baseInf },
+      vendor: 'NVIDIA', chipModel: 'H800', chipLabel: 'NVIDIA H800', engine: 'vLLM', engineVersion: '0.7.2',
+      imageVersionId: 'IV-01', runtime: 'CUDA', runtimeVersion: '12.4', imageRef: 'harbor.mock.local/token-factory/vllm-runtime:v1.4.2-h800-cu124', topology: 'mixed', roleSpec: mixedRole(1), inference: { ...baseInf },
       status: 'published', baselineId: 'QA-01', version: 1, description: '预置混合配方，已发布并投产 L01。',
       createdAt: '2026-12-11T09:00:00+08:00', updatedAt: '2026-12-12T16:00:00+08:00',
     },
     {
       id: 'R02', name: 'Qwen3-32B 910B 混合 v1', modelId: 'M01', versionId: 'V1', source: 'custom',
-      vendor: 'Ascend', chipModel: '910B', chipLabel: '昇腾 910B', engine: 'MindIE', engineVersion: '1.0.0',
-      imageRef: 'mock://images/mindie-1.0-cann8', topology: 'mixed', roleSpec: mixedRole(1), inference: { ...baseInf, precision: 'FP16' },
+      vendor: 'Ascend', chipModel: '910B', chipLabel: '昇腾 910B', engine: 'MindIE', engineVersion: '2.0.RC1',
+      imageVersionId: 'IV-02', runtime: 'CANN', runtimeVersion: '8.0', imageRef: 'harbor.mock.local/token-factory/mindie-runtime:v2.0.1-910b-cann80', topology: 'mixed', roleSpec: mixedRole(1), inference: { ...baseInf, precision: 'FP16' },
       status: 'published', baselineId: 'QA-02', version: 1, description: '自定义昇腾混合配方，已发布并投产 L02。',
       createdAt: '2026-12-11T14:00:00+08:00', updatedAt: '2026-12-13T11:00:00+08:00',
     },
     {
       id: 'R03', name: 'DeepSeek-V3 H800 PD 分离 v1', modelId: 'M02', versionId: 'V1', source: 'custom',
-      vendor: 'NVIDIA', chipModel: 'H800', chipLabel: 'NVIDIA H800', engine: 'vLLM', engineVersion: '0.6.3',
-      imageRef: 'mock://images/vllm-0.6.3-cuda12.4', topology: 'pd', roleSpec: { pd: pdRole() },
+      vendor: 'NVIDIA', chipModel: 'H800', chipLabel: 'NVIDIA H800', engine: 'vLLM', engineVersion: '0.7.2',
+      imageVersionId: 'IV-01', runtime: 'CUDA', runtimeVersion: '12.4', imageRef: 'harbor.mock.local/token-factory/vllm-runtime:v1.4.2-h800-cu124', topology: 'pd', roleSpec: { pd: pdRole() },
       inference: { ...baseInf, precision: 'FP8', maxContext: 65536, maxConcurrency: 128 },
       status: 'published', baselineId: 'QA-03', version: 1, description: 'DeepSeek-V3 分离部署，1P+1D 为一个标准单元。',
       createdAt: '2026-12-14T09:00:00+08:00', updatedAt: '2026-12-15T10:00:00+08:00',
     },
     {
       id: 'R04', name: 'Qwen3-8B H800 混合 v1', modelId: 'M03', versionId: 'V1', source: 'preset', templateId: 'TPL-R04',
-      vendor: 'NVIDIA', chipModel: 'H800', chipLabel: 'NVIDIA H800', engine: 'vLLM', engineVersion: '0.6.3',
-      imageRef: 'mock://images/vllm-0.6.3-cuda12.4', topology: 'mixed', roleSpec: mixedRole(1),
+      vendor: 'NVIDIA', chipModel: 'H800', chipLabel: 'NVIDIA H800', engine: 'vLLM', engineVersion: '0.7.2',
+      imageVersionId: 'IV-01', runtime: 'CUDA', runtimeVersion: '12.4', imageRef: 'harbor.mock.local/token-factory/vllm-runtime:v1.4.2-h800-cu124', topology: 'mixed', roleSpec: mixedRole(1),
       inference: { ...baseInf, maxConcurrency: 512, gpuMemUtil: 0.88 },
       status: 'published', baselineId: 'QA-04', version: 1, description: '预置轻量模型配方，已发布，尚未部署产线。',
       createdAt: '2026-12-11T09:30:00+08:00', updatedAt: '2026-12-12T16:30:00+08:00',
     },
     {
       id: 'R05', name: 'Qwen3-8B 910B 混合 v1', modelId: 'M03', versionId: 'V1', source: 'custom',
-      vendor: 'Ascend', chipModel: '910B', chipLabel: '昇腾 910B', engine: 'MindIE', engineVersion: '1.0.0',
-      imageRef: 'mock://images/mindie-1.0-cann8', topology: 'mixed', roleSpec: mixedRole(1), inference: { ...baseInf, precision: 'FP16' },
+      vendor: 'Ascend', chipModel: '910B', chipLabel: '昇腾 910B', engine: 'MindIE', engineVersion: '2.0.RC1',
+      imageVersionId: 'IV-02', runtime: 'CANN', runtimeVersion: '8.0', imageRef: 'harbor.mock.local/token-factory/mindie-runtime:v2.0.1-910b-cann80', topology: 'mixed', roleSpec: mixedRole(1), inference: { ...baseInf, precision: 'FP16' },
       status: 'draft', baselineId: null, version: 1, description: '草稿，待录入 QA 基线。',
       createdAt: '2026-12-14T15:00:00+08:00', updatedAt: '2026-12-14T15:00:00+08:00',
     },
@@ -302,22 +328,22 @@ function buildOpsSeed(): V3State {
 
   const grants: GrantRecord[] = [
     {
-      id: 'GR-A01-S01', appId: 'A01', serviceId: 'S01', mode: 'guarantee', allowBorrow: true,
+      id: 'GR-A01-S01', appId: 'A01', dept: '客服部', serviceId: 'S01', mode: 'guarantee', allowBorrow: true,
       limits: { rpm: 600, tpm: 6_000_000, maxConcurrency: 64 }, status: 'active',
       validFrom: '2026-12-16T00:00:00+08:00', validTo: null, createdAt: '2026-12-16T11:00:00+08:00', updatedAt: '2026-12-16T11:00:00+08:00',
     },
     {
-      id: 'GR-A02-S01', appId: 'A02', serviceId: 'S01', mode: 'guarantee', allowBorrow: false,
+      id: 'GR-A02-S01', appId: 'A02', dept: '产品部', serviceId: 'S01', mode: 'guarantee', allowBorrow: false,
       limits: { rpm: 360, tpm: 3_600_000, maxConcurrency: 48 }, status: 'active',
       validFrom: '2026-12-16T00:00:00+08:00', validTo: null, createdAt: '2026-12-16T11:10:00+08:00', updatedAt: '2026-12-16T11:10:00+08:00',
     },
     {
-      id: 'GR-A03-S01', appId: 'A03', serviceId: 'S01', mode: 'shared', allowBorrow: false,
+      id: 'GR-A03-S01', appId: 'A03', dept: '办公室', serviceId: 'S01', mode: 'shared', allowBorrow: false,
       limits: { rpm: 240, tpm: 2_400_000, maxConcurrency: 32 }, status: 'active',
       validFrom: '2026-12-16T00:00:00+08:00', validTo: null, createdAt: '2026-12-16T11:20:00+08:00', updatedAt: '2026-12-16T11:20:00+08:00',
     },
     {
-      id: 'GR-A03-S02', appId: 'A03', serviceId: 'S02', mode: 'shared', allowBorrow: false,
+      id: 'GR-A03-S02', appId: 'A03', dept: '办公室', serviceId: 'S02', mode: 'shared', allowBorrow: false,
       limits: { rpm: 200, tpm: 2_400_000, maxConcurrency: 24 }, status: 'active',
       validFrom: '2026-12-16T00:00:00+08:00', validTo: null, createdAt: '2026-12-16T11:30:00+08:00', updatedAt: '2026-12-16T11:30:00+08:00',
     },
@@ -325,13 +351,13 @@ function buildOpsSeed(): V3State {
 
   const guarantees: GuaranteeRecord[] = [
     {
-      id: 'G-01', appId: 'A01', serviceId: 'S01', grantId: 'GR-A01-S01', mode: 'guarantee',
+      id: 'G-01', appId: 'A01', dept: '客服部', serviceId: 'S01', grantId: 'GR-A01-S01', mode: 'guarantee',
       input: 50000, output: 10000, hitRatePct: 70, allDay: true, dailyStart: '00:00', dailyEnd: '24:00',
       startDate: '2026-12-16', endDate: null, status: 'active', allowBorrow: true, demandId: null,
       version: 1, createdAt: '2026-12-16T11:00:00+08:00', updatedAt: '2026-12-16T11:00:00+08:00',
     },
     {
-      id: 'G-02', appId: 'A02', serviceId: 'S01', grantId: 'GR-A02-S01', mode: 'guarantee',
+      id: 'G-02', appId: 'A02', dept: '产品部', serviceId: 'S01', grantId: 'GR-A02-S01', mode: 'guarantee',
       input: 30000, output: 6000, hitRatePct: 70, allDay: true, dailyStart: '00:00', dailyEnd: '24:00',
       startDate: '2026-12-16', endDate: null, status: 'active', allowBorrow: false, demandId: null,
       version: 1, createdAt: '2026-12-16T11:10:00+08:00', updatedAt: '2026-12-16T11:10:00+08:00',
@@ -358,8 +384,8 @@ function buildOpsSeed(): V3State {
     { id: 'PV-S02-1', serviceId: 'S02', version: 1, policy: { type: 'pinned', weights: {}, pinnedLineId: 'L03', version: 1 }, effectiveFrom: '2026-12-16T09:30:00+08:00', createdBy: '系统初始化', note: '指定产线 L03' },
   ];
 
-  const sample = (id: string, appId: string, serviceId: string, lineId: string, accepted: number, success: number, input: number, hit: number, output: number): RequestRecord => ({
-    id, requestNo: `SAMPLE-${id}`, traceId: `TRACE-${id}`, appId, serviceId, lineId, endpointId: `EP-${lineId}`, endpointUrl: `mock://endpoint/${lineId}`,
+  const sample = (id: string, dept: string, serviceId: string, lineId: string, accepted: number, success: number, input: number, hit: number, output: number): RequestRecord => ({
+    id, requestNo: `SAMPLE-${id}`, traceId: `TRACE-${id}`, appId: '', dept, serviceId, lineId, endpointId: `EP-${lineId}`, endpointUrl: `mock://endpoint/${lineId}`,
     keyTail: 'sample', timestamp: `${YDAY}T12:00:00+08:00`, status: 'success', inputTokens: input, hitTokens: hit, outputTokens: output,
     usageKnown: true, firstTokenLatencyMs: 180, durationMs: 2400, policyVersion: 1, policyType: serviceId === 'S02' ? 'pinned' : 'capacity',
     routeBasis: '昨日汇总样本（已计入汇总）', authInfo: '汇总样本鉴权通过', isSample: true, inAggregate: true,
@@ -367,22 +393,23 @@ function buildOpsSeed(): V3State {
   });
 
   const requests: RequestRecord[] = [
-    sample('SA01S01', 'A01', 'S01', 'L01', 400000, 399920, 2_500_000_000, 1_750_000_000, 500_000_000),
-    sample('SA02S01', 'A02', 'S01', 'L02', 250000, 249950, 1_500_000_000, 1_050_000_000, 300_000_000),
-    sample('SA03S01', 'A03', 'S01', 'L02', 150000, 149970, 1_000_000_000, 700_000_000, 200_000_000),
-    sample('SA03S02', 'A03', 'S02', 'L03', 200000, 199960, 2_200_000_000, 1_540_000_000, 440_000_000),
+    sample('SA01S01', '客服部', 'S01', 'L01', 400000, 399920, 2_500_000_000, 1_750_000_000, 500_000_000),
+    sample('SA02S01', '产品部', 'S01', 'L02', 250000, 249950, 1_500_000_000, 1_050_000_000, 300_000_000),
+    sample('SA03S01', '办公室', 'S01', 'L02', 150000, 149970, 1_000_000_000, 700_000_000, 200_000_000),
+    sample('SA03S02', '办公室', 'S02', 'L03', 200000, 199960, 2_200_000_000, 1_540_000_000, 440_000_000),
   ];
 
   const borrows: BorrowRecord[] = [
     {
-      id: 'BR-01', lenderAppId: 'A01', lenderGuaranteeId: 'G-01', borrowerAppId: 'A03', borrowerGrantId: 'GR-A03-S01',
+      id: 'BR-01', lenderAppId: 'A01', lenderDept: '客服部', lenderGuaranteeId: 'G-01', borrowerAppId: 'A03', borrowerDept: '办公室', borrowerGrantId: 'GR-A03-S01',
       serviceId: 'S01', input: 10000, output: 2000, startedAt: '2027-01-02T07:00:00+08:00',
       status: 'active', reclaimStartedAt: null, returnedInput: 0, returnedOutput: 0, returnedAt: null,
     },
   ];
 
+  const imageVersions = deepClone(IMAGE_PRESETS);
   return {
-    version: 1,
+    version: 2,
     scenario: 'ops',
     clock: CLOCK_START,
     factory,
@@ -392,7 +419,9 @@ function buildOpsSeed(): V3State {
     groups,
     models,
     recipes,
-    recipeTemplates: RECIPE_TEMPLATES,
+    recipeTemplates: deepClone(RECIPE_TEMPLATES),
+    imageVersions,
+    images: deepClone(imageVersions),
     baselines,
     lines,
     services,
@@ -405,14 +434,14 @@ function buildOpsSeed(): V3State {
     lineBindings,
     policyVersions,
     borrows,
-    realtimeUsage: { A01: { input: 20000, output: 4000, updatedAt: CLOCK_START } },
+    realtimeUsage: { '客服部': { input: 20000, output: 4000, updatedAt: CLOCK_START }, A01: { input: 20000, output: 4000, updatedAt: CLOCK_START } },
     faults: { l02Fault: false, weightUnreachable: false, warmupFail: false, endpointFail: false, guaranteeRecover: false },
     alerts: [],
     users: USERS,
     audit: [
       { id: 'AUD-SEED-1', at: T0, actor: '系统初始化', actorRole: '系统', action: 'seed', actionLabel: '初始化运行中工厂', objectType: 'factory', objectId: 'F01', objectName: '杭州一厂', result: 'ok' },
       { id: 'AUD-SEED-2', at: '2026-12-16T09:00:00+08:00', actor: '综合操作员', actorRole: '管理员', action: 'service.publish', actionLabel: '发布模型服务', objectType: 'service', objectId: 'S01', objectName: 'qwen3-32b', result: 'ok' },
-      { id: 'AUD-SEED-3', at: '2026-12-16T11:00:00+08:00', actor: '综合操作员', actorRole: '管理员', action: 'guarantee.create', actionLabel: '开通应用保障', objectType: 'guarantee', objectId: 'G-01', objectName: 'A01 智能客服 · S01 保障', result: 'ok' },
+      { id: 'AUD-SEED-3', at: '2026-12-16T11:00:00+08:00', actor: '综合操作员', actorRole: '管理员', action: 'guarantee.create', actionLabel: '开通部门保障', objectType: 'guarantee', objectId: 'G-01', objectName: '客服部 · S01 保障', result: 'ok' },
     ],
     tasks: [],
     usageDays: {
@@ -420,10 +449,10 @@ function buildOpsSeed(): V3State {
         day: YDAY,
         simulated: false,
         rows: [
-          { appId: 'A01', serviceId: 'S01', accepted: 400000, success: 399920, input: 2_500_000_000, hit: 1_750_000_000, output: 500_000_000 },
-          { appId: 'A02', serviceId: 'S01', accepted: 250000, success: 249950, input: 1_500_000_000, hit: 1_050_000_000, output: 300_000_000 },
-          { appId: 'A03', serviceId: 'S01', accepted: 150000, success: 149970, input: 1_000_000_000, hit: 700_000_000, output: 200_000_000 },
-          { appId: 'A03', serviceId: 'S02', accepted: 200000, success: 199960, input: 2_200_000_000, hit: 1_540_000_000, output: 440_000_000 },
+          { appId: '', dept: '客服部', serviceId: 'S01', accepted: 400000, success: 399920, input: 2_500_000_000, hit: 1_750_000_000, output: 500_000_000 },
+          { appId: '', dept: '产品部', serviceId: 'S01', accepted: 250000, success: 249950, input: 1_500_000_000, hit: 1_050_000_000, output: 300_000_000 },
+          { appId: '', dept: '办公室', serviceId: 'S01', accepted: 150000, success: 149970, input: 1_000_000_000, hit: 700_000_000, output: 200_000_000 },
+          { appId: '', dept: '办公室', serviceId: 'S02', accepted: 200000, success: 199960, input: 2_200_000_000, hit: 1_540_000_000, output: 440_000_000 },
         ],
       },
     },
@@ -440,14 +469,15 @@ function buildOpsSeed(): V3State {
     config: { extensionEfficiency: 1, sampleRequest: { inputTokens: 1000, hitTokens: 700, outputTokens: 200 } },
     guide: { open: true, dismissed: false, completed: {}, manualClosedScript: null },
     routeCursors: {},
-    seq: { request: 0, task: 0, alert: 0, demand: 0, recipe: 0, baseline: 0, line: 0, service: 0, app: 0, grant: 0, guarantee: 0, audit: 0, center: 0, node: 0, cluster: 0, group: 0, model: 0, user: 0, key: 0 },
+    seq: { request: 0, task: 0, alert: 0, demand: 0, recipe: 0, baseline: 0, line: 0, service: 0, app: 0, grant: 0, guarantee: 0, audit: 0, center: 0, node: 0, cluster: 0, group: 0, model: 0, user: 0, key: 0, imageVersion: 2 },
     updatedAt: CLOCK_START,
   };
 }
 
 function buildFreshSeed(): V3State {
+  const imageVersions = deepClone(IMAGE_PRESETS);
   return {
-    version: 1,
+    version: 2,
     scenario: 'fresh',
     clock: CLOCK_START,
     factory: null,
@@ -457,7 +487,9 @@ function buildFreshSeed(): V3State {
     groups: [],
     models: [],
     recipes: [],
-    recipeTemplates: RECIPE_TEMPLATES,
+    recipeTemplates: deepClone(RECIPE_TEMPLATES),
+    imageVersions,
+    images: deepClone(imageVersions),
     baselines: [],
     lines: [],
     services: [],
@@ -492,7 +524,7 @@ function buildFreshSeed(): V3State {
     config: { extensionEfficiency: 1, sampleRequest: { inputTokens: 1000, hitTokens: 700, outputTokens: 200 } },
     guide: { open: true, dismissed: false, completed: {}, manualClosedScript: null },
     routeCursors: {},
-    seq: { request: 0, task: 0, alert: 0, demand: 0, recipe: 0, baseline: 0, line: 0, service: 0, app: 0, grant: 0, guarantee: 0, audit: 0, center: 0, node: 0, cluster: 0, group: 0, model: 0, user: 0, key: 0 },
+    seq: { request: 0, task: 0, alert: 0, demand: 0, recipe: 0, baseline: 0, line: 0, service: 0, app: 0, grant: 0, guarantee: 0, audit: 0, center: 0, node: 0, cluster: 0, group: 0, model: 0, user: 0, key: 0, imageVersion: 2 },
     updatedAt: CLOCK_START,
   };
 }

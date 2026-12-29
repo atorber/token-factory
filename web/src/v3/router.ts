@@ -1,6 +1,7 @@
 import type { Identity, V3State } from './mock/types';
 import { PAGE_BY_PATH, PAGE_META, basePath, type PageMeta } from './nav';
-import { APP_OWNER_ALLOWED_PATHS, canAccessPath, defaultLandingPath, IDENTITY_META, appScopeIds, allowedServiceIds } from './permissions';
+import { APP_OWNER_ALLOWED_PATHS, canAccessPath, defaultLandingPath, IDENTITY_META, allowedServiceIds, deptScopeIds } from './permissions';
+import { deptForAppId, deptOfGrant, deptOfGuarantee, deptOfRequest, resolveDept } from './mock/depts';
 
 export interface RouteResolution {
   kind: 'page' | 'no_permission' | 'not_found';
@@ -99,6 +100,7 @@ const LEGACY_EXACT: Record<string, { target: string; notice?: string }> = {
   '/m1-capacity': { target: '/capacity/ledger' },
   '/prod-capacity': { target: '/capacity/ledger' },
   '/service-bindings': { target: '/services/bindings' },
+  '/service-apps': { target: '/services/bindings', notice: '业务应用入口已下线，已转到模型服务' },
   '/prod-realtime': { target: '/services/requests' },
   '/m3-trace': { target: '/services/requests' },
   '/dispatch-batch': { target: '/overview', notice: '批量入口已退出 V3.0 MVP，已跳转到生产总览。' },
@@ -138,13 +140,13 @@ export const OBJECT_TYPES: Record<string, { type: string; label: string; list: (
   '/compute/clusters': { type: 'cluster', label: '计算集群', list: (s) => s.clusters },
   '/compute/groups': { type: 'group', label: '资源组', list: (s) => s.groups },
   '/models/repository': { type: 'model', label: '模型', list: (s) => s.models },
+  '/models/images': { type: 'imageVersion', label: '推理镜像', list: (s) => s.imageVersions || [] },
   '/models/recipes': { type: 'recipe', label: '配方', list: (s) => s.recipes },
   '/models/baselines': { type: 'baseline', label: 'QA 基线', list: (s) => s.baselines },
   '/planning/demands': { type: 'demand', label: '生产需求', list: (s) => s.demands },
   '/capacity/ledger': { type: 'service', label: '模型服务', list: (s) => s.services },
   '/production-line/lines': { type: 'line', label: '产线', list: (s) => s.lines },
   '/services/bindings': { type: 'service', label: '模型服务', list: (s) => s.services },
-  '/services/apps': { type: 'app', label: '业务应用', list: (s) => s.apps },
   '/services/requests': { type: 'request', label: '请求', list: (s) => s.requests },
   '/system/users': { type: 'user', label: '用户', list: (s) => s.users },
   '/system/alerts': { type: 'alert', label: '告警', list: (s) => s.alerts },
@@ -152,10 +154,15 @@ export const OBJECT_TYPES: Record<string, { type: string; label: string; list: (
 
 function objectVisible(state: V3State, identity: Identity, type: string, id: string): boolean {
   if (identity === 'operator') return true;
-  if (type === 'app') return (appScopeIds(state, identity) || []).includes(id);
+  if (type === 'app') {
+    const app = state.apps.find((a) => a.id === id);
+    const depts = deptScopeIds(state, identity) || [];
+    return !!app && depts.includes(app.dept);
+  }
   if (type === 'request') {
     const r = state.requests.find((x) => x.id === id);
-    return !!r && (appScopeIds(state, identity) || []).includes(r.appId);
+    const depts = deptScopeIds(state, identity) || [];
+    return !!r && depts.includes(deptOfRequest(r, state.apps));
   }
   if (type === 'service') return (allowedServiceIds(state, identity) || []).includes(id);
   if (type === 'alert') return false;
@@ -175,6 +182,7 @@ function existsForType(state: V3State, type: string, id: string): boolean {
     case 'demand': return state.demands.some((x) => x.id === id);
     case 'line': return state.lines.some((x) => x.id === id);
     case 'service': return state.services.some((x) => x.id === id);
+    case 'imageVersion': return (state.imageVersions || []).some((x) => x.id === id);
     case 'app': return state.apps.some((x) => x.id === id);
     case 'request': return state.requests.some((x) => x.id === id);
     case 'user': return state.users.some((x) => x.id === id);
@@ -199,6 +207,53 @@ function joinPath(base: string, query: URLSearchParams): string {
 interface InternalResult extends RouteResolution {
   internalNotice?: string;
   internalTone?: 'ok' | 'err' | 'warn' | '';
+}
+
+export const LEGACY_APPS_NOTICE = '业务应用入口已下线，已转到模型服务';
+
+/** 旧业务应用入口安全跳转：能识别关联服务且当前身份有权访问时带 ?service=，否则回模型服务列表/允许落地页/无权限提示。 */
+function resolveLegacyApps(state: V3State, identity: Identity, pathname: string, query: URLSearchParams, depth: number): InternalResult {
+  const segs = pathname.split('/').filter(Boolean);
+  const extra = segs.slice(2);
+  const rawApp = query.get('app') || query.get('id') || (extra.length ? extra[extra.length - 1] : '');
+  let serviceId: string | null = null;
+  if (rawApp) {
+    if (state.services.some((s) => s.id === rawApp)) {
+      serviceId = rawApp;
+    } else {
+      const dept = resolveDept(rawApp, state.apps);
+      const nowMs = Date.parse(state.clock);
+      const grant = state.grants.find((g) => g.status === 'active'
+        && (g.appId === rawApp || deptOfGrant(g, state.apps) === dept)
+        && Date.parse(g.validFrom) <= nowMs && (!g.validTo || Date.parse(g.validTo) >= nowMs));
+      const guar = state.guarantees.find((g) => g.status === 'active' && (g.appId === rawApp || deptOfGuarantee(g, state.apps) === dept));
+      if (grant?.serviceId) serviceId = grant.serviceId;
+      else if (guar?.serviceId) serviceId = guar.serviceId;
+      else if (dept !== '未分配部门') {
+        const dg = state.grants.find((g) => g.status === 'active' && deptOfGrant(g, state.apps) === dept && state.services.some((s) => s.id === g.serviceId));
+        if (dg) serviceId = dg.serviceId;
+      }
+    }
+  }
+  if (!canAccessPath(state, identity, '/services/bindings')) {
+    const landing = defaultLandingPath(identity);
+    if (landing !== '/services/bindings' && canAccessPath(state, identity, landing)) {
+      const res = resolveInternal(state, identity, landing, new URLSearchParams(), depth + 1);
+      return { ...res, redirectTo: res.fullPath, notice: LEGACY_APPS_NOTICE, noticeTone: 'warn' };
+    }
+    const full = '/services/bindings';
+    return {
+      kind: 'no_permission', page: PAGE_BY_PATH[full] || null, path: full,
+      query: new URLSearchParams(), fullPath: full, forbiddenPath: full,
+      notice: LEGACY_APPS_NOTICE, noticeTone: 'warn',
+    };
+  }
+  const q = new URLSearchParams();
+  const allowed = allowedServiceIds(state, identity);
+  const canSee = !!serviceId && (identity === 'operator' || (allowed || []).includes(serviceId)) && state.services.some((s) => s.id === serviceId);
+  if (canSee && serviceId) q.set('service', serviceId);
+  const res = resolveInternal(state, identity, '/services/bindings', q, depth + 1);
+  return { ...res, redirectTo: joinPath('/services/bindings', q), notice: LEGACY_APPS_NOTICE, noticeTone: 'warn' };
 }
 
 export function resolveRoute(state: V3State, identity: Identity, rawPathname: string, rawSearch: string): RouteResolution {
@@ -226,6 +281,18 @@ function resolveInternal(
   let targetPath: string | null = null;
   let targetQuery = new URLSearchParams(query.toString());
   let explicitRedirect = false;
+
+  // 0. 已下线的业务应用入口（含 /services/apps/...、?app=A01、?id=A01 等）安全重定向
+  if (pathname === '/services/apps' || pathname.startsWith('/services/apps/')) {
+    if (depth > 4) {
+      return {
+        kind: 'no_permission', page: PAGE_BY_PATH['/services/bindings'] || null, path: '/services/bindings',
+        query: new URLSearchParams(), fullPath: '/services/bindings', forbiddenPath: '/services/bindings',
+        notice: LEGACY_APPS_NOTICE, noticeTone: 'warn',
+      };
+    }
+    return resolveLegacyApps(state, identity, pathname, targetQuery, depth);
+  }
 
   // 1. 规范路径（含带对象 ID 的尾段）
   const exact = PAGE_BY_PATH[pathname];
@@ -287,6 +354,21 @@ function resolveInternal(
         fullPath: joinPath(pathname, targetQuery),
       };
     }
+  }
+
+  // 旧对象深链含 app 信息：安全降级为部门筛选并说明原因（请求记录/操作日志）
+  if ((targetPath === '/services/requests' || targetPath === '/system/audit') && targetQuery.get('app')) {
+    const appRef = targetQuery.get('app') || '';
+    const dept = resolveDept(appRef, state.apps);
+    targetQuery.delete('app');
+    if (dept && dept !== '未分配部门') {
+      if (!targetQuery.get('dept')) targetQuery.set('dept', dept);
+      notice = notice || `业务应用入口已下线，已按部门「${dept}」展示。`;
+    } else {
+      notice = notice || '业务应用入口已下线，已移除应用筛选条件。';
+    }
+    tone = 'warn';
+    explicitRedirect = true;
   }
 
   // 对象 ID 校验（?id= 或旧路径段）
