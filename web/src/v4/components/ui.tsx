@@ -1,6 +1,6 @@
 /**
- * V4 基线共享 UI 组件（契约冻结导出名，gg 可按原型升级视觉，但需保持导出名、props 兼容与 data-testid）。
- * 导出：PageHeader / Panel / Btn / Tabs / Badge / StatusBadge / Metric / Modal / EmptyState / Field
+ * V4 共享 UI 组件（保留基线全部导出名与 props 兼容，并扩展 ProgressBar / StateNotice / Drawer / ConfirmDialog / DataTable）。
+ * 基线导出：PageHeader / Panel / Btn / Tabs / Badge / StatusBadge / Metric / Modal / EmptyState / Field
  */
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { statusTone } from '../format';
@@ -19,8 +19,10 @@ export function PageHeader({ title, description, subtitle, actions, children, cl
     <header className={`v4-page-header ${className}`.trim()}>
       <div className="v4-page-header-main">
         <div className="v4-page-header-titles">
-          <h1 className="v4-page-title">{title}</h1>
-          {subtitle ? <div className="v4-page-subtitle">{subtitle}</div> : null}
+          <div className="v4-page-title-line">
+            <h1 className="v4-page-title">{title}</h1>
+            {subtitle ? <div className="v4-page-subtitle">{subtitle}</div> : null}
+          </div>
           {description ? <p className="v4-page-desc">{description}</p> : null}
         </div>
         {actions ? <div className="v4-page-actions">{actions}</div> : null}
@@ -85,6 +87,7 @@ export interface TabsItem {
   key: string;
   label: ReactNode;
   count?: number | string;
+  testId?: string;
 }
 
 export interface TabsProps {
@@ -92,18 +95,22 @@ export interface TabsProps {
   value: string;
   onChange: (key: string) => void;
   className?: string;
+  variant?: 'underline' | 'segmented';
 }
 
-export function Tabs({ items, value, onChange, className = '' }: TabsProps) {
+export function Tabs({ items, value, onChange, className = '', variant = 'underline' }: TabsProps) {
+  const cls = variant === 'segmented' ? 'v4-seg-tabs' : 'v4-tabs';
+  const itemCls = variant === 'segmented' ? 'v4-seg-tab' : 'v4-tab';
   return (
-    <div className={`v4-tabs ${className}`.trim()} role="tablist">
+    <div className={`${cls} ${className}`.trim()} role="tablist">
       {items.map((it) => (
         <button
           key={it.key}
           type="button"
           role="tab"
           aria-selected={value === it.key}
-          className={`v4-tab ${value === it.key ? 'is-active' : ''}`.trim()}
+          data-testid={it.testId}
+          className={`${itemCls} ${value === it.key ? 'is-active' : ''}`.trim()}
           onClick={() => onChange(it.key)}
         >
           <span>{it.label}</span>
@@ -137,11 +144,12 @@ export interface StatusBadgeProps {
   label?: ReactNode;
   tone?: BadgeTone;
   className?: string;
+  dot?: boolean;
 }
 
-export function StatusBadge({ status, label, tone, className = '' }: StatusBadgeProps) {
+export function StatusBadge({ status, label, tone, className = '', dot = true }: StatusBadgeProps) {
   return (
-    <Badge tone={tone || statusTone(status)} className={className} dot>
+    <Badge tone={tone || statusTone(status)} className={className} dot={dot}>
       {label ?? status}
     </Badge>
   );
@@ -269,6 +277,203 @@ export function Field({ label, hint, error, required, htmlFor, children, classNa
       ) : null}
       <div className="v4-field-control">{children}</div>
       {error ? <div className="v4-field-error">{error}</div> : hint ? <div className="v4-field-hint">{hint}</div> : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 扩展组件：ProgressBar / StateNotice / Drawer / ConfirmDialog / Table */
+/* ------------------------------------------------------------------ */
+
+export interface ProgressBarProps {
+  value: number | null | undefined;
+  color?: string;
+  height?: number;
+  className?: string;
+  label?: string;
+}
+
+export function ProgressBar({ value, color = '#4e8bfa', height = 5, className = '', label }: ProgressBarProps) {
+  const pct = value == null || !Number.isFinite(value) ? 0 : Math.max(0, Math.min(100, value));
+  return (
+    <div
+      className={`v4-bar ${className}`.trim()}
+      style={{ height }}
+      role="progressbar"
+      aria-valuenow={Math.round(pct)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={label}
+    >
+      <i style={{ width: `${pct}%`, background: color }} />
+    </div>
+  );
+}
+
+export type StateNoticeKind = 'empty' | 'no-permission' | 'missing' | 'error';
+
+export interface StateNoticeProps {
+  kind: StateNoticeKind;
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  testId?: string;
+  compact?: boolean;
+}
+
+export function StateNotice({ kind, title, description, action, testId, compact = false }: StateNoticeProps) {
+  const tone = kind === 'error' ? 'red' : kind === 'no-permission' ? 'amber' : 'gray';
+  const tag = kind === 'empty' ? '无记录' : kind === 'no-permission' ? '无权限' : kind === 'missing' ? '缺测' : '异常';
+  return (
+    <div className={`v4-state-notice ${compact ? 'is-compact' : ''} is-${kind}`.trim()} data-testid={testId}>
+      <Badge tone={tone}>{tag}</Badge>
+      <div className="v4-state-notice-body">
+        <div className="v4-state-notice-title">{title}</div>
+        {description ? <div className="v4-state-notice-desc">{description}</div> : null}
+      </div>
+      {action ? <div className="v4-state-notice-action">{action}</div> : null}
+    </div>
+  );
+}
+
+export interface DrawerProps {
+  open: boolean;
+  title?: ReactNode;
+  onClose?: () => void;
+  children?: ReactNode;
+  footer?: ReactNode;
+  width?: number;
+  testId?: string;
+}
+
+export function Drawer({ open, title, onClose, children, footer, width = 480, testId }: DrawerProps) {
+  useEffect(() => {
+    if (!open || !onClose) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="v4-drawer-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+      <aside className="v4-drawer" role="dialog" aria-modal="true" style={{ maxWidth: width }} data-testid={testId}>
+        <div className="v4-drawer-head">
+          <div className="v4-modal-title">{title}</div>
+          {onClose ? (
+            <button type="button" className="v4-modal-close" onClick={onClose} aria-label="关闭">
+              ×
+            </button>
+          ) : null}
+        </div>
+        <div className="v4-drawer-body">{children}</div>
+        {footer ? <div className="v4-drawer-foot">{footer}</div> : null}
+      </aside>
+    </div>
+  );
+}
+
+export interface ConfirmDialogProps {
+  open: boolean;
+  title: ReactNode;
+  description?: ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  testId?: string;
+  confirmTestId?: string;
+  cancelTestId?: string;
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = '确认',
+  cancelLabel = '取消',
+  danger = false,
+  onConfirm,
+  onCancel,
+  testId,
+  confirmTestId,
+  cancelTestId,
+}: ConfirmDialogProps) {
+  return (
+    <Modal
+      open={open}
+      title={title}
+      onClose={onCancel}
+      testId={testId}
+      width={460}
+      footer={
+        <>
+          <Btn data-testid={cancelTestId} onClick={onCancel}>
+            {cancelLabel}
+          </Btn>
+          <Btn variant={danger ? 'danger' : 'primary'} data-testid={confirmTestId} onClick={onConfirm}>
+            {confirmLabel}
+          </Btn>
+        </>
+      }
+    >
+      {description ? <div className="v4-confirm-desc">{description}</div> : null}
+    </Modal>
+  );
+}
+
+export interface DataTableColumn<T> {
+  key: string;
+  header: ReactNode;
+  align?: 'left' | 'right' | 'center';
+  width?: string | number;
+  render: (row: T) => ReactNode;
+}
+
+export interface DataTableProps<T> {
+  columns: DataTableColumn<T>[];
+  rows: T[];
+  rowKey: (row: T) => string;
+  onRowClick?: (row: T) => void;
+  empty?: ReactNode;
+  className?: string;
+  testId?: string;
+}
+
+export function DataTable<T>({ columns, rows, rowKey, onRowClick, empty, className = '', testId }: DataTableProps<T>) {
+  if (rows.length === 0 && empty) {
+    return <div data-testid={testId}>{empty}</div>;
+  }
+  return (
+    <div className={`v4-table-scroll ${className}`.trim()} data-testid={testId}>
+      <table className="v4-compact-table">
+        <thead>
+          <tr>
+            {columns.map((c) => (
+              <th key={c.key} style={{ textAlign: c.align || 'left', width: c.width }}>
+                {c.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={rowKey(row)}
+              className={onRowClick ? 'is-clickable' : undefined}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+            >
+              {columns.map((c) => (
+                <td key={c.key} style={{ textAlign: c.align || 'left' }}>
+                  {c.render(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
