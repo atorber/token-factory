@@ -76,6 +76,10 @@ func (s *Service) preview(st *state, req PlacementPreviewReq) *PreviewResult {
 		res.Conflicts = append(res.Conflicts, Conflict{Code: v21.CodeNotEligible, Reason: "专属资源不借他租户"})
 		return res
 	}
+	if c := st.Clusters[g.ClusterID]; c != nil && c.EmergencyCordoned {
+		res.Conflicts = append(res.Conflicts, Conflict{Code: v21.CodeNotEligible, Reason: "集群已紧急封锁，禁止新增分配"})
+		return res
+	}
 	avail := s.groupAvailable(st, req.ClusterGroupID)
 	byNode := s.groupByNode(st, g.ClusterID, avail, req.Machine)
 
@@ -155,6 +159,9 @@ func (s *Service) groupByNode(st *state, clusterID string, avail []string, machi
 		if n := st.Nodes[m.NodeID]; n != nil && machine != "" && n.Machine != machine {
 			continue
 		}
+		if m.Cordoned || st.QuarantinedNodes[m.NodeID] != "" {
+			continue
+		}
 		var cards []string
 		for _, d := range m.Cards {
 			if availSet[d] {
@@ -192,12 +199,21 @@ func (s *Service) ReservePlacement(req PlacementPreviewReq) ([]*Placement, *Prev
 		now := s.now()
 		for _, sug := range pres.Suggestions {
 			pid := idAlloc(st, "plc")
+			var leaseIDs []string
+			if s.leaseFeed != nil {
+				lids, lerr := s.leaseFeed.NodeLeaseRefs(sug.DeviceIDs)
+				if lerr != nil {
+					return &ClusterError{Code: v21.CodeUnavailable, Message: "租约核对失败: " + lerr.Error()}
+				}
+				leaseIDs = lids
+			}
 			p := &Placement{
 				Placement: v21.Placement{
 					Metadata:        v21.Metadata{ID: pid, FactoryID: s.factoryID, Revision: 1, CreatedAt: now, UpdatedAt: now},
 					ResourceGroupID: sug.Role,
 					ClusterGroupID:  req.ClusterGroupID,
 					DeviceIDs:       append([]string{}, sug.DeviceIDs...),
+					LeaseIDs:        leaseIDs,
 					AllocationID:    "alloc-" + pid,
 					Generation:      1,
 					State:           v21.PlacementOccupied,

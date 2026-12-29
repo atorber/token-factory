@@ -51,6 +51,31 @@ func (s *Service) NodeHealth(nodeID string) string {
 	return b.Health
 }
 
+// NodeSchedState returns the scheduling axis of a node's binding.
+func (s *Service) NodeSchedState(nodeID string) string {
+	b := s.GetBinding(nodeID)
+	if b == nil {
+		return v21.SchedDisabled
+	}
+	if b.SchedState != "" {
+		return b.SchedState
+	}
+	if b.effective() && b.Health == v21.HealthHealthy {
+		return v21.SchedEnabled
+	}
+	return v21.SchedDisabled
+}
+
+// RevokeAgent idempotently revokes a node's agent binding (satisfies
+// clusters.AgentRevoker for V21-20 decommission).
+func (s *Service) RevokeAgent(nodeID, reason string) error {
+	b := s.GetBinding(nodeID)
+	if b == nil || b.State == v21.TakeoverRevoked {
+		return nil
+	}
+	return s.Revoke(nodeID, reason)
+}
+
 // Heartbeat applies a liveness pulse with generation/sequence rules:
 //   - a stale (older) generation is audit-only and MUST NOT change current state;
 //   - an out-of-order (older) sequence is audit-only;
@@ -59,7 +84,8 @@ func (s *Service) NodeHealth(nodeID string) string {
 //   - a revoked binding rejects immediately (revocation is immediate).
 func (s *Service) Heartbeat(nodeID string, hb Heartbeat) error {
 	now := s.now()
-	return s.store.Update(func(st *state) error {
+	var recovered bool
+	err := s.store.Update(func(st *state) error {
 		b := st.Bindings[nodeID]
 		if b == nil {
 			return &AgentError{Code: v21.CodeNotFound, Message: "节点未纳管: " + nodeID}
@@ -80,14 +106,25 @@ func (s *Service) Heartbeat(nodeID string, hb Heartbeat) error {
 			b.Audit = append(b.Audit, AuditNote{At: now, Generation: hb.Generation, Seq: hb.Seq, Kind: "out_of_order", Message: "乱序心跳，仅留审计"})
 			return nil // audit only
 		}
+		wasLost := b.Health == v21.HealthUnknown
 		b.LastSeen = now
 		b.LastSeq = hb.Seq
 		b.Version = hb.AgentVersion
 		b.Missed = 0
 		b.Health = v21.HealthHealthy
+		if b.SchedState == "" {
+			b.SchedState = v21.SchedEnabled
+		}
 		b.UpdatedAt = now
+		if wasLost {
+			recovered = true
+		}
 		return nil
 	})
+	if err == nil && recovered && s.healthSink != nil {
+		s.healthSink(nodeID, false, v21.HealthHealthy)
+	}
+	return err
 }
 
 // Tick runs the missed-heartbeat detector: a managed binding whose lastSeen is
@@ -98,7 +135,8 @@ func (s *Service) Tick() error {
 	now := s.now()
 	nowTs, _ := time.Parse(time.RFC3339, now)
 	window := time.Duration(s.hb.IntervalSec) * time.Second
-	return s.store.Update(func(st *state) error {
+	var newlyLost []string
+	err := s.store.Update(func(st *state) error {
 		for _, b := range st.Bindings {
 			if b.State != v21.TakeoverManaged || b.cert.Revoked {
 				continue
@@ -117,17 +155,24 @@ func (s *Service) Tick() error {
 				if b.Health != v21.HealthUnknown {
 					b.Health = v21.HealthUnknown
 					b.Audit = append(b.Audit, AuditNote{At: now, Generation: b.Generation, Kind: "lost", Message: "连续心跳缺失，标记失联"})
+					newlyLost = append(newlyLost, b.NodeID)
 				}
 			}
 		}
 		return nil
 	})
+	if err == nil && s.healthSink != nil {
+		for _, nid := range newlyLost {
+			s.healthSink(nid, true, v21.HealthUnknown)
+		}
+	}
+	return err
 }
 
 // MarkLost forcibly marks a node lost without waiting the window (tests/injection).
 func (s *Service) MarkLost(nodeID string, missed int) error {
 	now := s.now()
-	return s.store.Update(func(st *state) error {
+	err := s.store.Update(func(st *state) error {
 		b := st.Bindings[nodeID]
 		if b == nil {
 			return &AgentError{Code: v21.CodeNotFound, Message: "节点未纳管: " + nodeID}
@@ -137,6 +182,10 @@ func (s *Service) MarkLost(nodeID string, missed int) error {
 		b.Audit = append(b.Audit, AuditNote{At: now, Generation: b.Generation, Kind: "lost", Message: "标记失联"})
 		return nil
 	})
+	if err == nil && s.healthSink != nil {
+		s.healthSink(nodeID, true, v21.HealthUnknown)
+	}
+	return err
 }
 
 // Renew rotates the agent certificate before expiry. The new cert binds the
@@ -221,19 +270,62 @@ func (s *Service) Report(nodeID string, rr ReportResult) error {
 			return nil // audit only
 		}
 		for _, op := range st.Operations {
+			if rr.OperationID != "" && op.ID != rr.OperationID {
+				continue
+			}
+			updated := false
 			for _, c := range op.Children {
 				if c.Target == nodeID && c.Step == rr.Step && (c.Status == v21.OpRunning || c.Status == v21.OpQueued) {
+					if rr.Generation < c.DesiredGeneration {
+						b.Audit = append(b.Audit, AuditNote{At: now, Generation: rr.Generation, Kind: "stale_generation", Message: "报告代次低于任务期望代次，仅留审计"})
+						continue
+					}
+					rc := ExternalReceipt{
+						StepKey:    StepKeyOf(c),
+						Executed:   true,
+						OK:         rr.OK,
+						ErrorCode:  rr.ErrorCode,
+						Evidence:   sanitizeEvidence(rr.Evidence),
+						ReceivedAt: now,
+					}
+					c.Receipt = toDesensitizedReceipt(rc)
+					c.CompletedAt = now
 					if rr.OK {
 						c.Status = v21.OpSucceeded
+						c.ErrorCode = ""
+						c.ErrorMessage = ""
+						c.NextAction = "none"
+						s.reflectNodeEffect(st, op, c, now)
 					} else {
 						c.Status = v21.OpFailed
 						c.ErrorCode = rr.ErrorCode
+						c.ErrorMessage = "Agent 上报步骤失败，可单独重试"
+						c.NextAction = "retry"
 					}
 					c.UpdatedAt = now
+					c.Timeline = append(c.Timeline, StepEvent{
+						At:          now,
+						Status:      c.Status,
+						Step:        c.Step,
+						Attempt:     c.Attempt,
+						ErrorCode:   c.ErrorCode,
+						ExternalRef: c.ExternalRef,
+						Message:     "Agent 上报结果",
+					})
+					updated = true
 				}
 			}
+			if updated {
+				op.Revision++
+				op.UpdatedAt = now
+				recomputeOpStatus(st, op.ID)
+				appendEvent(st, s.factoryID, opEventType(op.Status), op.ID, op.Revision, nodeID, "", now, map[string]any{
+					"status": op.Status,
+					"step":   rr.Step,
+					"source": "agent_report",
+				})
+			}
 		}
-		recomputeOpStatus(st, "")
 		return nil
 	})
 }
@@ -250,8 +342,15 @@ func (s *Service) Revoke(nodeID, reason string) error {
 		b.State = v21.TakeoverRevoked
 		b.cert.Revoked = true
 		b.Health = v21.HealthUnknown
+		b.SchedState = v21.SchedDisabled
 		b.UpdatedAt = now
+		b.Revision++
 		b.Audit = append(b.Audit, AuditNote{At: now, Generation: b.Generation, Kind: "revoke", Message: reason})
+		appendEvent(st, s.factoryID, v21.EventAgentRevoked, nodeID, b.Revision, "system", reason, now, map[string]any{
+			"nodeId":     nodeID,
+			"generation": b.Generation,
+			"reason":     reason,
+		})
 		return nil
 	})
 }

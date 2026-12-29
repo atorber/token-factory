@@ -1,14 +1,19 @@
 package clusters
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
+	"strings"
 
 	"token-factory/internal/v21"
 )
 
 // Register mounts the clusters management surface (05 §4): compute clusters,
-// cluster groups and the placement preview/reserve/confirm/release entrypoint.
+// cluster groups, V21-19 impact/cordon, V21-20 decommission/receipt/billing-handoff,
+// and the placement preview/reserve/confirm/release entrypoint.
 func (s *Service) Register(mux *http.ServeMux) {
 	// compute clusters
 	mux.HandleFunc("POST /api/v2/compute-clusters", s.handleCreateCluster)
@@ -21,7 +26,17 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/compute-clusters/{id}/retire", s.handleRetireCluster)
 	mux.HandleFunc("POST /api/v2/compute-clusters/{id}/reconcile", s.handleReconcileCluster)
 	mux.HandleFunc("POST /api/v2/compute-clusters/{id}/preview-impact", s.handlePreviewImpact)
+	mux.HandleFunc("POST /api/v2/compute-clusters/{id}/cordon", s.handleCordonCluster)
+	mux.HandleFunc("POST /api/v2/compute-clusters/{id}/uncordon", s.handleUncordonCluster)
 	mux.HandleFunc("POST /api/v2/compute-clusters/{id}/detect-drift", s.handleDetectDrift)
+	mux.HandleFunc("GET /api/v2/compute-clusters/{id}/billing-events", s.handleListBillingEvents)
+	// V21-20 decommission / return workflow
+	mux.HandleFunc("POST /api/v2/compute-clusters/{id}/decommissions", s.handleStartDecommission)
+	mux.HandleFunc("GET /api/v2/compute-clusters/{id}/decommissions", s.handleListDecommissions)
+	mux.HandleFunc("GET /api/v2/decommissions/{did}", s.handleGetDecommission)
+	mux.HandleFunc("POST /api/v2/decommissions/{did}/receipt", s.handleSubmitReturnReceipt)
+	mux.HandleFunc("POST /api/v2/decommissions/{did}/reconcile", s.handleReconcileDecommission)
+	mux.HandleFunc("GET /api/v2/decommissions/{did}/billing-handoff", s.handleGetBillingHandoff)
 	// cluster groups
 	mux.HandleFunc("POST /api/v2/cluster-groups", s.handleCreateGroup)
 	mux.HandleFunc("GET /api/v2/cluster-groups", s.handleListGroups)
@@ -190,10 +205,203 @@ func (s *Service) handlePreviewImpact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Action string `json:"action"`
+		Action       string `json:"action"`
+		TargetNodeID string `json:"targetNodeId"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	writeJSON(w, http.StatusOK, s.PreviewImpact(r.PathValue("id"), body.Action))
+	writeJSON(w, http.StatusOK, s.PreviewImpactForNode(r.PathValue("id"), body.TargetNodeID, body.Action))
+}
+
+func (s *Service) handleCordonCluster(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(r, "cluster.manage"); !ok {
+		writeAPIErr(w, http.StatusUnauthorized, v21.CodeUnauthenticated, "未登录或无集群管理权限")
+		return
+	}
+	var body struct {
+		TargetNodeID string `json:"targetNodeId"`
+		Reason       string `json:"reason"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	res, err := s.EmergencyCordon(r.PathValue("id"), body.TargetNodeID, body.Reason)
+	if err != nil {
+		writeClustersErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleUncordonCluster(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(r, "cluster.manage"); !ok {
+		writeAPIErr(w, http.StatusUnauthorized, v21.CodeUnauthenticated, "未登录或无集群管理权限")
+		return
+	}
+	var body struct {
+		TargetNodeID string `json:"targetNodeId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	res, err := s.Uncordon(r.PathValue("id"), body.TargetNodeID)
+	if err != nil {
+		writeClustersErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleListBillingEvents(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(r, "cluster.read"); !ok {
+		writeAPIErr(w, http.StatusUnauthorized, v21.CodeUnauthenticated, "未登录或无集群查看权限")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": s.BillingHandoffs(r.PathValue("id"))})
+}
+
+func clustersDigest(method, path string, raw []byte) string {
+	h := sha256.New()
+	h.Write([]byte(method))
+	h.Write([]byte("|"))
+	h.Write([]byte(path))
+	h.Write([]byte("|"))
+	h.Write(raw)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (s *Service) handleStartDecommission(w http.ResponseWriter, r *http.Request) {
+	subject, ok := s.authorize(r, "cluster.manage")
+	if !ok {
+		writeAPIErr(w, http.StatusUnauthorized, v21.CodeUnauthenticated, "未登录或无集群管理权限")
+		return
+	}
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeAPIErr(w, http.StatusUnprocessableEntity, v21.CodeInvalidArgument, "读取请求体失败")
+		return
+	}
+	idempKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	idempMapKey := s.factoryID + "|" + subject + "|POST|" + r.URL.Path + "|" + idempKey
+	digest := clustersDigest(r.Method, r.URL.Path, raw)
+	if idempKey != "" {
+		var cached IdempRecord
+		var found bool
+		s.store.View(func(st *state) {
+			cached, found = st.Idempotency[idempMapKey]
+		})
+		if found {
+			if cached.Digest != digest {
+				writeAPIErr(w, http.StatusConflict, v21.CodeIdempotencyConflict, "Idempotency-Key 冲突：同键异参")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(cached.Status)
+			_, _ = w.Write(cached.Body)
+			return
+		}
+	}
+	var req StartDecommissionReq
+	if err := json.Unmarshal(raw, &req); err != nil {
+		writeAPIErr(w, http.StatusUnprocessableEntity, v21.CodeInvalidArgument, "请求参数格式错误")
+		return
+	}
+	req.ClusterID = r.PathValue("id")
+	d, err := s.StartDecommission(req)
+	if err != nil {
+		writeClustersErr(w, err)
+		return
+	}
+	status := http.StatusOK
+	if d.Status == DecommReconcile {
+		status = http.StatusAccepted
+	}
+	encoded, _ := json.Marshal(d)
+	if idempKey != "" {
+		_ = s.store.Update(func(st *state) error {
+			st.Idempotency[idempMapKey] = IdempRecord{Digest: digest, Status: status, Body: encoded, CreatedAt: s.now()}
+			return nil
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(encoded)
+}
+
+func (s *Service) handleListDecommissions(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(r, "cluster.read"); !ok {
+		writeAPIErr(w, http.StatusUnauthorized, v21.CodeUnauthenticated, "未登录或无集群查看权限")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": s.ListDecommissions(r.PathValue("id"))})
+}
+
+func (s *Service) handleGetDecommission(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(r, "cluster.read"); !ok {
+		writeAPIErr(w, http.StatusUnauthorized, v21.CodeUnauthenticated, "未登录或无集群查看权限")
+		return
+	}
+	d := s.GetDecommission(r.PathValue("did"))
+	if d == nil {
+		writeAPIErr(w, http.StatusNotFound, v21.CodeNotFound, "退租流程不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Service) handleSubmitReturnReceipt(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(r, "cluster.manage"); !ok {
+		writeAPIErr(w, http.StatusUnauthorized, v21.CodeUnauthenticated, "未登录或无集群管理权限")
+		return
+	}
+	var req SubmitReceiptReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeAPIErr(w, http.StatusUnprocessableEntity, v21.CodeInvalidArgument, "请求参数格式错误")
+		return
+	}
+	req.DecommissionID = r.PathValue("did")
+	res, err := s.SubmitReturnReceipt(req)
+	if err != nil {
+		if ce, ok := err.(*ClusterError); ok && ce.Code == codeDuplicate && res != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"code":           codeDuplicate,
+				"message":        ce.Message,
+				"duplicate":      true,
+				"applied":        false,
+				"decommission":   res.Decommission,
+				"billingHandoff": res.Handoff,
+			})
+			return
+		}
+		writeClustersErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleReconcileDecommission(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(r, "cluster.reconcile"); !ok {
+		writeAPIErr(w, http.StatusUnauthorized, v21.CodeUnauthenticated, "未登录或无核对权限")
+		return
+	}
+	d, err := s.ReconcileDecommission(r.PathValue("did"))
+	if err != nil {
+		writeClustersErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Service) handleGetBillingHandoff(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(r, "cluster.read"); !ok {
+		writeAPIErr(w, http.StatusUnauthorized, v21.CodeUnauthenticated, "未登录或无集群查看权限")
+		return
+	}
+	d := s.GetDecommission(r.PathValue("did"))
+	if d == nil {
+		writeAPIErr(w, http.StatusNotFound, v21.CodeNotFound, "退租流程不存在")
+		return
+	}
+	if d.BillingHandoff == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "pending_receipt", "decommissionId": d.ID, "nodeId": d.NodeID, "leaseRefs": d.LeaseRefs})
+		return
+	}
+	writeJSON(w, http.StatusOK, d.BillingHandoff)
 }
 
 func (s *Service) handleDetectDrift(w http.ResponseWriter, r *http.Request) {

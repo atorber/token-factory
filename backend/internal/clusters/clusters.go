@@ -32,6 +32,11 @@ type Cluster struct {
 	SkippedNodes []string `json:"skippedNodes,omitempty"`
 	// Drift is the frozen conflict snapshot from periodic drift detection.
 	Drift *Drift `json:"drift,omitempty"`
+	// Emergency cordon state (V21-19: blocks new scheduling while preserving locks).
+	EmergencyCordoned bool           `json:"emergencyCordoned,omitempty"`
+	CordonReason      string         `json:"cordonReason,omitempty"`
+	CordonedAt        string         `json:"cordonedAt,omitempty"`
+	LastImpact        *ImpactPreview `json:"lastImpact,omitempty"`
 }
 
 // Member is the mutable ClusterMember aggregate plus the observed device cards
@@ -41,6 +46,7 @@ type Member struct {
 	Cards        []string `json:"cards,omitempty"`        // observed device ids (from device plugin)
 	MissingCards []string `json:"missingCards,omitempty"` // plugin did not expose these (V21-09)
 	Ready        bool     `json:"ready"`
+	Cordoned     bool     `json:"cordoned,omitempty"` // emergency/manual cordon flag (V21-19)
 }
 
 // NodeInventory is the minimal node/device view clusters needs. It is the seam the
@@ -70,27 +76,39 @@ type Placement struct {
 
 // state is the single mutable clusters image, guarded by Store.
 type state struct {
-	Clusters     map[string]*Cluster       `json:"clusters"`
-	Members      map[string]*Member        `json:"members"`      // memberID -> member
-	MemberByNode map[string]string         `json:"memberByNode"` // nodeID -> memberID (exclusive)
-	Groups       map[string]*Group         `json:"groups"`
-	GroupDevices map[string]*GroupDevice   `json:"groupDevices"` // deviceID -> group device (one physical group per window)
-	Placements   map[string]*Placement     `json:"placements"`
-	ByInstance   map[string]string         `json:"byInstance"` // instanceID -> placementID
-	Nodes        map[string]*NodeInventory `json:"nodes"`
-	Seq          int64                     `json:"seq"`
+	Clusters         map[string]*Cluster       `json:"clusters"`
+	Members          map[string]*Member        `json:"members"`      // memberID -> member
+	MemberByNode     map[string]string         `json:"memberByNode"` // nodeID -> memberID (exclusive)
+	Groups           map[string]*Group         `json:"groups"`
+	GroupDevices     map[string]*GroupDevice   `json:"groupDevices"` // deviceID -> group device (one physical group per window)
+	Placements       map[string]*Placement     `json:"placements"`
+	ByInstance       map[string]string         `json:"byInstance"` // instanceID -> placementID
+	Nodes            map[string]*NodeInventory `json:"nodes"`
+	Decommissions    map[string]*Decommission  `json:"decommissions,omitempty"`
+	DecommOrder      []string                  `json:"decommOrder,omitempty"`
+	QuarantinedNodes map[string]string         `json:"quarantinedNodes,omitempty"` // nodeID -> reason/decommissionID (no reuse while reconcile)
+	AppliedReceipts  map[string]ReceiptRecord  `json:"appliedReceipts,omitempty"`  // receiptID -> record (once-only dedup)
+	BillingEvents    []BillingHandoff          `json:"billingEvents,omitempty"`    // C -> B/E immutable handoff log
+	Idempotency      map[string]IdempRecord    `json:"idempotency,omitempty"`
+	Seq              int64                     `json:"seq"`
 }
 
 func newState() *state {
 	return &state{
-		Clusters:     map[string]*Cluster{},
-		Members:      map[string]*Member{},
-		MemberByNode: map[string]string{},
-		Groups:       map[string]*Group{},
-		GroupDevices: map[string]*GroupDevice{},
-		Placements:   map[string]*Placement{},
-		ByInstance:   map[string]string{},
-		Nodes:        map[string]*NodeInventory{},
+		Clusters:         map[string]*Cluster{},
+		Members:          map[string]*Member{},
+		MemberByNode:     map[string]string{},
+		Groups:           map[string]*Group{},
+		GroupDevices:     map[string]*GroupDevice{},
+		Placements:       map[string]*Placement{},
+		ByInstance:       map[string]string{},
+		Nodes:            map[string]*NodeInventory{},
+		Decommissions:    map[string]*Decommission{},
+		DecommOrder:      []string{},
+		QuarantinedNodes: map[string]string{},
+		AppliedReceipts:  map[string]ReceiptRecord{},
+		BillingEvents:    []BillingHandoff{},
+		Idempotency:      map[string]IdempRecord{},
 	}
 }
 
@@ -191,6 +209,24 @@ func fixState(st *state) {
 	}
 	if st.Nodes == nil {
 		st.Nodes = map[string]*NodeInventory{}
+	}
+	if st.Decommissions == nil {
+		st.Decommissions = map[string]*Decommission{}
+	}
+	if st.DecommOrder == nil {
+		st.DecommOrder = []string{}
+	}
+	if st.QuarantinedNodes == nil {
+		st.QuarantinedNodes = map[string]string{}
+	}
+	if st.AppliedReceipts == nil {
+		st.AppliedReceipts = map[string]ReceiptRecord{}
+	}
+	if st.BillingEvents == nil {
+		st.BillingEvents = []BillingHandoff{}
+	}
+	if st.Idempotency == nil {
+		st.Idempotency = map[string]IdempRecord{}
 	}
 }
 

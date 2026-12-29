@@ -21,6 +21,10 @@ func shiftRFC3339(t string, d time.Duration) string {
 	return ts.Add(d).UTC().Format(time.RFC3339)
 }
 
+// HealthSink is notified on node lost / reconnected transitions (WIRING.md §7c:
+// drives D endpoint drain and E capacity recomputation at integration time).
+type HealthSink func(nodeID string, lost bool, health string)
+
 // Service is the fleet vertical slice. It is the sole writer of AgentBinding,
 // bootstrap checkpoints and operation tasks. It satisfies platform.RegisterRoutes
 // (management surface: /api/v2/node-operations, /api/v2/operations).
@@ -29,8 +33,9 @@ type Service struct {
 	bootstrap BootstrapAdapter
 	ops       OperationsAdapter // nil => ADAPTER_UNAVAILABLE (首期关闭)
 
-	authz   platform.Authorizer
-	subject func(*http.Request) (string, bool)
+	authz      platform.Authorizer
+	subject    func(*http.Request) (string, bool)
+	healthSink HealthSink
 
 	factoryID string
 	clock     func() string // RFC3339 UTC
@@ -47,6 +52,9 @@ func WithAuthorizer(a platform.Authorizer) Option { return func(s *Service) { s.
 func WithSubjectResolver(fn func(*http.Request) (string, bool)) Option {
 	return func(s *Service) { s.subject = fn }
 }
+
+// WithHealthSink registers a callback invoked when a node transitions lost/healthy.
+func WithHealthSink(fn HealthSink) Option { return func(s *Service) { s.healthSink = fn } }
 
 // WithClock fixes the service clock for deterministic tests.
 func WithClock(fn func() string) Option { return func(s *Service) { s.clock = fn } }
