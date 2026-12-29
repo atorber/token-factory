@@ -47,6 +47,8 @@ import {
   factoryDisplayName,
   fmtVec,
   formatInt,
+  hourlyBucketsInRange,
+  isUsageBucketRealized,
   ledgerAt,
   lineCapacityDetailAt,
   overviewSummary,
@@ -62,7 +64,9 @@ import {
   usageInWindow,
   activeReservationsAt,
   pendingGuaranteedDemandsAt,
+  HOURLY_MISSING_REASON,
 } from './core';
+export type { HourlyBucketSlot, UsageAggregate } from './core';
 import { computeSelectors, computeActions } from './compute';
 import { modelsSelectors, modelsActions } from './models';
 import { productionSelectors, productionActions, convertDemandSpec } from './production';
@@ -98,7 +102,10 @@ export const coreSelectors = {
   costRateAt,
   unitCostsForWindow,
   usageInWindow,
+  isUsageBucketRealized,
   aggregateUsageAndHistory,
+  hourlyBucketsInRange,
+  HOURLY_MISSING_REASON,
   requestStats: requestStatsInWindow,
   requestStatsInWindow,
   riskItems,

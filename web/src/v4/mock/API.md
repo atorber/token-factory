@@ -82,12 +82,12 @@ interface FaultTarget { targetType: 'line' | 'node' | 'card'; targetId: string; 
 ## 3. Seed（`mock/seed.ts`）
 
 - `buildSeed(scenario)`、`buildOpsSeed()`、`buildFreshSeed()`、`emptyStateShell(scenario)`、`buildCatalog()`、`buildBuiltinAlertRules()`。
-- `ops` 基线（模拟日 `2026-12-29 08:00 +08:00`）：
+- `ops` 基线（模拟日 `2026-12-29 08:00 +08:00`；今日 `usage` 含 00:00–08:00 八个已实现历史小时桶 + 08:00–09:00 两桶，后者仅 09:00 后计入）：
   - 中心 `DC01`、工厂 `F01` 杭州一厂、总池 `POOL-F01`；节点 `NV01/NV02`（H800，¥80/时，L01）、`AS01/AS02`（昇腾 910B，¥50/时，L02）、`AS03`（空闲，¥50/时）；5 节点 40 卡，占用 32 卡（部署率 80%）。
   - 集群 `K01/K02`、资源组 `G01/G02`（AS03 已入 `K02/G02`、空闲未占用，可被 L02 扩容选中）；模型 `M01/M02/M03`、版本 `MV01–03`、权重 `W01–04`、镜像 `IMG-H800-VLLM` / `IMG-ASC-MINDIE` / 草稿镜像、配方 `R01/R02/R03`、QA `QA-01–03`、基线 `QB-01–03`。
   - `L01` 标准/有效 100,000/20,000；`L02` 80,000/16,000；`PL01` 180,000/36,000；客户 `C01` 全天保障 80,000/16,000（`RES-01`）；`C02` 需求 `D-C02`（09:00–18:00，1,440 RPM × 5,000/1,000 → 120,000/24,000，状态待满足，评估缺口 20,000/4,000）；`C03` 共享需求草稿。
   - 小时租金 310 = 生产 260 + 闲置 50；卡时 40 = 生产 32 + 闲置 8。
-  - 用量：今日 `08:00–09:00` 桶合计 1 亿 Token（输入 6,000 万、命中 3,600 万、输出 4,000 万，按 L01/L02 拆分）；历史 `history.daily` 30 天（昨日 1 亿、6,200 请求）。请求样本 13 条（含 1 条两次尝试）。
+  - 用量：今日 `00:00–08:00` 八桶合计 8 亿 Token / 48,000 请求；`08:00–09:00` 桶合计 1 亿 Token / 6,000 请求（输入 6,000 万、命中 3,600 万、输出 4,000 万，按 L01/L02 拆分），仅 09:00 后计入；历史 `history.daily` 30 天（昨日 1 亿、6,200 请求）。请求样本 13 条（含 1 条两次尝试）。
   - 告警规则 13 条（含示例规则输出产能利用率 90%/80%），历史告警 3 条（已关闭）；用户 3 人；操作日志 6 条；监控样本 40 卡 × 2 时点。
 - 资源组准入（seed 与 `expandLine` 一致）：整机排他、每节点最多一组；未分组节点不可调度；扩容选机要求同集群/同机型/已分组且在产线 `groupIds` 允许范围内。
 - `fresh`：`factory: null`，所有业务数组为空；仅预置 3 个角色账号、`catalog.machineModels`（H800 / 昇腾 910B）、`catalog.formSamples`、`catalog.freshSteps`（9 步投建指引）。
@@ -103,19 +103,27 @@ interface FaultTarget { targetType: 'line' | 'node' | 'card'; targetId: string; 
 | `productLineLedger(state, plcId, startIso, endIso)` | 逐窗台账（按保障/需求/故障/占用/关联起止切窗，左闭右开） |
 | `costForWindow(state, startIso, endIso)` | 窗口五类成本归集（维护→故障→评测→生产→闲置）、卡时、最小明细段 |
 | `costRateAt(state, atIso)` | 小时成本速率（`[t, t+1h)` 归集） |
-| `unitCostsForWindow(state, startIso, endIso)` | 生产/综合单位成本（元/百万 Token）；零处理量为 `null` |
-| `usageInWindow(state, startIso, endIso, includeCurrentHour?)` | 用量桶聚合（输入/命中/输出/处理量/未命中/请求/成功失败） |
-| `requestStatsInWindow(state, startIso, endIso)` | 请求统计（含成功率、平均 TTFT/TPOT，无样本为 `null`） |
-| `aggregateUsageAndHistory(state, startIso, endIso, includeCurrentHour)` | 历史日统计 + 今日用量桶合并 |
+| `unitCostsForWindow(state, startIso, endIso)` | 生产/综合单位成本（元/百万 Token）；仅计已实现小时桶，零处理量为 `null` |
+| `isUsageBucketRealized(state, usage)` | 桶是否已实现：`bucketEnd <= state.clock` |
+| `usageInWindow(state, startIso, endIso, includeCurrentHour?)` | 已实现用量桶聚合（`bucketEnd <= state.clock` 且 `start <= bucketStart < end`）；输入/命中/输出/处理量/未命中/请求/成功失败。`includeCurrentHour` 仅保留签名兼容，已废弃且忽略 |
+| `hourlyBucketsInRange(state, startIso, endIso)` | **新增**：已到时钟整点边界的小时槽列表（`HourlyBucketSlot`：`hourStartIso/hourEndIso/label/input/hit/output/processed/requests/success/failed/timeout/ttftAvgMs/tpotAvgMs/covered/missingReason`）。仅返回 `hourEnd <= min(end, clock)` 的小时；08:00 返回 00–08 共 8 槽、不返回未实现的 08–09；09:00 返回 00–09 共 9 槽。无已实现桶的小时 `covered=false`、数值全为 `null`、`missingReason='缺测：该小时暂无用量桶记录'`（`HOURLY_MISSING_REASON`），不得以 0 填充。历史日无分时桶时各槽均缺测/null（不补零），历史日汇总仍用 `history.daily` |
+| `requestStatsInWindow(state, startIso, endIso)` | 请求统计（已实现桶 + 历史日；含成功率、平均 TTFT/TPOT，无样本为 `null`） |
+| `aggregateUsageAndHistory(state, startIso, endIso, includeCurrentHour?)` | 历史日统计（`history.daily` 整日）+ 今日已实现用量桶（`bucketEnd <= clock`）合并；`includeCurrentHour` 保留签名兼容但已废弃忽略 |
 | `resolveRange(state, kind, custom?)` | `today/yesterday/last7/last30/custom` 时间范围 |
-| `overviewSummary(state, kind?, custom?)` | 总览聚合：处理量、输入/输出/命中、请求/成功率、成本/单位成本、产能、卡数/部署率；`currentHour` 字段给出当前小时速率口径；`empty` 标记空厂 |
+| `overviewSummary(state, kind?, custom?)` | **周期累计**：所选周期内已实现用量与对应周期成本/单位成本/请求/命中率/产能/部署率（today 在 08:00 为 00:00–08:00 累计 8 亿，09:00 为 00:00–09:00 累计 9 亿）；`currentHour` 为独立的**当前小时费率快照**（见下）；`empty` 标记空厂 |
 | `riskItems(state)` / `todoItems(state)` | 风险与待办：保障缺口、需求缺口、待评估需求、故障、活动告警、空闲计租、待接管、待评测配方、未关联产线 |
 | `searchObjects(state, query, role)` | 按角色权限过滤的菜单 + 业务对象搜索 |
 | 辅助 | `vAdd/vSub/vSubClampZero/vScale/vMin/vMax/vEq`、`classifyNodeAt`、`activeReservationsAt`、`pendingGuaranteedDemandsAt`、`currentActor`、`userInFactory`、`findActiveAccount`、`factoryDisplayName`、`fmtVec`、`formatInt`；store 导出 `sanitizeAuditText` |
 
-实现口径备注：
-- 默认「今日」范围 `[北京时间当日 00:00, 时钟]`，并包含时钟所在小时桶（`08:00` 起可立即看到 1 亿）；独立成本对照请使用显式窗口 `costForWindow / unitCostsForWindow('2026-12-29T08:00+08:00','2026-12-29T09:00+08:00')`。
-- 历史日采用 `history.daily` 整日统计（自定义窗口跨部分日时按整日近似）；今日成本用 `costForWindow` 实时归集。
+实现口径备注（产品评审修正 · 2026-12-29）：
+- **已实现小时桶**：`usageInWindow / aggregateUsageAndHistory / overviewSummary / unitCostsForWindow / requestStatsInWindow` 统一仅计入 `bucketEnd <= state.clock` 的用量桶，并保持左闭右开 `start <= bucketStart < end`。在 08:00 不包含 08–09 桶（即使 seed 中已保存），推进到 09:00 后才自动计入。`includeCurrentHour` 参数保留函数签名兼容但已废弃且被忽略。
+- **周期累计 vs 当前小时费率（两套口径，不混用）**：
+  - 周期累计：`overviewSummary.kind` 选定周期的 `processed/input/hit/output/requests/successRate/productionCost/totalCost/productionUnitCost/totalUnitCost`。`today` 在 08:00 为 `[00:00, 08:00)` 累计（8 亿 Token、48,000 请求、成本 2,480 = 生产 2,080 + 闲置 400、单位成本 2.60 / 3.10 元/百万 Token）；09:00（未扩容）为 9 亿、54,000 请求、总 2,790 = 生产 2,340 + 闲置 450、单位成本仍 2.60 / 3.10。
+  - `currentHour`：时钟所在整点小时 `[hourStart, hourStart+1h)` 的**费率快照**（`productionCost/totalCost/idleCost/cardHours*` 来自 `costForWindow(hourStart, hourStart+1h)`）与其中已实现用量（`processedTokens`，当前小时未到整点边界时为 0，相应单位成本为 `null`）。它不参与、也不等于周期累计；08:00 的费率快照为 260 / 310 / 50，09:00 未扩容为 260 / 310 / 50，先扩容后为 310 / 310 / 0。
+- **显式窗口**：`costForWindow / unitCostsForWindow('2026-12-29T08:00+08:00','2026-12-29T09:00+08:00')` 在时钟 09:00 及以后为 1 亿 Token、成本 260 / 310、单位成本 2.60 / 3.10；在时钟 08:00 因 08–09 桶尚未实现，处理量为 0、费用仍 260 / 310、单位成本为 `null`。
+- 历史日采用 `history.daily` 整日统计（自定义窗口跨部分日时按整日近似）；昨日/近 7 日/近 30 日无分时桶时 `hourlyBucketsInRange` 各槽 `covered=false`/数值 `null`（UI 显示“暂无分时桶”），不得补零。今日成本用 `costForWindow` 实时归集。
+- 扩产在整点生效（如 08:00 扩容）：08–09 成本归集变为生产 310 / 闲置 0；推进 09:00 后今日累计为 9 亿、总 2,790、生产 2,390 / 闲置 400（生产单位成本 2390/900 ≈ 2.6556，综合 3.10）。
+- `mock/seed.ts` 的 ops `usage` 预置今日 00:00–08:00 八个已实现小时桶（L01/L02 两份，C01），每小时处理量 72/68/85/95/105/115/130/130 百万 Token（合计 8 亿、输入 4.8 亿、命中 2.88 亿、输出 3.2 亿、未命中 1.92 亿、请求 48,000），并保留 08:00–09:00 两桶（合计 1 亿、6,000 请求）仅在 09:00 后计入。
 - 实时可持续产能 `R` 与实时保障风险缺口首期未建模，`ledgerAt().realtimeGapNote` 明确提示“待评估”。
 
 ## 5. 域模块与扩展约定

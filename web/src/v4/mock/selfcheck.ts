@@ -35,6 +35,8 @@ import {
   riskItems,
   unitCostsForWindow,
   usageInWindow,
+  hourlyBucketsInRange,
+  HOURLY_MISSING_REASON,
 } from './core';
 import { productionActions } from './production';
 import { schedulingSelectors, schedulingActions } from './scheduling';
@@ -57,8 +59,12 @@ export interface SelfCheckResult {
   results: SelfCheckItem[];
 }
 
+const T0000 = '2026-12-29T00:00:00+08:00';
+const T0400 = '2026-12-29T04:00:00+08:00';
+const T0500 = '2026-12-29T05:00:00+08:00';
 const T0800 = '2026-12-29T08:00:00+08:00';
 const T0900 = '2026-12-29T09:00:00+08:00';
+const T1000_HOUR = '2026-12-29T10:00:00+08:00';
 const T1000 = '2026-12-29T10:00:00+08:00';
 const T1100 = '2026-12-29T11:00:00+08:00';
 const T1800 = '2026-12-29T18:00:00+08:00';
@@ -335,10 +341,15 @@ export function runSelfCheck(): SelfCheckResult {
       return 'G=80000/16000 剩余=140000/28000 生产=310 闲置=0';
     });
 
-    /* ---------------- 6. 独立成本对照（重置 ops，08:00–09:00） ---------------- */
-    check('独立成本对照：08:00–09:00 不扩容无故障，1 亿 Token，单位成本 2.60 / 3.10', () => {
+    /* ---------------- 6. 独立成本对照（重置 ops，08:00–09:00，已实现后核对） ---------------- */
+    check('独立成本对照：08:00–09:00 不扩容无故障（时钟 09:00 已实现），1 亿 Token，单位成本 2.60 / 3.10', () => {
       switchScenario('ops');
       resetScenario('ops');
+      // 08:00 时 08–09 桶尚未到整点边界，不提前计入
+      const s08 = getState();
+      const uc0800 = unitCostsForWindow(s08, T0800, T0900);
+      assert(uc0800.processedTokens === 0 && uc0800.productionUnitCost === null && uc0800.totalUnitCost === null, `08:00 提前计入 08–09：${uc0800.processedTokens}/${uc0800.productionUnitCost}/${uc0800.totalUnitCost}`);
+      advanceClock(T0900);
       const s = getState();
       const cost = costForWindow(s, T0800, T0900);
       assert(near(cost.total, 310) && near(cost.production, 260) && near(cost.idle, 50), `成本 ${cost.production}/${cost.idle}/${cost.total}`);
@@ -350,10 +361,13 @@ export function runSelfCheck(): SelfCheckResult {
       assert(uc.processedTokens === 100_000_000, `单位成本处理量 ${uc.processedTokens}`);
       assert(near(uc.productionUnitCost, 2.6), `生产单位成本 ${uc.productionUnitCost}`);
       assert(near(uc.totalUnitCost, 3.1), `综合单位成本 ${uc.totalUnitCost}`);
+      // currentHour 是 [09:00,10:00) 当前小时费率快照，与周期累计分开（当前小时尚未实现用量 → 0/null）
       const ov = overviewSummary(s, 'today');
-      assert(ov.currentHour.processedTokens === 100_000_000, '总览当前小时处理量不符');
-      assert(near(ov.currentHour.productionUnitCost, 2.6) && near(ov.currentHour.totalUnitCost, 3.1), `当前小时单位成本 ${ov.currentHour.productionUnitCost}/${ov.currentHour.totalUnitCost}`);
-      return '处理量=100,000,000 生产成本=260 总租金=310 单位成本=2.60/3.10';
+      assert(ov.currentHour.hourStartIso === T0900 && ov.currentHour.hourEndIso === T1000_HOUR, `currentHour 窗口 ${ov.currentHour.hourStartIso}–${ov.currentHour.hourEndIso}`);
+      assert(near(ov.currentHour.productionCost, 260) && near(ov.currentHour.totalCost, 310) && near(ov.currentHour.idleCost, 50), `currentHour 费率 ${ov.currentHour.productionCost}/${ov.currentHour.idleCost}/${ov.currentHour.totalCost}`);
+      assert(ov.currentHour.processedTokens === 0 && ov.currentHour.productionUnitCost === null && ov.currentHour.totalUnitCost === null, '当前小时未实现用量不应计入');
+      assert(ov.processed === 900_000_000 && near(ov.productionCost, 2340) && near(ov.totalCost, 2790), `今日周期累计 ${ov.processed}/${ov.productionCost}/${ov.totalCost}`);
+      return '显式 08–09：处理量=100,000,000 生产成本=260 总租金=310 单位成本=2.60/3.10；currentHour=09–10 费率 260/310/50 且未混入周期累计';
     });
 
     check('零处理量：费用保留，单位成本为空', () => {
@@ -379,6 +393,122 @@ export function runSelfCheck(): SelfCheckResult {
       return `昨日=${y.processed} 近7日=${d7.processed} 近30日=${d30.processed}`;
     });
 
+    /* ---------------- 8a. 产品评审修正：已实现小时桶 / 周期成本 / 缺测语义 ---------------- */
+    check('08:00 今日已实现 8 小时桶：8 亿 Token / 48,000 请求，08–09 未提前计入；周期成本 2,480（生产 2,080/闲置 400），单位成本 2.60/3.10', () => {
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('admin');
+      const s = getState();
+      assert(s.clock === T0800, `时钟 ${s.clock}`);
+      const slots = hourlyBucketsInRange(s, T0000, T0800);
+      assert(slots.length === 8, `已实现小时槽 ${slots.length} ≠ 8`);
+      assert(slots.every((x) => x.covered && x.missingReason === null && x.processed !== null), '8 个已实现槽应全部 covered');
+      assert(slots[0].label === '00:00–01:00' && slots[7].label === '07:00–08:00', `槽标签 ${slots[0].label}/${slots[7].label}`);
+      assert(!slots.some((x) => x.hourStartIso === T0800), '08–09 不应出现在 08:00 的已实现槽中');
+      const seq = slots.map((x) => x.processed);
+      assert(JSON.stringify(seq) === JSON.stringify([72_000_000, 68_000_000, 85_000_000, 95_000_000, 105_000_000, 115_000_000, 130_000_000, 130_000_000]), `小时处理量序列 ${JSON.stringify(seq)}`);
+      assert(slots.reduce((acc, x) => acc + (x.requests || 0), 0) === 48_000, '8 小时请求合计 ≠ 48,000');
+      const agg = usageInWindow(s, T0000, T0800);
+      assert(agg.processed === 800_000_000 && agg.requests === 48_000, `用量 ${agg.processed}/${agg.requests}`);
+      assert(agg.input === 480_000_000 && agg.hit === 288_000_000 && agg.output === 320_000_000 && agg.missInput === 192_000_000, `输入/命中/输出/未命中 ${agg.input}/${agg.hit}/${agg.output}/${agg.missInput}`);
+      const ov = overviewSummary(s, 'today');
+      assert(ov.processed === 800_000_000 && ov.requests === 48_000, `今日周期 ${ov.processed}/${ov.requests}`);
+      assert(ov.input === 480_000_000 && ov.hit === 288_000_000 && ov.output === 320_000_000 && ov.missInput === 192_000_000, '今日周期输入/命中/输出/未命中不符');
+      assert(near(ov.productionCost, 2080) && near(ov.totalCost, 2480), `今日周期成本 ${ov.productionCost}/${ov.totalCost}`);
+      assert(near(ov.productionUnitCost, 2.6) && near(ov.totalUnitCost, 3.1), `今日单位成本 ${ov.productionUnitCost}/${ov.totalUnitCost}`);
+      const cost = costForWindow(s, T0000, T0800);
+      assert(near(cost.production, 2080) && near(cost.idle, 400) && near(cost.total, 2480), `costForWindow 00–08 ${cost.production}/${cost.idle}/${cost.total}`);
+      // 08–09 未实现：总览当前小时快照与显式窗口都不提前计入
+      assert(near(ov.currentHour.productionCost, 260) && near(ov.currentHour.totalCost, 310) && near(ov.currentHour.idleCost, 50), '08:00 currentHour 费率快照不符');
+      assert(ov.currentHour.processedTokens === 0 && ov.currentHour.productionUnitCost === null, '08:00 currentHour 不应提前计入 08–09 用量');
+      const uc = unitCostsForWindow(s, T0800, T0900);
+      assert(uc.processedTokens === 0 && uc.productionUnitCost === null && uc.totalUnitCost === null, '08:00 显式窗口 08–09 不应提前计入');
+      return '8 槽=72/68/85/95/105/115/130/130M 合计 8 亿/48,000 请求；成本 2080/400/2480；单位成本 2.60/3.10';
+    });
+
+    check('推进 09:00（未扩容）：08–09 计入 → 今日 9 亿/54,000 请求，总租金 2,790（生产 2,340/闲置 450），显式 08–09 窗口 1 亿/260/310/2.60/3.10', () => {
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('admin');
+      advanceClock(T0900);
+      const s = getState();
+      const slots = hourlyBucketsInRange(s, T0000, T0900);
+      assert(slots.length === 9, `09:00 已实现小时槽 ${slots.length} ≠ 9`);
+      const last = slots[8];
+      assert(last.hourStartIso === T0800 && last.hourEndIso === T0900 && last.covered, '09:00 应包含 08–09 已实现槽');
+      assert(last.processed === 100_000_000 && last.requests === 6000, `08–09 桶 ${last.processed}/${last.requests}`);
+      const ov = overviewSummary(s, 'today');
+      assert(ov.processed === 900_000_000 && ov.requests === 54_000, `今日 09:00 ${ov.processed}/${ov.requests}`);
+      assert(near(ov.productionCost, 2340) && near(ov.totalCost, 2790), `今日成本 ${ov.productionCost}/${ov.totalCost}`);
+      assert(near(ov.productionUnitCost, 2.6) && near(ov.totalUnitCost, 3.1), `今日单位成本 ${ov.productionUnitCost}/${ov.totalUnitCost}`);
+      const cost = costForWindow(s, T0000, T0900);
+      assert(near(cost.production, 2340) && near(cost.idle, 450) && near(cost.total, 2790), `costForWindow 00–09 ${cost.production}/${cost.idle}/${cost.total}`);
+      const uc = unitCostsForWindow(s, T0800, T0900);
+      assert(uc.processedTokens === 100_000_000, `08–09 显式窗口处理量 ${uc.processedTokens}`);
+      assert(near(uc.productionCost, 260) && near(uc.totalCost, 310), `08–09 成本 ${uc.productionCost}/${uc.totalCost}`);
+      assert(near(uc.productionUnitCost, 2.6) && near(uc.totalUnitCost, 3.1), `08–09 单位成本 ${uc.productionUnitCost}/${uc.totalUnitCost}`);
+      // currentHour 费率字段（09–10）与周期累计（9 亿/2,790）分开
+      assert(ov.currentHour.hourStartIso === T0900 && ov.currentHour.hourEndIso === T1000_HOUR, 'currentHour 窗口应为 09–10');
+      assert(near(ov.currentHour.productionCost, 260) && near(ov.currentHour.totalCost, 310) && near(ov.currentHour.idleCost, 50), `currentHour 费率 ${ov.currentHour.productionCost}/${ov.currentHour.idleCost}/${ov.currentHour.totalCost}`);
+      assert(ov.currentHour.processedTokens === 0 && ov.currentHour.productionUnitCost === null, 'currentHour 不应混入周期累计用量');
+      return '09:00 今日 900,000,000/54,000；生产 2340 + 闲置 450 = 2790；单位成本 2.60/3.10；显式 08–09 = 1 亿/260/310/2.60/3.10';
+    });
+
+    check('先扩容后推进 09:00：今日 9 亿、总 2,790、生产 2,390/闲置 400；08–09 小时费率生产 310、闲置 0', () => {
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('admin');
+      productionActions.expandLine('L02');
+      productionActions.validateLine('L02');
+      advanceClock(T0900);
+      const s = getState();
+      const ov = overviewSummary(s, 'today');
+      assert(ov.processed === 900_000_000, `今日处理量 ${ov.processed}`);
+      assert(near(ov.totalCost, 2790) && near(ov.productionCost, 2390), `今日成本 生产 ${ov.productionCost}/总 ${ov.totalCost}`);
+      assert(near(ov.totalUnitCost, 3.1), `综合单位成本 ${ov.totalUnitCost}`);
+      assert(near(ov.productionUnitCost, (2390 * 1_000_000) / 900_000_000, 1e-5), `生产单位成本 ${ov.productionUnitCost}`);
+      const cost = costForWindow(s, T0000, T0900);
+      assert(near(cost.production, 2390) && near(cost.idle, 400) && near(cost.total, 2790), `costForWindow 00–09 ${cost.production}/${cost.idle}/${cost.total}`);
+      const win = costForWindow(s, T0800, T0900);
+      assert(near(win.production, 310) && near(win.idle, 0) && near(win.total, 310), `扩容后 08–09 费率 ${win.production}/${win.idle}/${win.total}`);
+      const uc = unitCostsForWindow(s, T0800, T0900);
+      assert(uc.processedTokens === 100_000_000 && near(uc.productionUnitCost, 3.1) && near(uc.totalUnitCost, 3.1), `扩容后 08–09 单位成本 ${uc.productionUnitCost}/${uc.totalUnitCost}`);
+      assert(near(ov.currentHour.productionCost, 310) && near(ov.currentHour.idleCost, 0) && near(ov.currentHour.totalCost, 310), `currentHour 扩容后费率 ${ov.currentHour.productionCost}/${ov.currentHour.idleCost}/${ov.currentHour.totalCost}`);
+      return '扩容后 09:00 今日 9 亿 总 2790 生产 2390 闲置 400；08–09 费率 310/0';
+    });
+
+    check('缺测语义：移除 04–05 桶后该小时 covered=false 且数值 null，不补零；昨日仅按 history.daily 汇总', () => {
+      switchScenario('ops');
+      resetScenario('ops');
+      setRole('admin');
+      tx(
+        (draft) => {
+          draft.usage = draft.usage.filter((u) => !(u.bucketStart === T0400 && u.bucketEnd === T0500));
+        },
+        { action: '自检：移除 04–05 小时桶', objectType: 'usage', objectId: '04-05', permission: 'demo:control' },
+      );
+      const s = getState();
+      const slots = hourlyBucketsInRange(s, T0000, T0800);
+      assert(slots.length === 8, `缺测后槽数仍为 8，实际 ${slots.length}`);
+      const hole = slots[4];
+      assert(hole.hourStartIso === T0400 && hole.hourEndIso === T0500 && hole.label === '04:00–05:00', '缺测槽位置/标签不符');
+      assert(hole.covered === false && hole.missingReason === HOURLY_MISSING_REASON, `缺测槽 covered=${hole.covered} reason=${hole.missingReason}`);
+      assert(hole.input === null && hole.hit === null && hole.output === null && hole.processed === null && hole.requests === null, '缺测槽数值应为 null（不得以 0 填充）');
+      assert(slots.filter((x) => x.covered).length === 7 && slots.filter((x) => !x.covered).length === 1, 'covered 计数不符');
+      const agg = usageInWindow(s, T0000, T0800);
+      assert(agg.processed === 695_000_000, `已实现合计 ${agg.processed} ≠ 695,000,000（800M - 105M）`);
+      const ov = overviewSummary(s, 'today');
+      assert(ov.processed === 695_000_000, `总览今日 ${ov.processed} 未按已实现桶汇总`);
+      assert(!slots.some((x) => x.hourStartIso === T0800), '08–09 不应出现在已实现槽（既不 covered 也不显示为 0）');
+      // 昨日无分时桶：每槽缺测/null，不补零；历史日仍按 history.daily
+      const ySlots = hourlyBucketsInRange(s, '2026-12-28T00:00:00+08:00', T0000);
+      assert(ySlots.length === 24, `昨日槽数 ${ySlots.length} ≠ 24`);
+      assert(ySlots.every((x) => x.covered === false && x.processed === null && x.missingReason === HOURLY_MISSING_REASON), '昨日无分时桶时应全部缺测且数值 null');
+      const y = overviewSummary(s, 'yesterday');
+      assert(y.processed === 100_000_000, `昨日历史日汇总 ${y.processed} ≠ 100,000,000`);
+      return '04–05 covered=false/null/缺测原因，汇总 695,000,000 不补零；昨日 24 槽全缺测、历史日仍 1 亿';
+    });
+
     /* ---------------- 7. fresh 空态 ---------------- */
     check('fresh 空态：无工厂/节点/模型/产线/客户/请求，总览显示投建指引', () => {
       switchScenario('fresh');
@@ -396,27 +526,32 @@ export function runSelfCheck(): SelfCheckResult {
     });
 
     /* ---------------- 8. fresh 首笔调用口径（1200/400）与权限/审计 ---------------- */
-    check('ops 模拟调用：首笔输入 1000、命中 600、输出 200 → 处理量 1200、未命中 400', () => {
+    check('ops 模拟调用：首笔输入 1000、命中 600、输出 200 → 处理量 1200、未命中 400（推进 09:00 后计入已实现桶）', () => {
       switchScenario('ops');
       resetScenario('ops');
       setRole('operator');
-      const before = requestStatsInWindow(getState(), '2026-12-29T00:00:00+08:00', '2026-12-29T08:00:00+08:00');
       const res = schedulingActions.call('C02', 'PL01');
       assert(res.processed === 1200, `处理量 ${res.processed} ≠ 1200`);
       assert(res.missInput === 400, `未命中输入 ${res.missInput} ≠ 400`);
       assert(res.request.input === 1000 && res.request.hit === 600 && res.request.output === 200, '请求计量字段不符');
       assert(res.request.attempts.length === 1 && res.request.traceId.length > 0, '尝试或追踪号缺失');
+      // 调用写入当前小时桶（08–09，bucketEnd=09:00 > clock 08:00）：按已实现口径暂不计入
+      const at08 = usageInWindow(getState(), T0800, T0900);
+      assert(at08.processed === 0, `08:00 当前小时桶不应提前计入，实际 ${at08.processed}`);
+      advanceClock(T0900);
       const s = getState();
-      const after = requestStatsInWindow(s, '2026-12-29T00:00:00+08:00', '2026-12-29T08:00:00+08:00');
-      assert(after.processed - before.processed === 1200, `统计增量 ${after.processed - before.processed} ≠ 1200`);
-      assert(after.requests - before.requests === 1, '请求数增量 ≠ 1');
+      const win = usageInWindow(s, T0800, T0900);
+      assert(win.processed === 100_001_200, `08–09 已实现处理量 ${win.processed} ≠ 100,001,200`);
+      assert(win.requests === 6001, `08–09 请求数 ${win.requests} ≠ 6001`);
+      const after = requestStatsInWindow(s, T0800, T0900);
+      assert(after.processed === 100_001_200 && after.requests === 6001, `请求统计 ${after.processed}/${after.requests}`);
       assert(s.requests.filter((r) => r.requestId === res.requestId).length === 1, '请求不唯一');
       // 重看请求不增加处理量
-      const again = requestStatsInWindow(getState(), '2026-12-29T00:00:00+08:00', '2026-12-29T08:00:00+08:00');
+      const again = requestStatsInWindow(getState(), T0800, T0900);
       assert(again.processed === after.processed, '重看请求导致处理量重复增加');
-      const lastAudit = getState().auditLogs[getState().auditLogs.length - 1];
-      assert(lastAudit.action === '模拟调用' && lastAudit.actorName === '李操作' && lastAudit.result === '成功', `审计 ${lastAudit.action}/${lastAudit.actorName}/${lastAudit.result}`);
-      return `processed=1200 missInput=400 追踪号=${res.traceId}`;
+      const callAudit = [...s.auditLogs].reverse().find((l) => l.action === '模拟调用');
+      assert(callAudit && callAudit.actorId === 'U02' && callAudit.actorName === '李操作' && callAudit.result === '成功', `审计 ${callAudit?.actorId}/${callAudit?.actorName}/${callAudit?.result}`);
+      return `processed=1200 missInput=400 追踪号=${res.traceId}；推进 09:00 后 08–09 桶=100,001,200/6001`;
     });
 
     check('权限：查看者不可写、不可见操作日志；操作员仅见本人日志；管理员管理用户', () => {
