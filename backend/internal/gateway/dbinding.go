@@ -25,26 +25,40 @@ import "strings"
 // ServiceTarget is the published data-plane view of one service binding,
 // resolved through the endpoint → lineRevision → placement closure.
 type ServiceTarget struct {
-	ServiceID  string `json:"serviceId"`
+	ServiceID      string `json:"serviceId"`
+	EndpointID     string `json:"endpointId"`
+	LineRevisionID string `json:"lineRevisionId,omitempty"` // 产线版本 (line)
+	ClusterID      string `json:"clusterId"`
+	SupplyID       string `json:"supplyId"` // 稳定供给标识 (C3); empty = identity not established
+	Model          string `json:"model,omitempty"`
+	PolicyVersion  string `json:"policyVersion,omitempty"`
+	Weight         int    `json:"weight"`
+	Status         string `json:"status"` // pending_verify|available|draining|offline
+}
+
+// TargetExclusion records why a service target was filtered out at the model
+// stage (V21-16: 指定模型不换模型 / 智能仅在授权集切换).
+type TargetExclusion struct {
 	EndpointID string `json:"endpointId"`
-	ClusterID  string `json:"clusterId"`
-	SupplyID   string `json:"supplyId"` // 稳定供给标识 (C3); empty = identity not established
 	Model      string `json:"model,omitempty"`
-	Weight     int    `json:"weight"`
-	Status     string `json:"status"` // pending_verify|available|draining|offline
+	Reason     string `json:"reason"`
 }
 
 // AttemptTrace is the attempt provenance snapshot recorded alongside a route
 // decision (docs/v2.1/02-domain.md §4 尝试记录追加字段).
 type AttemptTrace struct {
-	ServiceID       string   `json:"serviceId"`
-	ChosenEndpoint  string   `json:"chosenEndpoint"`
-	ChosenCluster   string   `json:"chosenCluster"`
-	ChosenSupply    string   `json:"chosenSupply"`
-	CandidateSupply []string `json:"candidateSupply"` // 去重后的候选稳定供给标识
-	CrossCluster    bool     `json:"crossCluster"`
-	TargetCount     int      `json:"targetCount"` // 去重前已发布端点数
-	SupplyCount     int      `json:"supplyCount"` // 去重后稳定供给数
+	ServiceID       string            `json:"serviceId"`
+	ChosenEndpoint  string            `json:"chosenEndpoint"`
+	ChosenCluster   string            `json:"chosenCluster"`
+	ChosenSupply    string            `json:"chosenSupply"`
+	ChosenModel     string            `json:"chosenModel,omitempty"`
+	ChosenLine      string            `json:"chosenLine,omitempty"`
+	PolicyVersion   string            `json:"policyVersion,omitempty"`
+	CandidateSupply []string          `json:"candidateSupply"` // 去重后的候选稳定供给标识
+	Exclusions      []TargetExclusion `json:"exclusions,omitempty"`
+	CrossCluster    bool              `json:"crossCluster"`
+	TargetCount     int               `json:"targetCount"` // 去重前已发布端点数
+	SupplyCount     int               `json:"supplyCount"` // 去重后稳定供给数
 }
 
 // Published gates a slice to the endpoints accepting new requests.
@@ -130,6 +144,7 @@ func SelectTarget(targets []ServiceTarget, rng func(n int) int) (ServiceTarget, 
 			d.ChosenEndpoint = pool[0].EndpointID
 			d.ChosenCluster = pool[0].ClusterID
 			d.ChosenSupply = pool[0].SupplyID
+			d.noteChosen(pool[0])
 			return pool[0], d
 		}
 		return ServiceTarget{}, d
@@ -150,6 +165,7 @@ func SelectTarget(targets []ServiceTarget, rng func(n int) int) (ServiceTarget, 
 			d.ChosenEndpoint = t.EndpointID
 			d.ChosenCluster = t.ClusterID
 			d.ChosenSupply = t.SupplyID
+			d.noteChosen(t)
 			return t, d
 		}
 	}
@@ -158,7 +174,16 @@ func SelectTarget(targets []ServiceTarget, rng func(n int) int) (ServiceTarget, 
 	d.ChosenEndpoint = last.EndpointID
 	d.ChosenCluster = last.ClusterID
 	d.ChosenSupply = last.SupplyID
+	d.noteChosen(last)
 	return last, d
+}
+
+// noteChosen copies the model/line/policy dimensions of the chosen target into
+// the attempt trace (endpoint/line/cluster/model provenance).
+func (d *AttemptTrace) noteChosen(t ServiceTarget) {
+	d.ChosenModel = t.Model
+	d.ChosenLine = t.LineRevisionID
+	d.PolicyVersion = t.PolicyVersion
 }
 
 // CountDistinctSupplies reports how many distinct physical supplies the given
@@ -198,6 +223,23 @@ func DesignatedModelOK(kind, designatedModel, candidateModel string, authorizedM
 		return false, "model not in authorized set"
 	}
 	return true, ""
+}
+
+// FilterTargetsByModel applies the V21-16 model guard across service targets
+// (指定模型不换模型; 智能仅在授权集切换) and returns the surviving targets plus the
+// excluded ones with their reasons, so the data plane can refuse a model switch
+// before touching an upstream and record the exclusion (尝试轨迹 model/exclusion).
+func FilterTargetsByModel(kind, designatedModel string, authorizedModels map[string]bool, targets []ServiceTarget) (kept []ServiceTarget, exclusions []TargetExclusion) {
+	kept = make([]ServiceTarget, 0, len(targets))
+	for _, t := range targets {
+		ok, reason := DesignatedModelOK(kind, designatedModel, t.Model, authorizedModels)
+		if !ok {
+			exclusions = append(exclusions, TargetExclusion{EndpointID: t.EndpointID, Model: t.Model, Reason: reason})
+			continue
+		}
+		kept = append(kept, t)
+	}
+	return kept, exclusions
 }
 
 // CompactSupplyList ensures the stable-supply list used for ledger dedup carries

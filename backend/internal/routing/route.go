@@ -173,8 +173,13 @@ func (s *Service) resolve(st domain.M3State, in platform.RouterInput, now time.T
 		cache string
 	}
 	var out []scored
+	unavailable := s.unavailableBoundLines()
 
 	for _, c := range cands {
+		if unavailable[c.lineID] {
+			decision.Exclusions = append(decision.Exclusions, domain.ExclusionReason{GroupID: c.groupID, LineID: c.lineID, Stage: "line", Reason: "no published eligible endpoint"})
+			continue
+		}
 		nextDec, excluded := s.filterCandidate(decision, c, product, supply, policy, now)
 		decision = nextDec
 		if excluded {

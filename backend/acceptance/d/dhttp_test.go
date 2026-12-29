@@ -5,6 +5,7 @@ package d
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"token-factory/internal/auth"
 	"token-factory/internal/domain"
 	"token-factory/internal/identity"
+	"token-factory/internal/platform"
 	"token-factory/internal/production"
 	"token-factory/internal/quality"
 	"token-factory/internal/routing"
@@ -43,15 +45,15 @@ func TestDSurfaceHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedSubject(t, st, subject, "ops", []string{
-		"binding.read", "binding.manage", "eligibility.read", "eligibility.manage", "placement.read", "placement.manage",
+		"binding.read", "binding.manage", "eligibility.read", "eligibility.manage", "placement.read", "placement.manage", "routing.replay",
 	})
 
 	clock := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 	now := "2026-01-02T03:04:05Z"
 
-	placements := dstore.NewCollection[production.StoredLinePlacement](nil)
-	bindings := dstore.NewCollection[v21.ServiceBinding](nil)
-	eligibilities := dstore.NewCollection[quality.SupplyEligibility](nil)
+	placements := dstore.NewStoreCollection[production.StoredLinePlacement](st, dstore.LinePlacementsSlot)
+	bindings := dstore.NewStoreCollection[v21.ServiceBinding](st, dstore.ServiceBindingsSlot)
+	eligibilities := dstore.NewStoreCollection[quality.SupplyEligibility](st, dstore.SupplyEligibilitiesSlot)
 
 	prodSvc := production.New(st, svc, production.NewMockRuntime(clock),
 		production.WithSubjectResolver(svc.SubjectFromRequest), production.WithPlacementsStore(placements), production.WithClock(clock))
@@ -78,6 +80,7 @@ func TestDSurfaceHTTP(t *testing.T) {
 	prodSvc.RegisterPlacements(mux)
 	qualSvc.RegisterEligibility(mux)
 	routeSvc.RegisterServiceBindings(mux)
+	routeSvc.Register(mux)
 
 	tok, _, err := mgr.Sign(&domain.User{ID: subject, Username: subject, Role: domain.RoleOpsOperator}, 24*time.Hour)
 	if err != nil {
@@ -93,6 +96,71 @@ func TestDSurfaceHTTP(t *testing.T) {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		return rec
+	}
+
+	if _, err := st.CommitM1(t.Context(), platform.Operation{}, func(state *domain.M1State, _ platform.Tx) (platform.Result, error) {
+		state.LineRevisions = append(state.LineRevisions, domain.LineRevision{Metadata: domain.Metadata{ID: "rev-1"}, LineID: "line-a", Status: "active"})
+		state.LineEndpoints = append(state.LineEndpoints, domain.LineEndpoint{Metadata: domain.Metadata{ID: "ep-a"}, LineID: "line-a", LineRevisionID: "rev-1", Status: "healthy"})
+		return platform.Result{Status: http.StatusOK}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CommitM3(t.Context(), platform.Operation{}, func(state *domain.M3State, _ platform.Tx) (platform.Result, error) {
+		state.RoutingProducts = append(state.RoutingProducts, domain.RoutingProduct{Metadata: domain.Metadata{ID: "product-a"}, SKUCode: "sku-a", Kind: "designated", ModelID: "model-a", Status: "active"})
+		state.RoutingProducts = append(state.RoutingProducts, domain.RoutingProduct{Metadata: domain.Metadata{ID: "product-smart"}, SKUCode: "sku-smart", Kind: "smart", Status: "active"})
+		state.SupplyBindings = append(state.SupplyBindings,
+			domain.SupplyBinding{ProductID: "product-a", BindingKind: "line", LineIDs: []string{"line-a"}, Status: "active"},
+			domain.SupplyBinding{ProductID: "product-smart", BindingKind: "line", LineIDs: []string{"line-a", "line-b"}, Status: "active"},
+		)
+		return platform.Result{Status: http.StatusOK}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	assertRoute := func(wantAvailable bool) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/api/v2/routing/replay",
+			strings.NewReader(`{"samples":[{"productOrModel":"sku-a"},{"productOrModel":"sku-smart"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payload struct {
+			Samples []struct {
+				Deliverable bool
+				Decision    domain.RouteDecision
+			}
+		}
+		if err := json.Unmarshal(body, &payload); resp.StatusCode != http.StatusOK || err != nil || len(payload.Samples) != 2 {
+			t.Fatalf("routing replay = %d (%s)", resp.StatusCode, body)
+		}
+		sample := payload.Samples[0]
+		if sample.Deliverable != wantAvailable || (sample.Decision.ChosenGroup == "line-a") != wantAvailable {
+			t.Fatalf("routing availability = %+v, want %v", sample, wantAvailable)
+		}
+		if !wantAvailable && (len(sample.Decision.Exclusions) != 1 || sample.Decision.Exclusions[0].Reason != "no published eligible endpoint") {
+			t.Fatalf("missing eligibility exclusion: %+v", sample.Decision)
+		}
+		smart := payload.Samples[1]
+		if smart.Decision.PolicyVersion == "" || !smart.Deliverable {
+			t.Fatalf("smart routing must keep an available candidate and record its policy: %+v", smart)
+		}
+		if !wantAvailable && (smart.Decision.ChosenGroup != "line-b" || len(smart.Decision.Exclusions) != 1 || smart.Decision.Exclusions[0].LineID != "line-a") {
+			t.Fatalf("smart routing should switch to the other bound line: %+v", smart)
+		}
+
 	}
 
 	// 1) Production: pin the line revision to a cluster + joint acceptance.
@@ -133,12 +201,20 @@ func TestDSurfaceHTTP(t *testing.T) {
 		t.Fatalf("binding publish = %d (%s)", rec.Code, rec.Body.String())
 	}
 
+	assertRoute(true)
+
 	// 3) Quality: disable → recheck → promote the supply.
 	rec = post("/api/v2/supply-eligibility/cluster-a:rev-1/disable", `{"reason":"node fault"}`, map[string]string{"Idempotency-Key": "se-1"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("eligibility disable = %d (%s)", rec.Code, rec.Body.String())
 	}
-	rec = post("/api/v2/supply-eligibility/cluster-a:rev-1/recheck", `{"healthy":true,"reason":"recovered"}`, map[string]string{"Idempotency-Key": "se-2", "If-Match": `"1"`})
+	assertRoute(false)
+	rec = post("/api/v2/supply-eligibility/cluster-a:rev-1/recheck", `{"healthy":false,"reason":"fault persists"}`, map[string]string{"Idempotency-Key": "se-failed", "If-Match": `"1"`})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("failed eligibility recheck = %d (%s)", rec.Code, rec.Body.String())
+	}
+	assertRoute(false)
+	rec = post("/api/v2/supply-eligibility/cluster-a:rev-1/recheck", `{"healthy":true,"reason":"recovered"}`, map[string]string{"Idempotency-Key": "se-2", "If-Match": `"2"`})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("eligibility recheck = %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -147,13 +223,21 @@ func TestDSurfaceHTTP(t *testing.T) {
 		Revision      uint64 `json:"revision"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &re)
-	if re.SupplyVersion != "2" {
+	if re.SupplyVersion != "3" {
 		t.Fatalf("supply version after recheck = %q", re.SupplyVersion)
 	}
-	rec = post("/api/v2/supply-eligibility/cluster-a:rev-1/promote", `{}`, map[string]string{"Idempotency-Key": "se-3", "If-Match": `"2"`})
+	rec = post("/api/v2/supply-eligibility/cluster-a:rev-1/promote", `{}`, map[string]string{"Idempotency-Key": "se-3", "If-Match": `"3"`})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("eligibility promote = %d (%s)", rec.Code, rec.Body.String())
 	}
+
+	assertRoute(true)
+
+	rec = post("/api/v2/service-bindings/"+sb.ID+"/drain", `{"reason":"maintenance"}`, map[string]string{"Idempotency-Key": "sb-drain", "If-Match": `"3"`})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("binding drain = %d (%s)", rec.Code, rec.Body.String())
+	}
+	assertRoute(false)
 
 	// 4) The D read surfaces answer and the frozen capacity paths are unshadowed.
 	for _, p := range []string{

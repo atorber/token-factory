@@ -517,3 +517,50 @@ func TestSensitiveFieldGuard_RejectsReservedEventKey(t *testing.T) {
 		t.Fatalf("expected sensitive-field rejection for reserved 'input' key")
 	}
 }
+
+func TestServingMixedLineScalePreheatFailurePreservesCertifiedCapacity(t *testing.T) {
+	_, st, rt, h := newFixture(t)
+	seedMixedSupplies(t, st)
+	seedM1(t, st, func(state *domain.M1State) {
+		state.Deliveries[0].TotalCards = 24
+		state.Deliveries[0].AcceptedCards = 24
+	})
+	_, lineID := createLine(t, h, `{"name":"serving-mixed","modelId":"m1","recipeVersionId":"rv-mixed","topology":"mixed","groups":[{"role":"full","machine":"H20","cardsPerReplica":8,"replicas":2}],"deliveryId":"dl-1","reason":"建线"}`)
+	_, rev, groups, _ := readLine(t, st, lineID)
+	path := "/api/v2/lines/" + lineID
+	code, preheat := doJSON(t, h, "POST", path+"/preheat", "u-ops", "preheat", "", `{"revisionId":"`+rev.ID+`","reason":"预热"}`)
+	acceptanceID, _ := preheat["acceptanceId"].(string)
+	if code != http.StatusOK || acceptanceID == "" {
+		t.Fatalf("preheat = %d, %v", code, preheat)
+	}
+	code, commissioned := doJSON(t, h, "POST", path+"/commission", "u-ops", "commission", "", `{"revisionId":"`+rev.ID+`","acceptanceId":"`+acceptanceID+`"}`)
+	if code != http.StatusOK || commissioned["status"] != LineServing {
+		t.Fatalf("commission = %d, %v", code, commissioned)
+	}
+	rt.SetBehavior(lineID, LineBehavior{IncrementPreheatFail: true})
+	for range 2 {
+		code, result := doJSON(t, h, "POST", path+"/scale", "u-ops", "scale", "", `{"groupIds":["`+groups[0].ID+`"],"targetReplicas":3,"reason":"扩容"}`)
+		if code != http.StatusOK || result["status"] != "preheat_failed" {
+			t.Fatalf("scale = %d, %v", code, result)
+		}
+	}
+	line, active, groups, instances := readLine(t, st, lineID)
+	if line.Status != LineServing || active.ID != rev.ID || groups[0].Replicas != 2 || len(instances) != 2 {
+		t.Fatalf("existing revision lost serving state: line=%+v groups=%+v instances=%+v", line, groups, instances)
+	}
+	st.ReadM1(func(state domain.M1State) {
+		if cards := allocatedCardsForDelivery(&state, "dl-1"); cards != 16 {
+			t.Errorf("allocated cards = %d, want original 16", cards)
+		}
+		if len(state.CapacitySnapshots) != 1 {
+			t.Errorf("certified capacity snapshots = %d, want original 1", len(state.CapacitySnapshots))
+		}
+	})
+	runtime, err := rt.Inspect(t.Context(), lineID)
+	if err != nil || !runtime.Healthy || len(runtime.Groups) != 1 || runtime.Groups[0].ReadyReplicas != 2 {
+		t.Fatalf("runtime did not restore serving replicas: %+v (%v)", runtime, err)
+	}
+	if events := eventsOfType(t, st, "LinePreheatFailed"); events != 1 {
+		t.Fatalf("failed scale event count = %d, want 1 across idempotent replay", events)
+	}
+}
