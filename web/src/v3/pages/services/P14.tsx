@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PageProps } from '../../contract';
-import { parseMs, useV3Store } from '../../mock';
+import { deptOfRequest, parseMs, useV3Store } from '../../mock';
 import type { RequestRecord } from '../../mock';
 import {
-  canManageApp, canTrialService, filterAppsForIdentity, filterRequestsForIdentity,
-  scopeHint,
+  canAccessPath, canTrialService, deptScopeIds, filterRequestsForIdentity, scopeHint,
 } from '../../permissions';
 import {
   AlertBar, Drawer, EmptyState, FilterBar, KeyValue, PageHeader, Pagination, Tag,
@@ -12,8 +11,7 @@ import {
 import { Icon } from '../../components/Icon';
 import { fmtInt, fmtMs, fmtPercent, fmtTokens } from '../../format';
 import {
-  POLICY_LABELS, appName, appShortName, copyText, fmtDateTime, keyStatusLabel,
-  requestStatusMeta, serviceDisplayName, serviceShortName, statusTone,
+  POLICY_LABELS, copyText, fmtDateTime, requestStatusMeta,
 } from './shared';
 
 const STATUS_FILTERS = [
@@ -61,12 +59,14 @@ function RequestDetailDrawer({
   if (!r) return null;
 
   const meta = requestStatusMeta(r);
+  const dept = deptOfRequest(r, state.apps);
   const svc = state.services.find((s) => s.id === r.serviceId);
   const line = r.lineId ? state.lines.find((l) => l.id === r.lineId) : null;
-  const dupCount = visibleAll.filter((x) => x.appId === r.appId && x.requestNo === r.requestNo).length;
+  const sameKey = (x: RequestRecord) => x.serviceId === r.serviceId && x.requestNo === r.requestNo && (x.appId || '') === (r.appId || '');
+  const dupCount = visibleAll.filter(sameKey).length;
   const duplicated = !!r.deduplicated || dupCount > 1;
-  const canViewApp = identity === 'operator' || canManageApp(state, identity, r.appId);
   const canViewService = canTrialService(state, identity, r.serviceId);
+  const canViewLine = canAccessPath(state, identity, '/production-line/lines');
   const hitRate = r.inputTokens > 0 ? r.hitTokens / r.inputTokens : null;
   const isRejected = r.status === 'rejected';
   const isSample = isSampleReq(r);
@@ -75,6 +75,9 @@ function RequestDetailDrawer({
     if (!known) return '待核对';
     return isSample ? `${fmtTokens(n)}（${fmtInt(n)}）` : fmtInt(n);
   };
+  const dedupKeyText = r.appId
+    ? `历史兼容调用 + ${r.requestNo}（按部门 ${dept} 归属）`
+    : `服务 ${r.serviceId} + ${r.requestNo}`;
 
   const doCopyTrace = async () => {
     const ok = await copyText(r.traceId);
@@ -91,18 +94,13 @@ function RequestDetailDrawer({
     <Drawer
       open
       title={<span>请求详情 <Tag tone={meta.tone} dot>{meta.label}</Tag></span>}
-      subtitle={<span>请求号 <code className="v3-code">{r.requestNo}</code> · 请求 ID {r.id}</span>}
+      subtitle={<span>请求号 <code className="v3-code">{r.requestNo}</code> · 请求 ID {r.id} · 部门 {dept}</span>}
       onClose={onClose}
       width={760}
       testId="request-detail-drawer"
       footer={(
         <>
           <button className="v3-btn ghost" onClick={onClose}>关闭</button>
-          {canViewApp && (
-            <button className="v3-btn ghost" data-testid="btn-open-app" onClick={() => navigate(`/services/apps?id=${encodeURIComponent(r.appId)}`)}>
-              查看应用 {r.appId}
-            </button>
-          )}
           {canViewService ? (
             <button className="v3-btn ghost" data-testid="btn-open-service" onClick={() => navigate(`/services/bindings?id=${encodeURIComponent(r.serviceId)}`)}>
               查看模型服务 {r.serviceId}
@@ -110,6 +108,18 @@ function RequestDetailDrawer({
           ) : (
             <span className="v3-muted v3-small svc-footer-note">该服务未授权，不提供跳转</span>
           )}
+          {r.lineId && canViewLine && (
+            <button className="v3-btn ghost" data-testid="btn-open-line" onClick={() => navigate(`/production-line/lines?id=${encodeURIComponent(r.lineId!)}`)}>
+              查看产线 {r.lineId}
+            </button>
+          )}
+          <button
+            className="v3-btn ghost"
+            data-testid="btn-open-usage"
+            onClick={() => navigate(`/analytics/usage?service=${encodeURIComponent(r.serviceId)}&dept=${encodeURIComponent(dept)}`)}
+          >
+            查看用量
+          </button>
           <button className="v3-btn primary" data-testid="btn-copy-trace" onClick={doCopyTrace}>
             <Icon name="copy" size={14} /> {copied ? '已复制追踪号' : '复制追踪号'}
           </button>
@@ -150,6 +160,13 @@ function RequestDetailDrawer({
             { label: '追踪号', value: <span className="v3-mono">{r.traceId}</span> },
             { label: '状态', value: <Tag tone={meta.tone} dot>{meta.label}</Tag> },
             { label: '时间', value: fmtDateTime(r.timestamp) },
+            { label: '部门', value: <strong>{dept}</strong> },
+            {
+              label: '模型服务',
+              value: canViewService
+                ? <button className="v3-link" onClick={() => navigate(`/services/bindings?id=${encodeURIComponent(r.serviceId)}`)}>{svc ? `${svc.id} ${svc.callId}` : r.serviceId}</button>
+                : `${r.serviceId}（当前未授权）`,
+            },
             {
               label: '策略版本',
               value: r.policyVersion
@@ -160,21 +177,21 @@ function RequestDetailDrawer({
             {
               label: '同请求号去重',
               value: duplicated
-                ? <span><Tag tone="warn">同请求号重复（仅计量一次）</Tag><div className="v3-small v3-muted v3-mt-4">去重键 {r.appId} + {r.requestNo}</div></span>
-                : <span><Tag tone="ghost">唯一请求号</Tag><div className="v3-small v3-muted v3-mt-4">去重键 {r.appId} + {r.requestNo}，未发现重复</div></span>,
+                ? <span><Tag tone="warn">同请求号重复（仅计量一次）</Tag><div className="v3-small v3-muted v3-mt-4">去重键 {dedupKeyText}</div></span>
+                : <span><Tag tone="ghost">唯一请求号</Tag><div className="v3-small v3-muted v3-mt-4">去重键 {dedupKeyText}，未发现重复</div></span>,
             },
           ]}
         />
       </div>
 
       <div className="svc-detail-section">
-        <div className="svc-section-title">鉴权与限流</div>
+        <div className="svc-section-title">鉴权与路由依据</div>
         <KeyValue
           cols={2}
           items={[
-            { label: '鉴权结果', value: r.authInfo || '—' },
-            { label: 'API Key', value: r.keyTail ? `尾号 ${r.keyTail}（完整 Key 已隐藏）` : '—' },
-            { label: '限流校验', value: r.throttleInfo || '—' },
+            { label: '鉴权 / 校验结果', value: r.authInfo || '—' },
+            { label: '限流 / 调度校验', value: r.throttleInfo || '—' },
+            { label: '策略类型', value: r.policyType ? `${POLICY_LABELS[r.policyType] || r.policyType}${r.policyVersion ? ` · v${r.policyVersion}` : ''}` : '—' },
             { label: '流式请求', value: r.streaming ? (r.streamingInterrupted ? '流式（中断）' : '是') : '否' },
           ]}
         />
@@ -185,20 +202,15 @@ function RequestDetailDrawer({
         <KeyValue
           cols={2}
           items={[
+            { label: '部门', value: <strong>{dept}</strong> },
             {
-              label: '应用',
-              value: canViewApp
-                ? <button className="v3-link" onClick={() => navigate(`/services/apps?id=${encodeURIComponent(r.appId)}`)}>{r.appId} {appShortName(state, r.appId)} <Icon name="arrow-right" size={13} /></button>
-                : `${r.appId}`,
+              label: '实际产线',
+              value: r.lineId
+                ? (canViewLine
+                  ? <button className="v3-link" onClick={() => navigate(`/production-line/lines?id=${encodeURIComponent(r.lineId!)}`)}>{r.lineId}{line ? ` · ${line.name}` : ''} <Icon name="arrow-right" size={13} /></button>
+                  : `${r.lineId}${line ? ` · ${line.name}` : ''}`)
+                : '—（未路由）',
             },
-            {
-              label: '模型服务',
-              value: canViewService
-                ? <button className="v3-link" onClick={() => navigate(`/services/bindings?id=${encodeURIComponent(r.serviceId)}`)}>{svc ? `${svc.id} ${svc.callId}` : r.serviceId} <Icon name="arrow-right" size={13} /></button>
-                : `${r.serviceId}（当前未授权，不展示详情）`,
-            },
-            { label: '策略类型', value: r.policyType ? `${POLICY_LABELS[r.policyType] || r.policyType}${r.policyVersion ? ` · v${r.policyVersion}` : ''}` : '—' },
-            { label: '实际产线', value: r.lineId ? `${r.lineId}${line ? ` · ${line.name}` : ''}` : '—（未路由）' },
             { label: '端点', value: r.endpointUrl ? <span className="v3-mono">{r.endpointUrl}</span> : (r.endpointId || '—') },
             { label: '路由依据', value: r.routeBasis || '—' },
             { label: '耗时', value: isRejected ? '—（未执行）' : fmtMs(r.durationMs) },
@@ -247,7 +259,7 @@ function RequestDetailDrawer({
               ]}
             />
             {isSample && (
-              <div className="v3-help v3-mt-8">汇总样本数值为昨日该应用×服务的汇总底稿，已计入昨日汇总；不重复计量。新增体验请求逐条可查。</div>
+              <div className="v3-help v3-mt-8">汇总样本数值为昨日该部门×服务的汇总底稿，已计入昨日汇总；不重复计量。新增直连体验请求逐条可查。</div>
             )}
           </>
         )}
@@ -256,7 +268,7 @@ function RequestDetailDrawer({
       <div className="svc-detail-section">
         <div className="svc-section-title">隐私与脱敏</div>
         <AlertBar tone="info">
-          原始提示词与完整 API Key 已隐藏，不在此展示请求正文或密钥值；仅保留脱敏元数据（Key 尾号、路由依据、用量与追踪号）。
+          原始提示词与接入凭据已隐藏，不在此展示请求正文或凭据值；仅保留脱敏元数据（部门、路由依据、端点、用量与追踪号）。
         </AlertBar>
       </div>
     </Drawer>
@@ -267,16 +279,28 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
   const { state, identity } = useV3Store();
 
   const visibleAll = useMemo(() => filterRequestsForIdentity(state, identity, state.requests), [state, identity]);
-  const appsVisible = useMemo(() => filterAppsForIdentity(state, identity, state.apps), [state, identity]);
+  const scopeDepts = useMemo(() => deptScopeIds(state, identity), [state, identity]);
+  const deptOf = (r: RequestRecord) => deptOfRequest(r, state.apps);
 
-  const queryApp = query.get('appId') || '';
-  const queryService = query.get('serviceId') || '';
-  const queryLine = query.get('lineId') || '';
+  const queryId = query.get('id') || '';
+  const queryRequest = query.get('request') || '';
+  const queryService = query.get('service') || query.get('serviceId') || '';
+  const queryDept = (query.get('dept') || '').trim();
+  const queryLine = query.get('line') || query.get('lineId') || '';
   const queryNo = query.get('requestNo') || '';
   const queryStatusRaw = query.get('status') || 'all';
-  const queryId = query.get('id') || '';
   const queryFrom = query.get('from') || '';
   const queryTo = query.get('to') || '';
+
+  const deptOptions = useMemo(() => {
+    const set = new Set<string>();
+    if (scopeDepts) scopeDepts.forEach((d) => set.add(d));
+    else {
+      for (const r of visibleAll) set.add(deptOf(r));
+      for (const d of ['平台演示', '客服部', '产品部', '办公室']) set.add(d);
+    }
+    return Array.from(set).filter(Boolean);
+  }, [visibleAll, scopeDepts, state.apps]);
 
   const serviceOptions = useMemo(() => {
     if (identity === 'operator') return state.services;
@@ -290,10 +314,10 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
     return state.lines.filter((l) => ids.has(l.id));
   }, [state, identity, visibleAll]);
 
-  const initApp = () => {
-    if (!queryApp) return '';
-    if (identity === 'operator') return state.apps.some((a) => a.id === queryApp) ? queryApp : '';
-    return appsVisible.some((a) => a.id === queryApp) ? queryApp : '';
+  const initDept = () => {
+    if (!queryDept) return '';
+    if (scopeDepts && !scopeDepts.includes(queryDept)) return '';
+    return deptOptions.includes(queryDept) ? queryDept : '';
   };
   const initService = () => {
     if (!queryService) return '';
@@ -306,11 +330,19 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
     return visibleAll.some((r) => r.lineId === queryLine) ? queryLine : '';
   };
   const initStatus = () => (STATUS_FILTERS.some((s) => s.value === queryStatusRaw) ? queryStatusRaw : 'all');
-  const initDetail = () => (queryId && visibleAll.some((r) => r.id === queryId) ? queryId : null);
+  const findVisibleRequest = (key: string) => {
+    if (!key) return null;
+    return visibleAll.find((r) => r.id === key) || visibleAll.find((r) => r.requestNo === key) || null;
+  };
+  const initDetail = () => {
+    const found = findVisibleRequest(queryId) || findVisibleRequest(queryRequest);
+    return found ? found.id : null;
+  };
   const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 
   const [search, setSearch] = useState(queryNo);
-  const [appId, setAppId] = useState(initApp);
+  const [keyword, setKeyword] = useState('');
+  const [deptFilter, setDeptFilter] = useState(initDept);
   const [serviceId, setServiceId] = useState(initService);
   const [lineId, setLineId] = useState(initLine);
   const [statusFilter, setStatusFilter] = useState(initStatus);
@@ -321,16 +353,31 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
   const notifiedRef = useRef('');
   const queryRef = useRef(false);
 
-  // query 传其他应用/未授权对象时的受限说明
+  // query 传入的对象不存在 / 超出权限 / 其他部门时给出受限说明
   useEffect(() => {
     if (queryRef.current) return;
     queryRef.current = true;
-    if (identity !== 'appowner') return;
-    const qa = query.get('appId');
-    if (qa && !appsVisible.some((a) => a.id === qa)) {
-      notify('已按权限过滤：仅可查看本人负责应用（A01 智能客服）的请求记录，其他应用请求不可见。', 'warn');
+    const deptText = (scopeDepts && scopeDepts.length) ? scopeDepts.join('、') : '本部门';
+    if (identity === 'appowner') {
+      if (queryDept && scopeDepts && !scopeDepts.includes(queryDept)) {
+        notify(`已按权限过滤：仅可查看${deptText}的请求记录，其他部门请求不可见。`, 'warn');
+        return;
+      }
+      const key = queryId || queryRequest;
+      if (key && !findVisibleRequest(key)) {
+        const exists = state.requests.some((r) => r.id === key || r.requestNo === key);
+        notify(exists
+          ? `无权查看请求 ${key}（不属于${deptText}），已返回本部门请求列表。`
+          : `未找到请求 ${key}（可能已重置或尚未创建），已返回列表。`, 'warn');
+      }
+      return;
     }
-  }, [identity, query, appsVisible, notify]);
+    const key = queryId || queryRequest;
+    if (key && !findVisibleRequest(key) && !state.requests.some((r) => r.id === key || r.requestNo === key)) {
+      notify(`未找到请求 ${key}（可能已重置或尚未创建），已返回请求列表。`, 'warn');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, query, scopeDepts, notify]);
 
   // 权限/重置变化导致打开中的详情消失时关闭说明
   useEffect(() => {
@@ -346,14 +393,21 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const kw = keyword.trim().toLowerCase();
     const fromMs = parseDayStart(fromDate);
     const toMs = parseDayEnd(toDate);
     return visibleAll
       .filter((r) => {
-        if (appId && r.appId !== appId) return false;
+        if (deptFilter && deptOf(r) !== deptFilter) return false;
         if (serviceId && r.serviceId !== serviceId) return false;
         if (lineId && r.lineId !== lineId) return false;
         if (q && ![r.requestNo, r.id, r.traceId].some((x) => (x || '').toLowerCase().includes(q))) return false;
+        if (kw) {
+          const svc = state.services.find((s) => s.id === r.serviceId);
+          const hay = [r.requestNo, r.id, r.traceId, deptOf(r), r.serviceId, svc?.callId || '', svc?.displayName || '', r.lineId || '', r.rejectCode || '', r.rejectReason || '', r.error || '']
+            .join(' ').toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
         const sample = isSampleReq(r);
         if (statusFilter === 'sample') {
           if (!sample) return false;
@@ -372,9 +426,9 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
         return true;
       })
       .sort((a, b) => parseMs(b.timestamp) - parseMs(a.timestamp) || b.id.localeCompare(a.id));
-  }, [visibleAll, search, appId, serviceId, lineId, statusFilter, fromDate, toDate]);
+  }, [visibleAll, search, keyword, deptFilter, serviceId, lineId, statusFilter, fromDate, toDate, state.services, state.apps]);
 
-  useEffect(() => { setPage(1); }, [search, appId, serviceId, lineId, statusFilter, fromDate, toDate]);
+  useEffect(() => { setPage(1); }, [search, keyword, deptFilter, serviceId, lineId, statusFilter, fromDate, toDate]);
 
   const stats = useMemo(() => {
     const real = filtered.filter((r) => !isSampleReq(r));
@@ -400,22 +454,23 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const curPage = Math.min(page, totalPages);
   const rows = filtered.slice((curPage - 1) * pageSize, curPage * pageSize);
-  const hasFilter = !!search.trim() || !!appId || !!serviceId || !!lineId || statusFilter !== 'all' || !!fromDate || !!toDate;
+  const hasFilter = !!search.trim() || !!keyword.trim() || !!deptFilter || !!serviceId || !!lineId || statusFilter !== 'all' || !!fromDate || !!toDate;
   const clearFilters = () => {
-    setSearch(''); setAppId(''); setServiceId(''); setLineId(''); setStatusFilter('all'); setFromDate(''); setToDate('');
+    setSearch(''); setKeyword(''); setDeptFilter(''); setServiceId(''); setLineId(''); setStatusFilter('all'); setFromDate(''); setToDate('');
   };
   const scrollTop = () => {
     try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* noop */ }
   };
+  const deptRoleText = (scopeDepts && scopeDepts.length) ? scopeDepts.join('、') : '客服部';
 
   return (
     <div className="v3-page svc-page" data-testid="page-P14">
       <PageHeader
         title="请求记录"
-        subtitle={<span>按请求号、应用、服务、产线、结果与时间窗查询网关请求；详情展示鉴权、限流、路由依据、端点、错误原因、用量与追踪号；原始提示词与完整 Key 已隐藏。模拟数据。</span>}
+        subtitle={<span>按请求号、部门、服务、产线、结果与时间窗查询网关请求；详情展示部门、鉴权/路由依据、端点、错误原因、用量与追踪号；原始提示词与接入凭据已隐藏。模拟数据。</span>}
         actions={(
           <>
-            {identity === 'appowner' && <Tag tone="info">应用负责人视图 · 仅 A01</Tag>}
+            {identity === 'appowner' && <Tag tone="info">部门负责人视图 · 仅{deptRoleText}</Tag>}
             {identity === 'operator' && <Tag tone="ghost">含昨日汇总样本</Tag>}
           </>
         )}
@@ -424,7 +479,7 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
       {identity === 'appowner' && (
         <div className="v3-mb-12">
           <AlertBar tone="info">
-            当前身份：应用负责人（林晓 · A01 智能客服）。仅可见 A01 自身的请求记录；即使地址栏传入其他应用也会被过滤；撤权后仍只含本应用数据，不泄露其他应用与服务信息。{scopeHint(identity, state)}
+            当前身份：部门负责人（{deptRoleText} · 林晓）。仅可见本部门的请求记录；即使地址栏传入其他部门也会被过滤，不泄露其他部门数据；可查看本部门请求与用量。{scopeHint(identity, state)}
           </AlertBar>
         </div>
       )}
@@ -446,11 +501,18 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <select className="v3-select" data-testid="request-app-filter" value={appId} onChange={(e) => setAppId(e.target.value)}>
-          <option value="">全部应用</option>
-          {appsVisible.map((a) => <option key={a.id} value={a.id}>{a.id} · {a.name}</option>)}
+        <input
+          className="v3-input"
+          data-testid="request-keyword"
+          placeholder="关键词（部门/服务/产线/拒绝原因）"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+        />
+        <select className="v3-select" data-testid="request-filter-dept" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
+          <option value="">全部部门</option>
+          {deptOptions.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
-        <select className="v3-select" data-testid="request-service-filter" value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+        <select className="v3-select" data-testid="request-filter-service" value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
           <option value="">全部服务</option>
           {serviceOptions.map((s) => <option key={s.id} value={s.id}>{s.id} · {s.callId}</option>)}
         </select>
@@ -494,11 +556,11 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
               icon="list"
               title="暂无请求记录"
               desc={identity === 'appowner'
-                ? '本应用尚无请求记录；可在“在线体验”中发送一次模拟调用，或在业务应用页检查服务授权与 API Key。'
+                ? '本部门尚无请求记录；可在“模型服务 → 在线体验”直接发送一次模拟调用后回到本页查看。'
                 : '尚无网关请求记录；在模型服务“在线体验”中发送模拟调用后，请求会立即出现在这里。'}
               action={(
-                <button className="v3-btn primary" onClick={() => navigate(identity === 'appowner' ? '/services/apps' : '/services/bindings')}>
-                  {identity === 'appowner' ? '前往业务应用' : '前往模型服务'}
+                <button className="v3-btn primary" onClick={() => navigate('/services/bindings')}>
+                  前往模型服务
                 </button>
               )}
             />
@@ -506,7 +568,7 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
             <EmptyState
               icon="search"
               title="没有符合筛选条件的请求记录"
-              desc="当前请求号、应用、服务、产线、结果或时间窗条件未匹配到记录，可清除条件查看全部。"
+              desc="当前请求号、部门、服务、产线、结果或时间窗条件未匹配到记录，可清除条件查看全部。"
               action={<button className="v3-btn" data-testid="btn-empty-clear-filters" onClick={clearFilters}>清除筛选</button>}
             />
           ) : (
@@ -515,50 +577,46 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
                 <table className="v3-table svc-request-table">
                   <thead>
                     <tr>
-                      <th>状态</th>
-                      <th>请求 / 追踪号</th>
-                      <th>应用</th>
+                      <th>请求号 / 时间</th>
+                      <th>部门</th>
                       <th>服务</th>
                       <th>产线</th>
                       <th className="num">输入</th>
                       <th className="num">命中</th>
                       <th className="num">输出</th>
                       <th className="num">耗时</th>
-                      <th>时间</th>
+                      <th>状态</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((r) => {
                       const meta = requestStatusMeta(r);
                       const sample = isSampleReq(r);
+                      const dept = deptOf(r);
+                      const svc = state.services.find((x) => x.id === r.serviceId);
                       return (
                         <tr
                           key={r.id}
                           data-testid="request-row"
                           data-request-id={r.id}
+                          data-dept={dept}
+                          data-service={r.serviceId}
                           className="svc-click-row"
                           onClick={() => setDetailId(r.id)}
                         >
-                          <td>
-                            <Tag tone={resultToneFromRequest(r)} dot>{meta.label}</Tag>
-                            {sample && <div className="v3-small v3-muted">已计入汇总</div>}
-                            {r.deduplicated && <div className="v3-small v3-text-warn">同请求号已去重</div>}
-                          </td>
                           <td>
                             <button className="v3-link svc-name-link" onClick={(e) => { e.stopPropagation(); setDetailId(r.id); }}>
                               {r.requestNo}
                             </button>
                             <div className="v3-small v3-muted v3-mono">{r.id} · {r.traceId}</div>
+                            <div className="v3-small v3-muted">{fmtDateTime(r.timestamp)}</div>
                           </td>
-                          <td>{r.appId} · {appShortName(state, r.appId)}</td>
-                          <td>{r.serviceId} · {(() => {
-                            const s = state.services.find((x) => x.id === r.serviceId);
-                            return s ? s.callId : '—';
-                          })()}</td>
+                          <td><strong>{dept}</strong></td>
+                          <td>{r.serviceId}{svc ? ` · ${svc.callId}` : ''}</td>
                           <td>{r.lineId || '—'}</td>
-                          <td className="num v3-num">{r.status === 'rejected' ? '—' : sample ? fmtTokens(r.inputTokens) : fmtInt(r.inputTokens)}</td>
-                          <td className="num v3-num">{r.status === 'rejected' ? '—' : sample ? fmtTokens(r.hitTokens) : fmtInt(r.hitTokens)}</td>
-                          <td className="num v3-num">{r.status === 'rejected' ? '—' : sample ? fmtTokens(r.outputTokens) : fmtInt(r.outputTokens)}</td>
+                          <td className="num v3-num" title={sample ? fmtInt(r.inputTokens) : undefined}>{r.status === 'rejected' ? '—' : sample ? fmtTokens(r.inputTokens) : fmtInt(r.inputTokens)}</td>
+                          <td className="num v3-num" title={sample ? fmtInt(r.hitTokens) : undefined}>{r.status === 'rejected' ? '—' : sample ? fmtTokens(r.hitTokens) : fmtInt(r.hitTokens)}</td>
+                          <td className="num v3-num" title={sample ? fmtInt(r.outputTokens) : undefined}>{r.status === 'rejected' ? '—' : sample ? fmtTokens(r.outputTokens) : fmtInt(r.outputTokens)}</td>
                           <td className="num v3-num">
                             {r.status === 'rejected'
                               ? '—'
@@ -566,7 +624,16 @@ export function RequestsPage({ navigate, notify, query }: PageProps) {
                                 ? '执行中'
                                 : sample ? '汇总' : fmtMs(r.durationMs)}
                           </td>
-                          <td className="v3-small">{fmtDateTime(r.timestamp)}</td>
+                          <td>
+                            <Tag tone={resultToneFromRequest(r)} dot>{meta.label}</Tag>
+                            {sample && <div className="v3-small v3-muted">已计入汇总</div>}
+                            {r.deduplicated && <div className="v3-small v3-text-warn">同请求号已去重</div>}
+                            {r.status === 'rejected' && (
+                              <div className="v3-small v3-text-warn" data-testid="request-reject-reason">
+                                {r.rejectCode ? `${r.rejectCode}：` : ''}{r.rejectReason || '请求被拒绝'}
+                              </div>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}

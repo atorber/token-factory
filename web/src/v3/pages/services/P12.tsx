@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PageProps } from '../../contract';
-import { labelStatus, useV3Store } from '../../mock';
-import type { GrantRecord, LineRecord, PolicyType, RoutingPolicy, ServiceRecord } from '../../mock';
 import {
-  canConfigureService, canTrialService, filterAppsForIdentity, filterGrantsForIdentity,
+  borrowerDeptOf, deptOfGrant, deptOfGuarantee, labelStatus, lenderDeptOf, useV3Store,
+} from '../../mock';
+import type { PolicyType, RoutingPolicy, ServiceRecord } from '../../mock';
+import {
+  canConfigureService, canTrialService, deptScopeIds, filterGrantsForIdentity,
   filterServicesForIdentity, scopeHint,
 } from '../../permissions';
 import {
-  AlertBar, ConfirmDialog, Drawer, EmptyState, FilterBar, LoadingButton,
+  AlertBar, ConfirmDialog, Drawer, EmptyState, FilterBar, KeyValue, LoadingButton,
   Modal, PageHeader, Pagination, Tabs, Tag,
 } from '../../shell/ui';
 import { Icon } from '../../components/Icon';
@@ -15,8 +17,8 @@ import { fmtInt, fmtPercent } from '../../format';
 import {
   POLICY_DESCS, POLICY_LABELS, copyText, findActiveGuarantee, fmtDateRange, fmtDateTime,
   Field, grantModeLabel, lineBindCheck, lineChipLabel, lineModelText,
-  policyLabel, serviceModelShort, serviceModelText, serviceStatusLabel, statusTone,
-  syncSeqCounter,
+  policyLabel, serviceImageInfo, serviceModelShort, serviceModelText, serviceStatusLabel,
+  statusTone, syncSeqCounter,
 } from './shared';
 import { TrialPanel } from './TrialPanel';
 
@@ -435,7 +437,7 @@ function PolicyTab({
   navigate: (path: string, opts?: { replace?: boolean }) => void;
   notify: (msg: string, tone?: 'ok' | 'err' | 'warn' | '') => void;
 }) {
-  const { state, identity, actions, selectors } = useV3Store();
+  const { state, actions, selectors } = useV3Store();
   const [draftType, setDraftType] = useState<PolicyType>(svc.policy.type);
   const [weights, setWeights] = useState<Record<string, string>>({});
   const [pinnedLineId, setPinnedLineId] = useState<string>(svc.policy.pinnedLineId || svc.lineIds[0] || '');
@@ -443,7 +445,6 @@ function PolicyTab({
   const [policyErr, setPolicyErr] = useState('');
   const [policyOk, setPolicyOk] = useState('');
   const [drillN, setDrillN] = useState('9');
-  const [drillAppId, setDrillAppId] = useState('');
   const [drillBusy, setDrillBusy] = useState(false);
   const [drillErr, setDrillErr] = useState('');
   const [drillRows, setDrillRows] = useState<DrillRow[]>([]);
@@ -544,24 +545,10 @@ function PolicyTab({
     }
   };
 
-  // 演练可选应用：当前身份可见 + 对当前服务有生效授权 + 有启用中 Key
-  const drillApps = filterAppsForIdentity(state, identity, state.apps).filter(
-    (a) => a.keys.some((k) => k.status === 'active')
-      && state.grants.some((g) => g.appId === a.id && g.serviceId === svc.id && g.status === 'active'),
-  );
-  const drillAppKey = drillApps.map((a) => a.id).join(',');
-  useEffect(() => {
-    if (!drillApps.some((a) => a.id === drillAppId)) {
-      setDrillAppId(drillApps.find((a) => a.id === 'A01')?.id || drillApps[0]?.id || '');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillAppKey]);
-
   const runDrill = () => {
     if (!canConfigure || drillBusy) return;
     setDrillErr('');
     setDrillSummary('');
-    if (!drillAppId) { setDrillErr('当前没有已授权且有启用中 Key 的应用可用于演练'); return; }
     const n = Math.floor(Number(drillN));
     if (!Number.isInteger(n) || n < 1 || n > 50) {
       setDrillErr('演练次数 N 须为 1–50 的正整数');
@@ -581,7 +568,6 @@ function PolicyTab({
     for (let i = 1; i <= n; i += 1) {
       const requestNo = `${base}-${String(i).padStart(2, '0')}`;
       const res = actions.simulateCall({
-        appId: drillAppId,
         serviceId: svc.id,
         requestNo,
         prompt: `[策略演练] 第 ${i}/${n} 个样例请求`,
@@ -773,7 +759,7 @@ function PolicyTab({
               保存策略
             </LoadingButton>
           ) : (
-            <Tag tone="info">只读：应用负责人不可修改策略</Tag>
+            <Tag tone="info">只读：部门负责人不可修改策略</Tag>
           )}
         </div>
         {canConfigure && svc.status === 'disabled' && (
@@ -813,23 +799,15 @@ function PolicyTab({
                 <button key={n} type="button" className={`v3-btn sm ${drillN === String(n) ? 'primary' : 'ghost'}`} onClick={() => setDrillN(String(n))}>{n} 次</button>
               ))}
             </div>
-            <Field label="调用应用" help={drillApps.length === 0 ? '暂无已授权且有启用中 Key 的应用' : '使用该应用的启用中 Key 校验授权与限流'}>
-              <select
-                className="v3-select"
-                data-testid="drill-app-select"
-                value={drillAppId}
-                onChange={(e) => setDrillAppId(e.target.value)}
-              >
-                {drillApps.length === 0 && <option value="">无可用应用</option>}
-                {drillApps.map((a) => (
-                  <option key={a.id} value={a.id}>{a.id} · {a.name}（{a.dept}）</option>
-                ))}
+            <Field label="调用方式" help="直连按当前模型服务调用（不传接入主体/凭据）；部门缺省记为“平台演示”。演练请求写入请求记录。">
+              <select className="v3-select" data-testid="drill-mode-select" value="service" onChange={() => {}} aria-label="调用方式">
+                <option value="service">按模型服务直连（部门：平台演示）</option>
               </select>
             </Field>
             <LoadingButton
               className="v3-btn primary"
               busy={drillBusy}
-              disabled={!drillAppId || svc.lineIds.length === 0}
+              disabled={svc.lineIds.length === 0}
               onClick={runDrill}
               data-testid="btn-policy-drill"
             >
@@ -893,7 +871,7 @@ function PolicyTab({
         </div>
       ) : (
         <div className="v3-mt-12">
-          <AlertBar tone="info">应用负责人只读视图：可查看已授权服务的调度策略与预计流量，但不可修改策略或执行策略演练。</AlertBar>
+          <AlertBar tone="info">部门负责人只读视图：可查看已授权服务的调度策略与预计流量，但不可修改策略或执行策略演练。</AlertBar>
         </div>
       )}
 
@@ -926,61 +904,237 @@ function PolicyTab({
   );
 }
 
-/* ==================== 授权应用 Tab ==================== */
+/* ==================== 保障与借用 Tab（部门主体，只读） ==================== */
 
-function GrantsTab({
+function GuaranteesTab({
   svc, navigate,
 }: {
   svc: ServiceRecord; navigate: (path: string, opts?: { replace?: boolean }) => void;
 }) {
-  const { state, identity } = useV3Store();
+  const { state, identity, selectors } = useV3Store();
   const grants = filterGrantsForIdentity(state, identity, state.grants).filter((g) => g.serviceId === svc.id);
+  const scopeDepts = deptScopeIds(state, identity);
+  const cap = selectors.computeServiceCapacity(state, svc.id);
+
+  const rows = grants.map((g) => {
+    const dept = deptOfGrant(g, state.apps);
+    const guar = state.guarantees.find((x) => x.serviceId === svc.id && x.status === 'active' && deptOfGuarantee(x, state.apps) === dept);
+    const borrow = selectors.computeBorrowCap(state, dept, svc.id);
+    return { g, dept, guar, borrow };
+  });
+  const deptSet = Array.from(new Set(rows.map((r) => r.dept)));
+  const borrows = state.borrows.filter((b) => {
+    if (b.serviceId !== svc.id) return false;
+    if (!scopeDepts) return true;
+    return scopeDepts.includes(lenderDeptOf(b, state.apps)) || scopeDepts.includes(borrowerDeptOf(b, state.apps));
+  });
+  const activeGuarantees = rows.filter((r) => r.guar);
+  const totalGuarInput = activeGuarantees.reduce((a, r) => a + (r.guar?.input || 0), 0);
+  const totalGuarOutput = activeGuarantees.reduce((a, r) => a + (r.guar?.output || 0), 0);
+  const sharedCount = rows.filter((r) => r.g.mode === 'shared').length;
+  const guaranteeCount = rows.filter((r) => r.g.mode === 'guarantee').length;
+  const activeBorrowCount = borrows.filter((b) => b.status === 'active').length;
+
   return (
     <div className="svc-tab-body">
       <AlertBar tone="info">
-        授权由业务应用维护（P13）。此处仅展示当前服务的授权应用与限流配置；共享与保障可并存，应用负责人仅可见本人授权。
+        共享/保障/借用以<strong>部门</strong>为主体，只读汇总当前服务的部门授权、时段保障与借用上限；数据来自模型服务授权、部门保障与借用记录，可在产能台账查看逐窗明细。
       </AlertBar>
-      <div className="svc-table-wrap v3-mt-12">
-        {grants.length === 0 ? (
-          <EmptyState icon="briefcase" title="尚无授权应用" desc="请前往业务应用为应用授权本服务；应用需已启用且服务已启用。" />
-        ) : (
-          <table className="v3-table">
-            <thead>
-              <tr>
-                <th>应用</th>
-                <th>授权模式</th>
-                <th>借用许可</th>
-                <th>限流（RPM / TPM / 并发）</th>
-                <th>有效期</th>
-                <th>保障</th>
-                <th>状态</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {grants.map((g) => {
-                const app = state.apps.find((a) => a.id === g.appId);
-                const guar = findActiveGuarantee(state, g);
-                return (
+
+      <div className="svc-metric-grid v3-mt-12">
+        <div className="svc-metric">
+          <div className="svc-metric-label">服务可用产能（输入/输出 Token/s）</div>
+          <div className="svc-metric-value v3-num">{cap.status === 'pending_confirm' ? '待确认' : `${fmtInt(cap.availableInput)} / ${fmtInt(cap.availableOutput)}`}</div>
+          <div className="svc-metric-sub">标准 {fmtInt(cap.standardInput)} / {fmtInt(cap.standardOutput)}</div>
+        </div>
+        <div className="svc-metric">
+          <div className="svc-metric-label">部门保障合计（输入/输出 Token/s）</div>
+          <div className="svc-metric-value v3-num">{fmtInt(totalGuarInput)} / {fmtInt(totalGuarOutput)}</div>
+          <div className="svc-metric-sub">{activeGuarantees.length} 条生效保障</div>
+        </div>
+        <div className="svc-metric">
+          <div className="svc-metric-label">部门授权</div>
+          <div className="svc-metric-value v3-num">{rows.length}</div>
+          <div className="svc-metric-sub">保障授权 {guaranteeCount} · 共享授权 {sharedCount}</div>
+        </div>
+        <div className="svc-metric">
+          <div className="svc-metric-label">借用记录</div>
+          <div className="svc-metric-value v3-num">{borrows.length}</div>
+          <div className="svc-metric-sub">生效中 {activeBorrowCount}</div>
+        </div>
+      </div>
+
+      <div className="svc-card v3-mt-12">
+        <div className="svc-card-title-row">
+          <strong>部门授权、保障与借用上限</strong>
+          <button className="v3-btn ghost sm" data-testid="btn-open-ledger" onClick={() => navigate(`/capacity/ledger?service=${encodeURIComponent(svc.id)}`)}>
+            查看产能台账 <Icon name="arrow-right" size={13} />
+          </button>
+        </div>
+        <div className="svc-table-wrap v3-mt-8">
+          {rows.length === 0 ? (
+            <EmptyState icon="shield" title="当前服务尚无可查看的部门授权" desc="部门授权由平台运营在需求/保障流程中维护；当前身份仅可见本部门相关授权。" />
+          ) : (
+            <table className="v3-table">
+              <thead>
+                <tr>
+                  <th>部门</th>
+                  <th>授权模式</th>
+                  <th>借用许可</th>
+                  <th>时段保障（输入/输出 Token/s）</th>
+                  <th>借用上限 / 当前可借（输入/输出）</th>
+                  <th>限流（RPM / TPM / 并发）</th>
+                  <th>有效期</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ g, dept, guar, borrow }) => (
                   <tr key={g.id} data-testid={`grant-row-${g.id}`}>
-                    <td><strong>{g.appId}</strong> {app?.name || '—'}</td>
+                    <td><strong>{dept}</strong></td>
                     <td><Tag tone={g.mode === 'guarantee' ? 'brand' : 'ghost'}>{grantModeLabel(g.mode)}</Tag></td>
-                    <td>{g.mode === 'guarantee' ? (g.allowBorrow ? <span className="v3-text-ok">允许借用</span> : <span className="v3-muted">禁止借用</span>) : <span className="v3-muted">共享不涉及</span>}</td>
+                    <td>
+                      {g.mode === 'guarantee'
+                        ? (g.allowBorrow ? <span className="v3-text-ok">允许借用</span> : <span className="v3-muted">禁止借用</span>)
+                        : <span className="v3-muted">共享不涉及</span>}
+                    </td>
+                    <td>
+                      {guar
+                        ? (
+                          <>
+                            {fmtInt(guar.input)} / {fmtInt(guar.output)}
+                            <div className="v3-small v3-muted">{guar.allDay ? '全天' : `${guar.dailyStart}–${guar.dailyEnd}`} · 命中率 {fmtPercent(guar.hitRatePct / 100, 0)}</div>
+                          </>
+                        )
+                        : <span className="v3-muted">{g.mode === 'shared' ? '共享余量（不占独立保障）' : '—'}</span>}
+                    </td>
+                    <td className="v3-num">
+                      {g.mode === 'guarantee'
+                        ? (
+                          <>
+                            {fmtInt(borrow.maxBorrowInput)} / {fmtInt(borrow.maxBorrowOutput)}
+                            <div className="v3-small v3-muted">当前可借 {fmtInt(borrow.availableNowInput)} / {fmtInt(borrow.availableNowOutput)}</div>
+                            <div className="v3-small v3-text-2">{borrow.reason}</div>
+                          </>
+                        )
+                        : <span className="v3-muted">不涉及借用</span>}
+                    </td>
                     <td className="v3-num">{fmtInt(g.limits.rpm)} / {fmtInt(g.limits.tpm)} / {fmtInt(g.limits.maxConcurrency)}</td>
                     <td>{fmtDateRange(g.validFrom, g.validTo)}</td>
-                    <td>{guar ? <span title={fmtDateRange(guar.startDate, guar.endDate)}>{fmtInt(guar.input)} / {fmtInt(guar.output)} Token/s · {guar.allDay ? '全天' : `${guar.dailyStart}–${guar.dailyEnd}`}</span> : '—'}</td>
                     <td><Tag tone={statusTone(g.status)} dot>{labelStatus(g.status)}</Tag></td>
-                    <td>
-                      <button className="v3-link" onClick={() => navigate(`/services/apps?id=${encodeURIComponent(g.appId)}`)}>
-                        打开应用 <Icon name="arrow-right" size={13} />
-                      </button>
-                    </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="v3-help v3-mt-8">
+          部门集合：{deptSet.length ? deptSet.join('、') : '—'}。保障与共享可同时使用；借用上限受未使用保障余量、服务余量与保障回升/回收状态约束（只读说明，调整请前往产能台账）。
+        </div>
+      </div>
+
+      <div className="svc-card v3-mt-12">
+        <div className="svc-card-title-row">
+          <strong>借用记录</strong>
+          <span className="v3-help">主体为部门；生效借用计入借出部门可借上限占用。</span>
+        </div>
+        <div className="svc-table-wrap v3-mt-8">
+          {borrows.length === 0 ? (
+            <div className="svc-note">当前服务暂无借用记录。</div>
+          ) : (
+            <table className="v3-table">
+              <thead>
+                <tr>
+                  <th>借出部门</th>
+                  <th>借入部门</th>
+                  <th className="num">借用输入 / 输出（Token/s）</th>
+                  <th>开始时间</th>
+                  <th>状态</th>
+                  <th className="num">已归还（输入 / 输出）</th>
+                </tr>
+              </thead>
+              <tbody>
+                {borrows.map((b) => (
+                  <tr key={b.id} data-testid={`borrow-row-${b.id}`}>
+                    <td><strong>{lenderDeptOf(b, state.apps)}</strong></td>
+                    <td>{borrowerDeptOf(b, state.apps)}</td>
+                    <td className="num v3-num">{fmtInt(b.input)} / {fmtInt(b.output)}</td>
+                    <td>{fmtDateTime(b.startedAt)}</td>
+                    <td><Tag tone={b.status === 'active' ? 'ok' : b.status === 'reclaiming' ? 'warn' : 'ghost'} dot>{b.status === 'active' ? '借用中' : b.status === 'reclaiming' ? '回收中' : '已归还'}</Tag></td>
+                    <td className="num v3-num">{fmtInt(b.returnedInput)} / {fmtInt(b.returnedOutput)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== 调用说明 Tab ==================== */
+
+function CallDocsTab({ svc }: { svc: ServiceRecord }) {
+  const { state } = useV3Store();
+  const imgInfo = serviceImageInfo(state, svc);
+  const model = state.models.find((m) => m.id === svc.modelId);
+  const ver = model?.versions.find((v) => v.id === svc.versionId);
+  const sample = state.config.sampleRequest;
+  const route = svc.policy.type === 'pinned'
+    ? `指定产线 ${svc.policy.pinnedLineId || '（未选择）'}`
+    : policyLabel(svc.policy);
+  return (
+    <div className="svc-tab-body">
+      <div className="svc-card">
+        <div className="svc-section-title">直连调用说明</div>
+        <div className="v3-help v3-mt-4">
+          在线体验与网关模拟均按<strong>模型服务</strong>直连调用，无需选择接入主体或配置凭据；服务需为已启用状态且存在健康端点，否则返回可读的拒绝原因。
+        </div>
+        <KeyValue
+          cols={2}
+          items={[
+            { label: '接入地址', value: <code className="v3-code">{svc.gatewayUrl}</code> },
+            { label: '调用标识', value: <span className="v3-mono">{svc.callId}</span> },
+            { label: '模型版本', value: `${model?.name || svc.modelId} ${ver?.version || svc.versionId}` },
+            {
+              label: '推理镜像 / 推理框架 / 运行环境',
+              value: imgInfo
+                ? `${imgInfo.imageId}${imgInfo.imageName ? ` ${imgInfo.imageName}` : ''} · ${imgInfo.engine} ${imgInfo.engineVersion} · ${imgInfo.runtime} ${imgInfo.runtimeVersion}`
+                : '—（未关联推理镜像）',
+            },
+            { label: '调度策略', value: `${policyLabel(svc.policy)} · v${svc.policy.version}（${route}）` },
+            { label: '状态', value: <Tag tone={statusTone(svc.status)} dot>{serviceStatusLabel(svc.status)}</Tag> },
+          ]}
+        />
+      </div>
+      <div className="svc-card v3-mt-12">
+        <div className="svc-card-title-row"><strong>样例请求</strong><Tag tone="ghost">模拟</Tag></div>
+        <pre className="svc-note" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{`POST ${svc.gatewayUrl}
+Content-Type: application/json
+
+{
+  "serviceId": "${svc.id}",
+  "prompt": "${state.formExamples.prompt || '你好，请介绍一下 Token 工厂 V3 演示。'}",
+  "dept": "${'平台演示'}",   // 可选：部门统计维度，缺省为平台演示
+  "requestNo": "REQ-20270102-0001",   // 可选：同服务 + 同请求号去重，不重复计量
+  "inputTokens": ${sample.inputTokens},
+  "hitTokens": ${sample.hitTokens},
+  "outputTokens": ${sample.outputTokens}
+}`}</pre>
+        <div className="v3-help v3-mt-8">
+          新增直连请求默认示例：输入 {fmtInt(sample.inputTokens)} / 命中 {fmtInt(sample.hitTokens)} / 输出 {fmtInt(sample.outputTokens)} Token，计费总 Token 为 {fmtInt(sample.inputTokens + sample.outputTokens)}（输入 + 输出），命中率 {fmtPercent(sample.inputTokens > 0 ? sample.hitTokens / sample.inputTokens : null, 1)}。
+        </div>
+      </div>
+      <div className="svc-card v3-mt-12">
+        <div className="svc-card-title-row"><strong>常见失败原因</strong></div>
+        <div className="svc-two-col v3-help">
+          <div><Tag tone="warn">SERVICE_DISABLED</Tag> 模型服务当前未启用（草稿/已停用）。</div>
+          <div><Tag tone="warn">NO_HEALTHY_ENDPOINT</Tag> 同版本产线均不可用（停机/故障/端点异常）。</div>
+          <div><Tag tone="warn">PINNED_LINE_UNAVAILABLE</Tag> 指定产线当前不可用，请恢复产线或修改策略。</div>
+          <div><Tag tone="warn">校验失败</Tag> 请求号非法、Token 参数越界等输入校验错误。</div>
+        </div>
+        <div className="v3-help v3-mt-8">失败请求记录为拒绝事件（无用量、不计入成功率分母），原因可在请求记录中查看。</div>
       </div>
     </div>
   );
@@ -1060,11 +1214,14 @@ function ServiceDetailDrawer({
   };
 
   const tabs = [
-    { key: 'lines', label: '关联产线', count: svc.lineIds.length },
+    { key: 'lines', label: '产线', count: svc.lineIds.length },
     { key: 'policy', label: '调度策略' },
-    { key: 'grants', label: '授权应用', count: svcGrants.length },
+    { key: 'guarantees', label: '保障与借用', count: svcGrants.length },
     { key: 'trial', label: '在线体验' },
+    { key: 'docs', label: '调用说明' },
   ];
+  const imgInfo = serviceImageInfo(state, svc);
+  const modelVer = `${model?.name || svc.modelId} ${ver?.version || svc.versionId}`;
 
   return (
     <Drawer
@@ -1115,14 +1272,22 @@ function ServiceDetailDrawer({
         </div>
         <div className="svc-hero-meta">
           <div className="svc-hero-meta-item"><span>调用标识</span><strong className="v3-mono">{svc.callId}</strong></div>
-          <div className="svc-hero-meta-item"><span>模型版本</span><strong>{model?.name || svc.modelId} {ver?.version || svc.versionId}</strong></div>
+          <div className="svc-hero-meta-item"><span>模型版本</span><strong>{modelVer}</strong></div>
+          <div className="svc-hero-meta-item">
+            <span>推理镜像 / 推理框架</span>
+            <strong>
+              {imgInfo
+                ? `${imgInfo.imageId}${imgInfo.imageName ? ` ${imgInfo.imageName}` : ''} · ${imgInfo.engine} ${imgInfo.engineVersion} · ${imgInfo.runtime} ${imgInfo.runtimeVersion}`
+                : '—'}
+            </strong>
+          </div>
           <div className="svc-hero-meta-item"><span>健康产线</span><strong>{healthyCount} / {svc.lineIds.length}</strong></div>
           <div className="svc-hero-meta-item"><span>可用吞吐（输入 / 输出）</span><strong className="v3-num">{cap.status === 'pending_confirm' ? '待确认' : `${fmtInt(cap.availableInput)} / ${fmtInt(cap.availableOutput)} Token/s`}</strong></div>
           <div className="svc-hero-meta-item"><span>绑定产线</span><strong>{svc.lineIds.length ? svc.lineIds.join('、') : '—'}</strong></div>
         </div>
         {!canConfigure && (
           <div className="svc-scope-inline">
-            应用负责人只读视图：不可新建/绑定/发布/停用服务或修改策略；仅可在“在线体验”调用已获授权服务（{identity === 'appowner' ? '林晓 · A01 智能客服' : identity}）。
+            部门负责人只读视图：仅可查看本部门已获授权的服务，不可新建/绑定/发布/停用服务或修改策略；可在“在线体验”中直连调用已授权服务。
           </div>
         )}
       </div>
@@ -1135,10 +1300,11 @@ function ServiceDetailDrawer({
       </div>
 
       {tab === 'lines' && <LinesTab svc={svc} canConfigure={canConfigure} notify={notify} />}
+      {tab === 'docs' && <CallDocsTab svc={svc} />}
       {tab === 'policy' && (
         <PolicyTab svc={svc} canConfigure={canConfigure} navigate={navigate} notify={notify} />
       )}
-      {tab === 'grants' && <GrantsTab svc={svc} navigate={navigate} />}
+      {tab === 'guarantees' && <GuaranteesTab svc={svc} navigate={navigate} />}
       {tab === 'trial' && (
         <div className="svc-tab-body">
           {!canTrialService(state, identity, svc.id) ? (
@@ -1185,10 +1351,10 @@ export function ServicesPage({ navigate, notify, query }: PageProps) {
 
   const allVisible = useMemo(() => filterServicesForIdentity(state, identity, state.services), [state, identity]);
 
-  // 深链 ?id=
+  // 深链 ?id= / ?service=（旧链接安全跳转可能带 service）
   useEffect(() => {
     if (queryHandledRef.current) return;
-    const qid = query.get('id');
+    const qid = query.get('id') || query.get('service');
     if (!qid) return;
     queryHandledRef.current = true;
     if (allVisible.some((s) => s.id === qid)) {
@@ -1245,7 +1411,7 @@ export function ServicesPage({ navigate, notify, query }: PageProps) {
         subtitle={<span>一个模型服务固定一个模型版本，可绑多条产线；统一网关按策略调度、限流并记录请求。模拟数据。</span>}
         actions={(
           <>
-            {identity === 'appowner' && <Tag tone="info">应用负责人只读视图</Tag>}
+            {identity === 'appowner' && <Tag tone="info">部门负责人只读视图</Tag>}
             {canConfigure && (
               <button className="v3-btn primary" data-testid="btn-new-service" onClick={() => setNewOpen(true)}>
                 <Icon name="plus" size={16} /> 新建服务
@@ -1258,7 +1424,7 @@ export function ServicesPage({ navigate, notify, query }: PageProps) {
       {identity === 'appowner' && (
         <div className="v3-mb-12">
           <AlertBar tone="info">
-            当前身份：应用负责人（林晓 · A01 智能客服）。仅可查看已获授权的服务与该范围内配置，不可新建、绑定/摘除产线、发布/停用或修改策略；可在已授权服务的“在线体验”中模拟调用。{scopeHint(identity, state)}
+            当前身份：部门负责人（客服部 · 林晓）。仅可查看本部门已获授权的服务与该范围内配置，不可新建、绑定/摘除产线、发布/停用或修改策略；可在已授权服务的“在线体验”中按服务直接调用。{scopeHint(identity, state)}
           </AlertBar>
         </div>
       )}
@@ -1300,10 +1466,10 @@ export function ServicesPage({ navigate, notify, query }: PageProps) {
               icon="layers"
               title={identity === 'appowner' ? '暂无可访问的模型服务' : '还没有模型服务'}
               desc={identity === 'appowner'
-                ? '当前没有已授权的模型服务（可能尚未授权、授权已撤销或已过期）。可前往业务应用查看本应用授权与 API Key。'
+                ? '当前没有已授权的模型服务（可能尚未授权、授权已撤销或已过期）。可联系平台运营确认部门授权；请求记录与用量仅含本部门数据。'
                 : '创建模型服务并绑定同模型版本的运行中产线，发布后即可在统一网关调用。'}
               action={identity === 'appowner'
-                ? <button className="v3-btn primary" onClick={() => navigate('/services/apps')}>前往业务应用</button>
+                ? <button className="v3-btn primary" onClick={() => navigate('/services/requests')}>查看请求记录</button>
                 : <button className="v3-btn primary" data-testid="btn-empty-new-service" onClick={() => setNewOpen(true)}>新建服务</button>}
             />
           ) : filtered.length === 0 ? (
