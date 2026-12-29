@@ -70,7 +70,7 @@ function NoPermissionPage({ identity, forbiddenPath, pageLabel, onNavigate }: { 
               <button className="v3-btn primary" onClick={() => onNavigate(landing)} data-testid="go-default-landing">
                 前往默认页面（{PAGE_BY_PATH[landing]?.label || landing}）
               </button>
-              <button className="v3-btn ghost" onClick={() => onNavigate(identity === 'operator' ? '/overview' : '/services/apps')}>
+              <button className="v3-btn ghost" onClick={() => onNavigate(identity === 'operator' ? '/overview' : '/services/bindings')}>
                 返回首页
               </button>
             </div>
@@ -218,7 +218,7 @@ export default function App() {
     navigate(defaultLandingPath(next), { replace: true });
     notify(next === 'operator'
       ? '已切换为综合操作员：可访问全部 21 页、全部动作并查看成本'
-      : '已切换为应用负责人（林晓 · A01 智能客服）：仅可访问授权应用相关页面，成本与系统页不可见', 'ok');
+      : '已切换为部门负责人（客服部）：仅可访问模型服务、请求记录、用量分析，成本与系统页不可见', 'ok');
   };
 
   return (

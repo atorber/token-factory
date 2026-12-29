@@ -152,6 +152,27 @@ export interface RoleSpecPD {
   kvSupportedUnits: number;
 }
 
+export interface ImageVersion {
+  id: string;
+  name: string;
+  repoUrl: string;
+  tag: string;
+  version: string;
+  vendor: string;
+  chipModel: string;
+  /** 推理框架名称（沿用 engine 字段，唯一来源；UI 统一称「推理框架」）。 */
+  engine: string;
+  /** 推理框架版本。 */
+  engineVersion: string;
+  runtime: 'CUDA' | 'CANN' | string;
+  runtimeVersion: string;
+  status: 'draft' | 'valid' | 'invalid' | 'enabled' | 'disabled';
+  validationMessage?: string | null;
+  source?: 'preset' | 'custom';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface RecipeRecord {
   id: string;
   name: string;
@@ -164,6 +185,11 @@ export interface RecipeRecord {
   chipLabel: string;
   engine: string;
   engineVersion: string;
+  /** 关联推理镜像版本（从已启用且匹配机型/推理框架的镜像派生 engine/engineVersion/runtime/runtimeVersion）。 */
+  imageVersionId?: string | null;
+  /** 由镜像派生的运行环境（CUDA/CANN 及版本），只读展示。 */
+  runtime?: string;
+  runtimeVersion?: string;
   imageRef: string;
   topology: 'mixed' | 'pd';
   roleSpec: { mixed?: RoleSpecMixed; pd?: RoleSpecPD };
@@ -191,6 +217,9 @@ export interface RecipeTemplate {
   chipLabel: string;
   engine: string;
   engineVersion: string;
+  imageVersionId?: string | null;
+  runtime?: string;
+  runtimeVersion?: string;
   imageRef: string;
   topology: 'mixed' | 'pd';
   roleSpec: { mixed?: RoleSpecMixed; pd?: RoleSpecPD };
@@ -359,7 +388,10 @@ export interface AppRecord {
 
 export interface GrantRecord {
   id: string;
+  /** 兼容旧数据保留；新流程以 dept 为主（新记录可为空字符串）。 */
   appId: string;
+  /** 授权部门（主维度；缺省时按 appId 映射兜底）。 */
+  dept?: string;
   serviceId: string;
   mode: 'guarantee' | 'shared';
   /** 共享授权升级为时段保障时记录原模式，保障到期/释放后据此恢复共享。 */
@@ -376,6 +408,7 @@ export interface GrantRecord {
 export interface GuaranteeRecord {
   id: string;
   appId: string;
+  dept?: string;
   serviceId: string;
   grantId: string;
   mode: 'guarantee';
@@ -424,6 +457,7 @@ export interface DemandRecord {
   id: string;
   name: string;
   dept: string;
+  /** 兼容旧数据保留；新需求以 dept + serviceId 为主（新记录可为空字符串）。 */
   appId: string;
   modelId: string;
   versionId: string;
@@ -451,7 +485,10 @@ export interface RequestRecord {
   id: string;
   requestNo: string;
   traceId: string;
+  /** 兼容旧数据；新调用/新请求以 dept + serviceId 为主（新记录可为空字符串）。 */
   appId: string;
+  /** 请求归属部门（缺省时按 appId 映射兜底）。 */
+  dept?: string;
   serviceId: string;
   lineId: string | null;
   endpointId: string | null;
@@ -533,7 +570,7 @@ export interface UserRecord {
   dept: string;
   email: string;
   roles: string[];
-  scope: 'all' | { appIds: string[] };
+  scope: 'all' | { appIds: string[]; depts?: string[] };
   status: 'active' | 'disabled';
   createdAt: string;
   updatedAt?: string;
@@ -573,8 +610,10 @@ export interface TaskRecord {
 export interface BorrowRecord {
   id: string;
   lenderAppId: string;
+  lenderDept?: string;
   lenderGuaranteeId: string;
   borrowerAppId: string;
+  borrowerDept?: string;
   borrowerGrantId: string;
   serviceId: string;
   input: number;
@@ -588,7 +627,9 @@ export interface BorrowRecord {
 }
 
 export interface UsageRow {
+  /** 兼容旧数据；新汇总行以 dept + serviceId 为主（新记录可为空字符串）。 */
   appId: string;
+  dept?: string;
   serviceId: string;
   accepted: number;
   success: number;
@@ -610,6 +651,7 @@ export interface FormExamples {
   model: Record<string, unknown>;
   modelVersion: Record<string, unknown>;
   recipe: Record<string, unknown>;
+  imageVersion?: Record<string, unknown>;
   baseline: Record<string, unknown>;
   demand: Record<string, unknown>;
   app: Record<string, unknown>;
@@ -650,7 +692,8 @@ export interface RouteCursor {
 }
 
 export interface V3State {
-  version: 1;
+  /** v2：去应用（部门主维度）+ 推理镜像；加载旧 v1 状态时自动迁移，不清空用户数据。 */
+  version: 1 | 2;
   scenario: ScenarioKey;
   clock: string;
   factory: Factory | null;
@@ -661,6 +704,10 @@ export interface V3State {
   models: ModelRecord[];
   recipes: RecipeRecord[];
   recipeTemplates: RecipeTemplate[];
+  /** 推理镜像版本（规范字段）。 */
+  imageVersions: ImageVersion[];
+  /** 兼容别名：与 imageVersions 保持同步；旧数据缺少时由迁移补齐。 */
+  images: ImageVersion[];
   baselines: BaselineRecord[];
   lines: LineRecord[];
   services: ServiceRecord[];

@@ -6,11 +6,14 @@ import type { ActionContext } from './actions-utils';
 import { reconcileState } from './reconcile';
 import * as infra from './actions-infra';
 import * as flow from './actions-flow';
+import * as imagesActions from './actions-images';
+import { migrateState } from './migrate';
 import {
   computeAlertImpact, computeBorrowCap, computeLedger, computeLineCapacity, computeServiceCapacity,
   evaluateDemand, evaluateDemandRecord, guideSteps, nodePoolInfo, lineFaultInfo, lineEndpointHealthy,
   labelStatus, previewPolicy, capacitySampleSequence, computeUtilization, resourceOccupancyRate,
-  overviewRange, computeOverview, searchObjects,
+  overviewRange, computeOverview, searchObjects, compatibleImages, filterImageVersions, imageVersionById,
+  imageVersionRelatedRecipes, imageVersionUsageLines, validateRecipeImage,
 } from './selectors';
 import { computeCostBreakdown } from './costing';
 import {
@@ -46,7 +49,7 @@ let persistWarning: string | null = null;
 function isValidState(x: unknown, scenario: ScenarioKey): x is V3State {
   if (!x || typeof x !== 'object') return false;
   const o = x as Record<string, unknown>;
-  if (o.version !== 1) return false;
+  if (o.version !== 1 && o.version !== 2) return false;
   if (o.scenario !== scenario) return false;
   for (const k of ['centers', 'nodes', 'clusters', 'groups', 'models', 'recipes', 'baselines', 'lines', 'services', 'apps', 'grants', 'guarantees', 'demands', 'requests', 'occupancy', 'lineBindings', 'alerts', 'users', 'audit', 'tasks']) {
     if (!Array.isArray(o[k])) return false;
@@ -71,13 +74,16 @@ function loadScenario(scenario: ScenarioKey): V3State {
   try {
     const parsed = JSON.parse(raw);
     if (isValidState(parsed, scenario)) {
-      // 补齐新字段（向后兼容 Track 增量开发期间的旧快照）
+      // 补齐新字段（向后兼容增量开发/旧 v1 快照），再执行纯函数迁移（不重置用户数据）。
       const seed = createSeed(scenario);
       for (const k of Object.keys(seed) as Array<keyof V3State>) {
+        if (k === 'images' || k === 'imageVersions') continue; // 交给 migrateState 处理（保留已有 images，避免覆盖用户镜像）
         if (parsed[k] === undefined) (parsed as unknown as Record<string, unknown>)[k] = (seed as unknown as Record<string, unknown>)[k];
       }
-      syncSeq(parsed);
-      return parsed;
+      const migrated = migrateState(parsed as V3State);
+      // 迁移结果写回本地（幂等；保留旧数据与进度）。
+      writeStorage(key, JSON.stringify(migrated));
+      return migrated;
     }
     persistWarning = `本地存储中「${scenarioLabel[scenario]}」场景数据无法解析，已回退到初始数据。`;
   } catch {
@@ -192,6 +198,15 @@ const rawActions: Record<string, (state: V3State, payload: any, ctx: ActionConte
   publishRecipe: (st, p, c) => infra.publishRecipe(st, p, c),
   disableRecipe: (st, p, c) => infra.disableRecipe(st, p, c),
   reviseRecipe: (st, p, c) => infra.reviseRecipe(st, p, c),
+  updateRecipe: (st, p, c) => infra.updateRecipe(st, p, c),
+  // 推理镜像版本
+  registerImageVersion: (st, p, c) => imagesActions.registerImageVersion(st, p, c),
+  updateImageVersionDraft: (st, p, c) => imagesActions.updateImageVersionDraft(st, p, c),
+  createImageVersionFrom: (st, p, c) => imagesActions.createImageVersionFrom(st, p, c),
+  validateImageVersion: (st, p, c) => imagesActions.validateImageVersion(st, p, c),
+  enableImageVersion: (st, p, c) => imagesActions.enableImageVersion(st, p, c),
+  disableImageVersion: (st, p, c) => imagesActions.disableImageVersion(st, p, c),
+  deleteImageVersionDraft: (st, p, c) => imagesActions.deleteImageVersionDraft(st, p, c),
   saveBaselineDraft: (st, p, c) => infra.saveBaselineDraft(st, p, c),
   publishBaseline: (st, p, c) => infra.publishBaseline(st, p, c),
   replaceBaseline: (st, p, c) => infra.replaceBaseline(st, p, c),
@@ -262,7 +277,9 @@ const ACTION_LABELS: Record<string, string> = {
   moveNodesToGroup: '移入资源组', removeNodeFromGroup: '移出资源组', deleteGroup: '删除资源组', createModel: '新增模型',
   addModelVersion: '录入模型版本', editModelVersion: '修改模型版本', validateModelVersion: '校验模型版本', toggleModelVersion: '启停模型版本',
   createRecipeFromTemplate: '复制配方模板', createRecipe: '新建配方', copyRecipe: '复制配方', submitRecipeEval: '提交配方评测',
-  approveRecipe: '模拟评测通过', publishRecipe: '发布配方', disableRecipe: '停用配方', reviseRecipe: '配方改版',
+  approveRecipe: '模拟评测通过', publishRecipe: '发布配方', disableRecipe: '停用配方', reviseRecipe: '配方改版', updateRecipe: '编辑配方草稿',
+  registerImageVersion: '登记推理镜像版本', updateImageVersionDraft: '编辑推理镜像草稿', createImageVersionFrom: '基于镜像新建版本',
+  validateImageVersion: '校验推理镜像版本', enableImageVersion: '启用推理镜像版本', disableImageVersion: '停用推理镜像版本', deleteImageVersionDraft: '删除推理镜像草稿',
   saveBaselineDraft: '保存 QA 基线草稿', publishBaseline: '发布 QA 基线', replaceBaseline: '替换 QA 基线', disableBaseline: '停用 QA 基线',
   createUser: '新增用户', updateUser: '修改用户', grantRole: '授予角色', revokeRole: '撤销角色', toggleUserStatus: '启停用户',
   ackAlert: '确认告警', recheckAlert: '告警复检', closeAlert: '关闭告警', advanceClock: '推进模拟时间', jumpClock: '跳转模拟时间',
@@ -460,6 +477,7 @@ export const selectors = {
   clockDay, computeDayUsage, computeHourlyUsage, computeRequestStats, computeUsageForRange, filterRequests, yesterdayHourly,
   nodePoolInfo, lineFaultInfo, lineEndpointHealthy, labelStatus, compareRecipes: flow.compareRecipes,
   previewDemandChange: flow.previewDemandChange,
+  compatibleImages, filterImageVersions, imageVersionById, imageVersionRelatedRecipes, imageVersionUsageLines, validateRecipeImage,
 };
 
 export const actions = Object.fromEntries(

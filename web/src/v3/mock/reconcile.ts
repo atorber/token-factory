@@ -1,6 +1,7 @@
 import type { V3State } from './types';
 import { computeAlertImpact, computeLedger, lineFaultInfo, nodePoolInfo } from './selectors';
 import { nextId } from './actions-utils';
+import { syncImagesAlias } from './image-utils';
 import { DAY_MS, addMinutesIso, dayEndMs, dayMinutes, dayStartMs, parseMs, toShDay, toShIso } from './time';
 
 /**
@@ -134,9 +135,11 @@ export function reconcileState(state: V3State): void {
     const imp = computeAlertImpact(state, reclaimAlert);
     reclaimAlert.impact = { ...(reclaimAlert.impact || {}), serviceId: imp.serviceId, gapInput: imp.gapInput, gapOutput: imp.gapOutput, note: imp.note };
     if (!reclaimAlert.recoveredAt) {
-      reclaimAlert.desc = `A01 当前实时用量 ${state.realtimeUsage.A01?.input?.toLocaleString('en-US') ?? '—'} / ${state.realtimeUsage.A01?.output?.toLocaleString('en-US') ?? '—'}；A03 借用显示“回收中”，已停止新增借用并收紧共享新请求。无法即时满足的借用将在在途流式请求完成后归还。`;
+      const rt = state.realtimeUsage['客服部'] || state.realtimeUsage.A01;
+      reclaimAlert.desc = `客服部当前实时用量 ${rt?.input?.toLocaleString('en-US') ?? '—'} / ${rt?.output?.toLocaleString('en-US') ?? '—'}；办公室借用显示“回收中”，已停止新增借用并收紧共享新请求。无法即时满足的借用将在在途流式请求完成后归还。`;
     }
   }
+  syncImagesAlias(state);
   state.updatedAt = state.clock;
   void addMinutesIso;
   void toShIso;

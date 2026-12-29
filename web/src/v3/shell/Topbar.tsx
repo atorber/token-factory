@@ -66,7 +66,7 @@ export function Topbar({
           aria-expanded={menuOpen}
         >
           <span className="v3-avatar"><Icon name="user" size={16} /></span>
-          <span className="v3-identity-name">{meta.name}</span>
+          <span className="v3-identity-name">{identity === 'operator' ? '综合操作员' : '部门负责人（客服部）'}</span>
           <Icon name="chevronDown" size={14} />
         </button>
         {menuOpen && (
@@ -86,7 +86,7 @@ export function Topbar({
                 >
                   <span className="v3-avatar sm"><Icon name="user" size={14} /></span>
                   <span className="v3-dropdown-item-text">
-                    <strong>{key === 'operator' ? '综合操作员' : '应用负责人'}</strong>
+                    <strong>{key === 'operator' ? '综合操作员' : '部门负责人（客服部）'}</strong>
                     <small>{m.name} · {m.roleLabel}</small>
                   </span>
                   {active && <Icon name="check" size={15} />}

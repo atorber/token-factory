@@ -2,7 +2,7 @@
 
 export type PageId =
   | 'P01' | 'P02' | 'P03' | 'P04' | 'P05' | 'P06' | 'P07' | 'P08' | 'P09' | 'P10' | 'P11'
-  | 'P12' | 'P13' | 'P14' | 'P15' | 'P16' | 'P17' | 'P18' | 'P19' | 'P20' | 'P21';
+  | 'P12' | 'P14' | 'P15' | 'P16' | 'P17' | 'P18' | 'P19' | 'P20' | 'P21' | 'P22';
 
 export interface PageMeta {
   id: PageId;
@@ -34,13 +34,13 @@ export const PAGE_META: PageMeta[] = [
   { id: 'P04', path: '/compute/clusters', label: '计算集群', groupId: 'compute', groupLabel: '算力管理' },
   { id: 'P05', path: '/compute/groups', label: '资源组', groupId: 'compute', groupLabel: '算力管理' },
   { id: 'P06', path: '/models/repository', label: '模型仓库', groupId: 'models', groupLabel: '模型管理' },
+  { id: 'P22', path: '/models/images', label: '推理镜像', groupId: 'models', groupLabel: '模型管理' },
   { id: 'P07', path: '/models/recipes', label: '生产配方', groupId: 'models', groupLabel: '模型管理' },
   { id: 'P08', path: '/models/baselines', label: 'QA 基线', groupId: 'models', groupLabel: '模型管理' },
   { id: 'P09', path: '/planning/demands', label: '生产需求', groupId: 'production', groupLabel: '生产管理' },
   { id: 'P10', path: '/capacity/ledger', label: '产能台账', groupId: 'production', groupLabel: '生产管理' },
   { id: 'P11', path: '/production-line/lines', label: '生产线', groupId: 'production', groupLabel: '生产管理' },
   { id: 'P12', path: '/services/bindings', label: '模型服务', groupId: 'services', groupLabel: '服务管理' },
-  { id: 'P13', path: '/services/apps', label: '业务应用', groupId: 'services', groupLabel: '服务管理' },
   { id: 'P14', path: '/services/requests', label: '请求记录', groupId: 'services', groupLabel: '服务管理' },
   { id: 'P15', path: '/analytics/production', label: '生产分析', groupId: 'analytics', groupLabel: '运营分析' },
   { id: 'P16', path: '/analytics/usage', label: '用量分析', groupId: 'analytics', groupLabel: '运营分析' },
@@ -69,6 +69,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     id: 'models', label: '模型管理', icon: 'box',
     items: [
       { pageId: 'P06', path: '/models/repository', label: '模型仓库', icon: 'box' },
+      { pageId: 'P22', path: '/models/images', label: '推理镜像', icon: 'layers' },
       { pageId: 'P07', path: '/models/recipes', label: '生产配方', icon: 'flask' },
       { pageId: 'P08', path: '/models/baselines', label: 'QA 基线', icon: 'shield' },
     ],
@@ -85,7 +86,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
     id: 'services', label: '服务管理', icon: 'layers',
     items: [
       { pageId: 'P12', path: '/services/bindings', label: '模型服务', icon: 'zap' },
-      { pageId: 'P13', path: '/services/apps', label: '业务应用', icon: 'briefcase' },
       { pageId: 'P14', path: '/services/requests', label: '请求记录', icon: 'list' },
     ],
   },

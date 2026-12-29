@@ -1,9 +1,12 @@
 import type {
-  ActionResult, AlertRecord, BaselineRecord, Center, Cluster, Factory, ModelRecord, NodeRecord,
-  RecipeRecord, ResourceGroup, TaskRecord, V3State, GuideState,
+  ActionResult, AlertRecord, BaselineRecord, Center, Cluster, Factory, ImageVersion, ModelRecord, NodeRecord,
+  RecipeRecord, RecipeTemplate, ResourceGroup, TaskRecord, V3State, GuideState,
 } from './types';
 import { ActionContext, fail, failWithAudit, nextId, ok, pushAudit } from './actions-utils';
-import { computeLedger } from './selectors';
+import { computeLedger, validateRecipeImage } from './selectors';
+import { lenderDeptOf, deptOfGuarantee } from './depts';
+import { clearImageDerived, deriveFromImage, imageMatchesChip, syncImagesAlias } from './image-utils';
+import { normalizeChipModel, normalizeVendor } from './depts';
 import { reconcileState } from './reconcile';
 import { addMinutesIso, formatShDateTime, parseMs, toShDay, toShIso } from './time';
 
@@ -650,21 +653,78 @@ export function toggleModelVersion(state: V3State, payload: { modelId: string; v
   return ok({ version: v });
 }
 
-/* ---------- 配方 ---------- */
+/* ---------- 配方（从已启用且匹配的推理镜像派生推理框架/运行环境） ---------- */
 
 function defaultInference(maxContext = 32768) {
   return { precision: 'BF16', maxConcurrency: 256, maxContext, kvCache: 'paged', gpuMemUtil: 0.9 };
 }
 
-export function createRecipeFromTemplate(state: V3State, payload: { templateId: string; modelId: string; versionId: string; name?: string }, ctx: ActionContext): ActionResult<RecipeRecord> {
+function recipeImageErrorCode(state: V3State, recipe: Partial<RecipeRecord | RecipeTemplate>): string {
+  if (!recipe.imageVersionId) return 'NO_IMAGE';
+  const img = state.imageVersions.find((x) => x.id === recipe.imageVersionId);
+  if (!img) return 'IMAGE_NOT_FOUND';
+  if (img.status === 'disabled') return 'IMAGE_DISABLED';
+  if (img.status !== 'enabled') return 'IMAGE_NOT_ENABLED';
+  return 'IMAGE_MISMATCH';
+}
+
+function imageStatusReason(img: ImageVersion): string {
+  if (img.status === 'disabled') return `镜像版本已停用，请启用或改选镜像（${img.id} ${img.name}；基于此版本新建版本后重新校验启用）`;
+  if (img.status === 'draft') return `镜像版本未启用（${img.id} ${img.name}，草稿未校验），请先校验并启用`;
+  if (img.status === 'invalid') return `镜像版本未启用（${img.id} ${img.name}，模拟校验失败），请修改后重新校验启用`;
+  return `镜像版本未启用（${img.id} ${img.name}，已校验未启用），请先启用`;
+}
+
+function chipLabelForState(state: V3State, vendor: string, chipModel: string): string {
+  const spec = state.deviceCatalog.find((d) => normalizeVendor(d.vendor) === normalizeVendor(vendor) && normalizeChipModel(d.model) === normalizeChipModel(chipModel));
+  return spec?.chipLabel || `${vendor} ${chipModel}`;
+}
+
+function autoImageForChip(state: V3State, vendor: string, chipModel: string, engine?: string): ImageVersion | null {
+  const list = (state.imageVersions || []).filter((img) => img
+    && img.status === 'enabled'
+    && imageMatchesChip(img, { vendor, chipModel })
+    && (!engine || img.engine.trim().toLowerCase() === engine.trim().toLowerCase()));
+  return list[0] || null;
+}
+
+function selectEnabledImage(state: V3State, imageVersionId: string | null | undefined, chip: { vendor: string; chipModel: string }): { image?: ImageVersion | null; error?: string; code?: string } {
+  if (imageVersionId) {
+    const img = state.imageVersions.find((x) => x.id === imageVersionId);
+    if (!img) return { error: `未找到推理镜像版本 ${imageVersionId}，请重新选择或登记`, code: 'IMAGE_NOT_FOUND' };
+    if (img.status !== 'enabled') return { error: imageStatusReason(img), code: img.status === 'disabled' ? 'IMAGE_DISABLED' : 'IMAGE_NOT_ENABLED' };
+    if (!imageMatchesChip(img, chip)) {
+      return { error: `镜像与机型/引擎不匹配：所选镜像 ${img.vendor} ${img.chipModel} 与配方 ${chip.vendor} ${chip.chipModel} 不一致`, code: 'IMAGE_MISMATCH' };
+    }
+    return { image: img };
+  }
+  return { image: null };
+}
+
+function applyDerivedToRecipe<T extends Partial<RecipeRecord | RecipeTemplate>>(target: T, image: ImageVersion): T {
+  const d = deriveFromImage(image);
+  return { ...target, imageVersionId: image.id, engine: d.engine, engineVersion: d.engineVersion, runtime: d.runtime, runtimeVersion: d.runtimeVersion, imageRef: `${image.repoUrl}:${image.tag}` };
+}
+
+export function createRecipeFromTemplate(state: V3State, payload: { templateId: string; modelId: string; versionId: string; name?: string; imageVersionId?: string | null }, ctx: ActionContext): ActionResult<RecipeRecord> {
   const tpl = state.recipeTemplates.find((t) => t.id === payload.templateId);
   if (!tpl) return fail(`未找到预置模板 ${payload.templateId}`, 'NOT_FOUND', { actionLabel: '复制配方模板', objectType: 'recipe', objectId: payload.templateId });
   const m = state.models.find((x) => x.id === payload.modelId);
   if (!m) return fail('请选择要绑定新配方的模型', 'VALIDATION', { actionLabel: '复制配方模板', objectType: 'recipe', objectId: payload.templateId });
   const v = m.versions.find((x) => x.id === payload.versionId);
   if (!v) return fail('请选择模型版本', 'VALIDATION', { actionLabel: '复制配方模板', objectType: 'recipe', objectId: payload.templateId });
+  const requestedId = payload.imageVersionId !== undefined ? payload.imageVersionId : tpl.imageVersionId;
+  let img: ImageVersion | null = null;
+  if (requestedId) {
+    const sel = selectEnabledImage(state, requestedId, { vendor: tpl.vendor, chipModel: tpl.chipModel });
+    if (sel.error || !sel.image) return fail(sel.error || '推理镜像不可用', sel.code || 'IMAGE_INVALID', { actionLabel: '复制配方模板', objectType: 'recipe', objectId: payload.templateId });
+    img = sel.image;
+  } else {
+    img = autoImageForChip(state, tpl.vendor, tpl.chipModel, tpl.engine);
+    if (!img) return fail('无匹配推理镜像：请先在推理镜像页登记并启用匹配机型/推理框架的镜像版本', 'NO_IMAGE', { actionLabel: '复制配方模板', objectType: 'recipe', objectId: payload.templateId });
+  }
   const id = nextId(state, 'recipe', 'R', 2);
-  const recipe: RecipeRecord = {
+  const baseRecipe: RecipeRecord = {
     id, name: (payload.name || '').trim() || `${m.name} ${tpl.chipLabel} 混合 v1（复制）`, modelId: m.id, versionId: v.id,
     source: 'custom', templateId: tpl.id, vendor: tpl.vendor, chipModel: tpl.chipModel, chipLabel: tpl.chipLabel,
     engine: tpl.engine, engineVersion: tpl.engineVersion, imageRef: tpl.imageRef, topology: tpl.topology,
@@ -672,14 +732,16 @@ export function createRecipeFromTemplate(state: V3State, payload: { templateId: 
     status: 'pending_eval', baselineId: null, version: 1, description: `复制自预置模板 ${tpl.id}；参数需独立录入并发布 QA 基线后方可投产。`,
     createdAt: state.clock, updatedAt: state.clock,
   };
+  const recipe = applyDerivedToRecipe(baseRecipe, img);
   state.recipes.push(recipe);
-  pushAudit(state, ctx, { action: 'recipe.from_template', actionLabel: '复制预置配方模板', objectType: 'recipe', objectId: recipe.id, objectName: recipe.name, after: { templateId: tpl.id, modelId: m.id, versionId: v.id, status: recipe.status } });
+  pushAudit(state, ctx, { action: 'recipe.from_template', actionLabel: '复制预置配方模板', objectType: 'recipe', objectId: recipe.id, objectName: recipe.name, after: { templateId: tpl.id, modelId: m.id, versionId: v.id, imageVersionId: recipe.imageVersionId, engine: recipe.engine, engineVersion: recipe.engineVersion, runtime: recipe.runtime, runtimeVersion: recipe.runtimeVersion, status: recipe.status } });
   return ok(recipe);
 }
 
 export function createRecipe(state: V3State, payload: {
   name: string; modelId: string; versionId: string; vendor?: string; chipModel?: string; engine?: string;
-  engineVersion?: string; imageRef?: string; topology?: 'mixed' | 'pd'; roleSpec?: RecipeRecord['roleSpec'];
+  engineVersion?: string; imageVersionId?: string | null; runtime?: string; runtimeVersion?: string;
+  imageRef?: string; topology?: 'mixed' | 'pd'; roleSpec?: RecipeRecord['roleSpec'];
   inference?: Partial<RecipeRecord['inference']>; description?: string;
 }, ctx: ActionContext): ActionResult<RecipeRecord> {
   const name = (payload?.name || '').trim();
@@ -688,11 +750,27 @@ export function createRecipe(state: V3State, payload: {
   if (!m) return fail('请选择模型', 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
   const v = m.versions.find((x) => x.id === payload.versionId);
   if (!v) return fail('请选择模型版本', 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
-  if (payload.vendor && payload.chipModel) {
-    const spec = state.deviceCatalog.find((d) => d.vendor === payload.vendor && d.model === payload.chipModel);
-    if (!spec) return fail(`机型 ${payload.vendor} ${payload.chipModel} 不在机型字典中`, 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
-    const engine = payload.engine || spec.engines[0];
-    if (!spec.engines.includes(engine)) return fail(`引擎 ${engine} 与机型 ${spec.chipLabel} 不兼容（可选：${spec.engines.join('/')}）`, 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
+  const rawVendor = payload.vendor ? payload.vendor.trim() : '';
+  const rawChip = payload.chipModel ? payload.chipModel.trim() : '';
+  let spec = state.deviceCatalog[0];
+  if (rawVendor || rawChip) {
+    const found = state.deviceCatalog.find((d) => (!rawVendor || normalizeVendor(d.vendor) === normalizeVendor(rawVendor)) && (!rawChip || normalizeChipModel(d.model) === normalizeChipModel(rawChip)));
+    if (!found) return fail(`机型 ${rawVendor || '—'} ${rawChip || '—'} 不在机型字典中`, 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
+    spec = found;
+  }
+  const chip = { vendor: spec.vendor, chipModel: spec.model };
+  let img: ImageVersion | null = null;
+  if (payload.imageVersionId) {
+    const sel = selectEnabledImage(state, payload.imageVersionId, chip);
+    if (sel.error || !sel.image) return fail(sel.error || '推理镜像不可用', sel.code || 'IMAGE_INVALID', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
+    img = sel.image;
+  } else if (payload.imageVersionId !== null) {
+    img = autoImageForChip(state, chip.vendor, chip.chipModel, payload.engine);
+  }
+  // 以 imageVersionId 为准派生推理框架/运行环境（忽略客户端传入的 engine/engineVersion/runtime/runtimeVersion 不一致值）。
+  const engine = img ? img.engine : (payload.engine || spec.engines[0]);
+  if (!spec.engines.includes(engine)) {
+    return fail(`引擎/推理框架 ${engine} 与机型 ${spec.chipLabel} 不兼容（可选：${spec.engines.join('/')}）`, 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
   }
   const topology = payload.topology || 'mixed';
   const roleSpec = payload.roleSpec || (topology === 'mixed'
@@ -700,21 +778,22 @@ export function createRecipe(state: V3State, payload: {
     : { pd: { prefill: { nodesPerUnit: 1, cardsPerNode: 8, tp: 8, pp: 1, dp: 1, replicas: 1 }, decode: { nodesPerUnit: 1, cardsPerNode: 8, tp: 8, pp: 1, dp: 1, replicas: 1 }, kvSupportedUnits: 1 } });
   const inf = { ...defaultInference(m.maxContext), ...(payload.inference || {}) };
   if (inf.maxContext > m.maxContext) return fail(`上下文 ${inf.maxContext} 超出模型上限 ${m.maxContext}`, 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
-  const spec = state.deviceCatalog.find((d) => d.vendor === payload.vendor && d.model === payload.chipModel) || state.deviceCatalog[0];
   const id = nextId(state, 'recipe', 'R', 2);
-  const recipe: RecipeRecord = {
-    id, name, modelId: m.id, versionId: v.id, source: 'custom', vendor: payload.vendor || spec.vendor, chipModel: payload.chipModel || spec.model,
-    chipLabel: spec.chipLabel, engine: payload.engine || spec.engines[0], engineVersion: payload.engineVersion || '1.0.0',
-    imageRef: payload.imageRef || `mock://images/${(payload.engine || spec.engines[0]).toLowerCase()}-demo`,
+  const baseRecipe: RecipeRecord = {
+    id, name, modelId: m.id, versionId: v.id, source: 'custom', vendor: spec.vendor, chipModel: spec.model,
+    chipLabel: spec.chipLabel, engine, engineVersion: img ? img.engineVersion : (payload.engineVersion || '1.0.0'),
+    imageRef: payload.imageRef || `mock://images/${engine.toLowerCase()}-demo`,
+    runtime: img ? img.runtime : (payload.runtime || ''), runtimeVersion: img ? img.runtimeVersion : (payload.runtimeVersion || ''),
     topology, roleSpec, inference: inf, status: 'draft', baselineId: null, version: 1,
     description: payload.description || '', createdAt: state.clock, updatedAt: state.clock,
   };
+  const recipe = img ? applyDerivedToRecipe(baseRecipe, img) : { ...baseRecipe, imageVersionId: null };
   state.recipes.push(recipe);
-  pushAudit(state, ctx, { action: 'recipe.create', actionLabel: '新建配方', objectType: 'recipe', objectId: recipe.id, objectName: recipe.name, after: { modelId: m.id, versionId: v.id, topology, engine: recipe.engine, status: 'draft' } });
+  pushAudit(state, ctx, { action: 'recipe.create', actionLabel: '新建配方', objectType: 'recipe', objectId: recipe.id, objectName: recipe.name, after: { modelId: m.id, versionId: v.id, topology, imageVersionId: recipe.imageVersionId, engine: recipe.engine, engineVersion: recipe.engineVersion, runtime: recipe.runtime, runtimeVersion: recipe.runtimeVersion, status: 'draft' } });
   return ok(recipe);
 }
 
-export function copyRecipe(state: V3State, payload: { recipeId: string; modelId?: string; versionId?: string; name?: string }, ctx: ActionContext): ActionResult<RecipeRecord> {
+export function copyRecipe(state: V3State, payload: { recipeId: string; modelId?: string; versionId?: string; name?: string; imageVersionId?: string | null }, ctx: ActionContext): ActionResult<RecipeRecord> {
   const src = state.recipes.find((r) => r.id === payload.recipeId);
   if (!src) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '复制配方', objectType: 'recipe', objectId: payload.recipeId });
   const modelId = payload.modelId || src.modelId;
@@ -723,14 +802,100 @@ export function copyRecipe(state: V3State, payload: { recipeId: string; modelId?
   if (!m) return fail('模型不存在', 'VALIDATION', { actionLabel: '复制配方', objectType: 'recipe', objectId: src.id, objectName: src.name });
   if (!m.versions.some((v) => v.id === versionId)) return fail('模型版本不存在', 'VALIDATION', { actionLabel: '复制配方', objectType: 'recipe', objectId: src.id, objectName: src.name });
   const id = nextId(state, 'recipe', 'R', 2);
-  const copy: RecipeRecord = {
+  let copy: RecipeRecord = {
     ...JSON.parse(JSON.stringify(src)), id, name: (payload.name || '').trim() || `${src.name}（副本）`,
     modelId, versionId, source: 'custom', templateId: src.templateId, status: 'draft', baselineId: null, version: 1,
     description: `复制自 ${src.id} ${src.name}；复制参数后需独立录入并发布 QA 基线。`, createdAt: state.clock, updatedAt: state.clock,
   };
+  if (payload.imageVersionId !== undefined) {
+    if (payload.imageVersionId) {
+      const sel = selectEnabledImage(state, payload.imageVersionId, { vendor: src.vendor, chipModel: src.chipModel });
+      if (sel.error || !sel.image) return fail(sel.error || '推理镜像不可用', sel.code || 'IMAGE_INVALID', { actionLabel: '复制配方', objectType: 'recipe', objectId: src.id, objectName: src.name });
+      copy = applyDerivedToRecipe(copy, sel.image);
+    } else {
+      copy = clearImageDerived(copy) as RecipeRecord;
+      copy.imageVersionId = null;
+    }
+  } else if (src.imageVersionId) {
+    const img = state.imageVersions.find((x) => x.id === src.imageVersionId);
+    if (img) copy = applyDerivedToRecipe(copy, img);
+  }
   state.recipes.push(copy);
-  pushAudit(state, ctx, { action: 'recipe.copy', actionLabel: '复制配方', objectType: 'recipe', objectId: copy.id, objectName: copy.name, after: { from: src.id, modelId, versionId, status: 'draft' } });
+  pushAudit(state, ctx, { action: 'recipe.copy', actionLabel: '复制配方', objectType: 'recipe', objectId: copy.id, objectName: copy.name, after: { from: src.id, modelId, versionId, imageVersionId: copy.imageVersionId, status: 'draft' } });
   return ok(copy);
+}
+
+/** 草稿配方编辑：仅 draft 可编辑；已提交评测/发布/被产线引用或已有基线的配方锁定镜像引用与字段，需改版。 */
+export function updateRecipe(state: V3State, payload: { recipeId: string; patch: Partial<RecipeRecord> }, ctx: ActionContext): ActionResult<RecipeRecord> {
+  const r = state.recipes.find((x) => x.id === payload.recipeId);
+  if (!r) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '编辑配方', objectType: 'recipe', objectId: payload.recipeId });
+  if (r.status !== 'draft') {
+    return fail('仅草稿配方可原地编辑；已提交评测/已发布/已停用配方请使用“改版”生成新版本', 'INVALID_STATE', { actionLabel: '编辑配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+  }
+  const patch = { ...(payload.patch || {}) };
+  const referencedByLine = state.lines.some((l) => l.recipeId === r.id && l.status !== 'offline');
+  const hasBaseline = state.baselines.some((b) => b.recipeId === r.id && b.recipeVersion === r.version && b.status !== 'disabled');
+  if (patch.imageVersionId !== undefined && patch.imageVersionId !== r.imageVersionId && (referencedByLine || hasBaseline)) {
+    return fail('配方已被产线引用/已有基线或已提交评测，推理镜像引用已锁定；请使用“改版”生成新配方版本', 'LOCKED', { actionLabel: '编辑配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+  }
+  const before = JSON.parse(JSON.stringify(r)) as RecipeRecord;
+  const targetVendorRaw = patch.vendor !== undefined ? patch.vendor : r.vendor;
+  const targetChipRaw = patch.chipModel !== undefined ? patch.chipModel : r.chipModel;
+  let spec = state.deviceCatalog.find((d) => normalizeVendor(d.vendor) === normalizeVendor(targetVendorRaw) && normalizeChipModel(d.model) === normalizeChipModel(targetChipRaw));
+  if (patch.vendor !== undefined || patch.chipModel !== undefined) {
+    if (!spec) return fail(`机型 ${targetVendorRaw} ${targetChipRaw} 不在机型字典中`, 'VALIDATION', { actionLabel: '编辑配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+    r.vendor = spec.vendor; r.chipModel = spec.model; r.chipLabel = spec.chipLabel;
+  } else {
+    spec = state.deviceCatalog.find((d) => normalizeVendor(d.vendor) === normalizeVendor(r.vendor) && normalizeChipModel(d.model) === normalizeChipModel(r.chipModel)) || state.deviceCatalog[0];
+  }
+  const chip = { vendor: spec.vendor, chipModel: spec.model };
+  let nextImageId: string | null | undefined = r.imageVersionId ?? null;
+  if (patch.imageVersionId !== undefined) nextImageId = patch.imageVersionId;
+  else if ((patch.vendor !== undefined || patch.chipModel !== undefined) && r.imageVersionId) {
+    const cur = state.imageVersions.find((x) => x.id === r.imageVersionId);
+    // 切换机型：清空不兼容镜像选择并清空派生字段。
+    if (cur && !imageMatchesChip(cur, chip)) nextImageId = null;
+  }
+  if (nextImageId) {
+    const sel = selectEnabledImage(state, nextImageId, chip);
+    if (sel.error || !sel.image) return fail(sel.error || '推理镜像不可用', sel.code || 'IMAGE_INVALID', { actionLabel: '编辑配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+    const applied = applyDerivedToRecipe(r, sel.image);
+    Object.assign(r, applied);
+    if (!spec.engines.includes(r.engine)) {
+      Object.assign(r, before);
+      return fail(`引擎/推理框架 ${r.engine} 与机型 ${spec.chipLabel} 不兼容（可选：${spec.engines.join('/')}）`, 'VALIDATION', { actionLabel: '编辑配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+    }
+  } else {
+    // 清除镜像选择或切换机型后无兼容镜像：清空派生字段（engine/engineVersion/runtime/runtimeVersion）。
+    const cleared = clearImageDerived(r) as RecipeRecord;
+    r.imageVersionId = null;
+    r.engine = cleared.engine; r.engineVersion = cleared.engineVersion; r.runtime = cleared.runtime; r.runtimeVersion = cleared.runtimeVersion; r.imageRef = cleared.imageRef;
+  }
+  // 其他可编辑字段（忽略客户端对派生字段的直接改写）
+  if (patch.name !== undefined) {
+    if (!patch.name.trim()) return fail('配方名称不能为空', 'VALIDATION', { actionLabel: '编辑配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+    r.name = patch.name.trim();
+  }
+  if (patch.modelId !== undefined || patch.versionId !== undefined) {
+    const mid = patch.modelId ?? r.modelId;
+    const vid = patch.versionId ?? r.versionId;
+    const m = state.models.find((x) => x.id === mid);
+    if (!m || !m.versions.some((v) => v.id === vid)) return fail('模型或版本不存在', 'VALIDATION', { actionLabel: '编辑配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+    r.modelId = mid; r.versionId = vid;
+  }
+  if (patch.topology !== undefined) r.topology = patch.topology;
+  if (patch.roleSpec !== undefined) r.roleSpec = JSON.parse(JSON.stringify(patch.roleSpec));
+  if (patch.inference !== undefined) {
+    const m = state.models.find((x) => x.id === r.modelId);
+    const inf = { ...r.inference, ...patch.inference };
+    if (m && inf.maxContext > m.maxContext) return fail(`上下文 ${inf.maxContext} 超出模型上限 ${m.maxContext}`, 'VALIDATION', { actionLabel: '编辑配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+    r.inference = inf;
+  }
+  if (patch.description !== undefined) r.description = patch.description;
+  r.updatedAt = state.clock;
+  syncImagesAlias(state);
+  pushAudit(state, ctx, { action: 'recipe.update', actionLabel: '编辑配方草稿', objectType: 'recipe', objectId: r.id, objectName: r.name, before: { name: before.name, vendor: before.vendor, chipModel: before.chipModel, imageVersionId: before.imageVersionId ?? null, engine: before.engine, engineVersion: before.engineVersion, runtime: before.runtime || '', runtimeVersion: before.runtimeVersion || '' }, after: { name: r.name, vendor: r.vendor, chipModel: r.chipModel, imageVersionId: r.imageVersionId ?? null, engine: r.engine, engineVersion: r.engineVersion, runtime: r.runtime || '', runtimeVersion: r.runtimeVersion || '' } });
+  return ok(r);
 }
 
 export function submitRecipeEval(state: V3State, payload: { recipeId: string }, ctx: ActionContext): ActionResult<RecipeRecord> {
@@ -738,15 +903,19 @@ export function submitRecipeEval(state: V3State, payload: { recipeId: string }, 
   if (!r) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '提交配方评测', objectType: 'recipe', objectId: payload.recipeId });
   if (r.status === 'published') return fail('配方已发布，修改请使用“改版”生成新版本', 'INVALID_STATE', { actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name });
   if (r.status === 'disabled') return fail('配方已停用，请先复制为新配方', 'INVALID_STATE', { actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name });
+  const imgCheck = validateRecipeImage(state, r);
+  if (!imgCheck.ok) {
+    return fail(imgCheck.reason, recipeImageErrorCode(state, r), { actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name });
+  }
   const m = state.models.find((x) => x.id === r.modelId);
   const v = m?.versions.find((x) => x.id === r.versionId);
   if (!v || v.status !== 'valid') return fail('模型版本未通过校验，不能提交评测', 'VALIDATION', { actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name });
-  const spec = state.deviceCatalog.find((d) => d.vendor === r.vendor && d.model === r.chipModel);
+  const spec = state.deviceCatalog.find((d) => normalizeVendor(d.vendor) === normalizeVendor(r.vendor) && normalizeChipModel(d.model) === normalizeChipModel(r.chipModel));
   if (!spec || !spec.engines.includes(r.engine)) return fail(`配方环境不兼容：${r.chipLabel} 不支持 ${r.engine}`, 'VALIDATION', { actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name });
   const before = r.status;
   r.status = 'pending_eval';
   r.updatedAt = state.clock;
-  pushAudit(state, ctx, { action: 'recipe.submit_eval', actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name, before: { status: before }, after: { status: r.status } });
+  pushAudit(state, ctx, { action: 'recipe.submit_eval', actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name, before: { status: before }, after: { status: r.status, imageVersionId: r.imageVersionId } });
   return ok(r);
 }
 
@@ -763,6 +932,10 @@ export function approveRecipe(state: V3State, payload: { recipeId: string }, ctx
 export function publishRecipe(state: V3State, payload: { recipeId: string }, ctx: ActionContext): ActionResult<RecipeRecord> {
   const r = state.recipes.find((x) => x.id === payload.recipeId);
   if (!r) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '发布配方', objectType: 'recipe', objectId: payload.recipeId });
+  const imgCheck = validateRecipeImage(state, r);
+  if (!imgCheck.ok) {
+    return fail(imgCheck.reason, recipeImageErrorCode(state, r), { actionLabel: '发布配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+  }
   if (r.status === 'published') return ok(r);
   const effective = state.baselines.find((b) => b.recipeId === r.id && b.recipeVersion === r.version && b.status === 'published');
   if (!effective) return fail('无有效基线，禁止发布配方。请先在 P08 录入并发布该配方版本的 QA 基线', 'NO_BASELINE', { actionLabel: '发布配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
@@ -770,7 +943,7 @@ export function publishRecipe(state: V3State, payload: { recipeId: string }, ctx
   r.status = 'published';
   r.baselineId = effective.id;
   r.updatedAt = state.clock;
-  pushAudit(state, ctx, { action: 'recipe.publish', actionLabel: '发布配方', objectType: 'recipe', objectId: r.id, objectName: r.name, before: { status: before }, after: { status: r.status, baselineId: effective.id } });
+  pushAudit(state, ctx, { action: 'recipe.publish', actionLabel: '发布配方', objectType: 'recipe', objectId: r.id, objectName: r.name, before: { status: before }, after: { status: r.status, baselineId: effective.id, imageVersionId: r.imageVersionId } });
   return ok(r);
 }
 
@@ -789,16 +962,48 @@ export function disableRecipe(state: V3State, payload: { recipeId: string }, ctx
 export function reviseRecipe(state: V3State, payload: { recipeId: string; patch?: Partial<RecipeRecord> }, ctx: ActionContext): ActionResult<RecipeRecord> {
   const src = state.recipes.find((x) => x.id === payload.recipeId);
   if (!src) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '配方改版', objectType: 'recipe', objectId: payload.recipeId });
+  const patch = { ...(payload.patch || {}) };
+  const targetVendorRaw = patch.vendor !== undefined ? patch.vendor : src.vendor;
+  const targetChipRaw = patch.chipModel !== undefined ? patch.chipModel : src.chipModel;
+  const spec = state.deviceCatalog.find((d) => normalizeVendor(d.vendor) === normalizeVendor(targetVendorRaw) && normalizeChipModel(d.model) === normalizeChipModel(targetChipRaw));
+  if (!spec) return fail(`机型 ${targetVendorRaw} ${targetChipRaw} 不在机型字典中`, 'VALIDATION', { actionLabel: '配方改版', objectType: 'recipe', objectId: src.id, objectName: src.name });
+  const chip = { vendor: spec.vendor, chipModel: spec.model };
+  let imageId: string | null | undefined;
+  if (patch.imageVersionId !== undefined) imageId = patch.imageVersionId;
+  else if (src.imageVersionId) {
+    const cur = state.imageVersions.find((x) => x.id === src.imageVersionId);
+    imageId = cur && imageMatchesChip(cur, chip) ? cur.id : null;
+  } else imageId = null;
+  let image: ImageVersion | null = null;
+  if (imageId) {
+    image = state.imageVersions.find((x) => x.id === imageId) || null;
+    if (!image) return fail(`未找到推理镜像版本 ${imageId}，请重新选择或登记`, 'IMAGE_NOT_FOUND', { actionLabel: '配方改版', objectType: 'recipe', objectId: src.id, objectName: src.name });
+    if (!imageMatchesChip(image, chip)) {
+      return fail(`镜像与机型/引擎不匹配：所选镜像 ${image.vendor} ${image.chipModel} 与配方 ${chip.vendor} ${chip.chipModel} 不一致`, 'IMAGE_MISMATCH', { actionLabel: '配方改版', objectType: 'recipe', objectId: src.id, objectName: src.name });
+    }
+    if (patch.imageVersionId !== undefined && image.status !== 'enabled') {
+      return fail(imageStatusReason(image), image.status === 'disabled' ? 'IMAGE_DISABLED' : 'IMAGE_NOT_ENABLED', { actionLabel: '配方改版', objectType: 'recipe', objectId: src.id, objectName: src.name });
+    }
+  }
   const id = nextId(state, 'recipe', 'R', 2);
-  const next: RecipeRecord = {
-    ...JSON.parse(JSON.stringify(src)), ...(payload.patch || {}), id, version: src.version + 1, status: 'draft', baselineId: null,
-    name: (payload.patch?.name || `${src.name} v${src.version + 1}`), createdAt: state.clock, updatedAt: state.clock,
-    description: `由 ${src.id} v${src.version} 改版生成，需重新录入并发布 QA 基线。`,
+  let next: RecipeRecord = {
+    ...JSON.parse(JSON.stringify(src)), ...patch, id, version: src.version + 1, status: 'draft', baselineId: null,
+    name: (patch.name || `${src.name} v${src.version + 1}`), createdAt: state.clock, updatedAt: state.clock,
+    description: patch.description || `由 ${src.id} v${src.version} 改版生成，需重新录入并发布 QA 基线。`,
   };
-  next.roleSpec = JSON.parse(JSON.stringify(payload.patch?.roleSpec || src.roleSpec));
-  next.inference = { ...src.inference, ...(payload.patch?.inference || {}) };
+  next.vendor = spec.vendor; next.chipModel = spec.model; next.chipLabel = spec.chipLabel;
+  next.roleSpec = JSON.parse(JSON.stringify(patch.roleSpec || src.roleSpec));
+  next.inference = { ...src.inference, ...(patch.inference || {}) };
+  if (image) {
+    next = applyDerivedToRecipe(next, image);
+  } else {
+    const cleared = clearImageDerived(next) as RecipeRecord;
+    next.imageVersionId = null;
+    next.engine = cleared.engine; next.engineVersion = cleared.engineVersion; next.runtime = cleared.runtime; next.runtimeVersion = cleared.runtimeVersion; next.imageRef = cleared.imageRef;
+  }
   state.recipes.push(next);
-  pushAudit(state, ctx, { action: 'recipe.revise', actionLabel: '配方改版', objectType: 'recipe', objectId: next.id, objectName: next.name, after: { from: src.id, version: next.version, status: next.status } });
+  syncImagesAlias(state);
+  pushAudit(state, ctx, { action: 'recipe.revise', actionLabel: '配方改版', objectType: 'recipe', objectId: next.id, objectName: next.name, after: { from: src.id, version: next.version, status: next.status, imageVersionId: next.imageVersionId, engine: next.engine, engineVersion: next.engineVersion, runtime: next.runtime, runtimeVersion: next.runtimeVersion } });
   return ok(next);
 }
 
@@ -866,6 +1071,8 @@ export function publishBaseline(state: V3State, payload: { baselineId: string },
   if (!r) return fail('基线关联的配方不存在', 'NOT_FOUND', { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });
   if (b.recipeVersion !== r.version) return fail(`基线版本（v${b.recipeVersion}）与当前配方版本（v${r.version}）不一致，请录入新基线`, 'VERSION', { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });
   if (b.qualityResult === 'fail') return fail('质量结论未通过，不能发布为有效基线；可归档后回到配方修改', 'QUALITY', { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });
+  const imgCheck = validateRecipeImage(state, r);
+  if (!imgCheck.ok) return fail(imgCheck.reason, recipeImageErrorCode(state, r), { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });
   if (b.inputThroughput <= 0 || b.outputThroughput <= 0) return fail('在线生成的双维吞吐必须为正', 'VALIDATION', { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });
   if (b.hitRatePct < 0 || b.hitRatePct > 100) return fail('命中率必须在 0–100% 之间', 'VALIDATION', { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });
   const existing = state.baselines.find((x) => x.id !== b.id && x.recipeId === b.recipeId && x.recipeVersion === b.recipeVersion && x.status === 'published');
@@ -1149,7 +1356,7 @@ export function setFault(state: V3State, payload: { fault: keyof V3State['faults
         code: 'L02-FAULT', level: 'critical', type: 'node_fault', title: 'L02 节点故障（模拟注入）',
         desc: 'L02 产线故障不可调度，故障占用继续计费；已保障流量可能产生缺口。处理步骤：确认告警 → 恢复 L02（复检）→ 关闭告警。',
         resourceType: 'line', resourceId: 'L02',
-        impact: { serviceId: 'S01', appIds: ['A01', 'A02', 'A03'], gapInput: 0, gapOutput: 0, note: '故障占用继续计费，可在调试控制抽屉恢复 L02。' },
+        impact: { serviceId: 'S01', appIds: ['A01', 'A02', 'A03'], gapInput: 0, gapOutput: 0, note: '故障占用继续计费，可在调试控制抽屉恢复 L02；受影响部门：客服部、产品部、办公室。' },
       });
       a.taskId = task.id;
       pushAudit(state, ctx, { action: 'fault.l02.inject', actionLabel: '注入 L02 故障', objectType: 'line', objectId: 'L02', objectName: 'L02', taskId: task.id });
@@ -1174,7 +1381,7 @@ export function setFault(state: V3State, payload: { fault: keyof V3State['faults
       ensureAlert(state, {
         code: 'L01-ENDPOINT', level: 'warning', type: 'endpoint', title: 'L01 端点失效（模拟注入）',
         desc: 'L01 端点健康检查失败，网关按策略跳过 L01；S01 仅剩 L02 可调度。恢复入口：演示控制 → 端点失效开关。',
-        resourceType: 'line', resourceId: 'L01', impact: { serviceId: 'S01', appIds: ['A01', 'A02', 'A03'] },
+        resourceType: 'line', resourceId: 'L01', impact: { serviceId: 'S01', appIds: ['A01', 'A02', 'A03'], note: '受影响部门：客服部、产品部、办公室。' },
       });
       pushAudit(state, ctx, { action: 'fault.endpoint.on', actionLabel: '开启端点失效开关', objectType: 'line', objectId: 'L01', objectName: 'L01' });
     } else {
@@ -1210,9 +1417,10 @@ export function setFault(state: V3State, payload: { fault: keyof V3State['faults
     }
   } else if (key === 'guaranteeRecover') {
     if (on) {
+      state.realtimeUsage['客服部'] = { input: 42000, output: 8400, updatedAt: state.clock };
       state.realtimeUsage['A01'] = { input: 42000, output: 8400, updatedAt: state.clock };
       for (const b of state.borrows) {
-        if (b.lenderAppId === 'A01' && b.status === 'active') {
+        if ((lenderDeptOf(b, state.apps) === '客服部' || b.lenderAppId === 'A01') && b.status === 'active') {
           b.status = 'reclaiming';
           b.reclaimStartedAt = state.clock;
           b.returnedInput = 0;
@@ -1220,22 +1428,23 @@ export function setFault(state: V3State, payload: { fault: keyof V3State['faults
         }
       }
       ensureAlert(state, {
-        code: 'BORROW-RECLAIM', level: 'warning', type: 'borrow_reclaim', title: 'A01 保障流量回升，借用回收中',
-        desc: 'A01 需求回升：停止新增借用、收紧共享新请求；A03 借用显示“回收中”，在途流式请求完成后归还；无法即时满足的部分已提示告警。',
-        resourceType: 'service', resourceId: 'S01', impact: { serviceId: 'S01', appIds: ['A01', 'A03'], gapInput: 0, gapOutput: 0 },
+        code: 'BORROW-RECLAIM', level: 'warning', type: 'borrow_reclaim', title: '客服部保障流量回升，借用回收中',
+        desc: '客服部需求回升：停止新增借用、收紧共享新请求；办公室借用显示“回收中”，在途流式请求完成后归还；无法即时满足的部分已提示告警。',
+        resourceType: 'service', resourceId: 'S01', impact: { serviceId: 'S01', appIds: ['A01', 'A03'], gapInput: 0, gapOutput: 0, note: '受影响部门：客服部、办公室。' },
       });
-      pushAudit(state, ctx, { action: 'fault.borrow.recover_on', actionLabel: '开启保障流量回升（借用回收）', objectType: 'guarantee', objectId: 'G-01', objectName: 'A01 · S01 保障', after: { realtimeUsageA01: state.realtimeUsage.A01, borrows: state.borrows.filter((b) => b.reclaimStartedAt === state.clock).map((b) => ({ id: b.id, status: b.status })) } });
+      pushAudit(state, ctx, { action: 'fault.borrow.recover_on', actionLabel: '开启保障流量回升（借用回收）', objectType: 'guarantee', objectId: 'G-01', objectName: '客服部 · S01 保障', after: { realtimeUsageDept: state.realtimeUsage['客服部'], borrows: state.borrows.filter((b) => b.reclaimStartedAt === state.clock).map((b) => ({ id: b.id, status: b.status })) } });
     } else {
+      state.realtimeUsage['客服部'] = { input: 20000, output: 4000, updatedAt: state.clock };
       state.realtimeUsage['A01'] = { input: 20000, output: 4000, updatedAt: state.clock };
       for (const b of state.borrows) {
-        if (b.lenderAppId === 'A01' && b.status === 'reclaiming') {
+        if ((lenderDeptOf(b, state.apps) === '客服部' || b.lenderAppId === 'A01') && b.status === 'reclaiming') {
           b.status = 'active';
           b.reclaimStartedAt = null;
         }
       }
       const a = state.alerts.find((x) => x.code === 'BORROW-RECLAIM');
       if (a) { a.recoveredAt = state.clock; a.desc = '保障流量回落，借用回收已撤销，恢复原借用状态；告警可关闭。'; a.updatedAt = state.clock; }
-      pushAudit(state, ctx, { action: 'fault.borrow.recover_off', actionLabel: '关闭保障流量回升开关', objectType: 'guarantee', objectId: 'G-01', objectName: 'A01 · S01 保障', after: { realtimeUsageA01: state.realtimeUsage.A01 } });
+      pushAudit(state, ctx, { action: 'fault.borrow.recover_off', actionLabel: '关闭保障流量回升开关', objectType: 'guarantee', objectId: 'G-01', objectName: '客服部 · S01 保障', after: { realtimeUsageDept: state.realtimeUsage['客服部'] } });
     }
   }
   return ok({ fault: key, on });

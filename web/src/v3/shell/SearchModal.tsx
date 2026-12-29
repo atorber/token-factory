@@ -37,7 +37,7 @@ export function SearchModal({
           ref={inputRef}
           className="v3-input v3-search-input"
           data-testid="search-input"
-          placeholder="搜索页面、节点、集群、模型、配方、产线、服务、应用、请求、告警…"
+          placeholder="搜索页面、节点、集群、模型、镜像、配方、产线、服务、请求、告警…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {

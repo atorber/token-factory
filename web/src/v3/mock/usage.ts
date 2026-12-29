@@ -1,7 +1,11 @@
 import type { RequestRecord, UsageRow, V3State } from './types';
 import { DAY_MS, addDays, dayEndMs, dayStartMs, parseMs, shParts, splitHourly, toShDay } from './time';
+import { deptForAppId, deptOfRequest, deptOfUsageRow } from './depts';
 
 export interface UsageFilter {
+  /** 部门筛选（新口径主维度）。 */
+  depts?: string[];
+  /** 旧应用筛选（兼容；按 appId→部门映射后仍可命中新部门行）。 */
   appIds?: string[];
   serviceIds?: string[];
   lineId?: string;
@@ -29,9 +33,21 @@ export function clockDay(state: V3State): string {
   return toShDay(parseMs(state.clock));
 }
 
-function matchFilter(row: { appId: string; serviceId: string }, f?: UsageFilter): boolean {
+function matchFilter(row: { appId?: string; dept?: string; serviceId: string }, f?: UsageFilter, apps?: V3State['apps']): boolean {
   if (!f) return true;
-  if (f.appIds && !f.appIds.includes(row.appId)) return false;
+  if (f.depts) {
+    const dept = (row.dept && row.dept.trim()) || deptForAppId(row.appId, apps);
+    if (!f.depts.includes(dept)) return false;
+  }
+  if (f.appIds) {
+    if (row.appId && f.appIds.includes(row.appId)) {
+      // direct match on legacy appId
+    } else {
+      const dept = (row.dept && row.dept.trim()) || deptForAppId(row.appId, apps);
+      const appDepts = f.appIds.map((a) => deptForAppId(a, apps));
+      if (!appDepts.includes(dept)) return false;
+    }
+  }
   if (f.serviceIds && !f.serviceIds.includes(row.serviceId)) return false;
   return true;
 }
@@ -50,7 +66,7 @@ function historicalRows(state: V3State, day: string): { rows: UsageRow[]; simula
     const accepted = Math.round(r.accepted * factor);
     const success = Math.round(r.success * factor);
     return {
-      appId: r.appId, serviceId: r.serviceId,
+      appId: r.appId || '', dept: r.dept || deptForAppId(r.appId, state.apps), serviceId: r.serviceId,
       accepted, success: Math.min(success, accepted),
       input: Math.round(r.input * factor),
       hit: Math.round(r.hit * factor),
@@ -66,16 +82,14 @@ export function computeDayUsage(state: V3State, day: string, filter?: UsageFilte
   const realOnDay = state.requests.filter((r) => isRealRequest(r) && toShDay(parseMs(r.timestamp)) === day);
   const agg = state.usageDays[day];
   if (day === today) {
-    // 今日：按应用/服务汇总真实请求（拒绝单列，计入 accepted 的仅为已受理结束的请求）。
+    // 今日：按部门/服务汇总真实请求（拒绝单列，计入 accepted 的仅为已受理结束的请求）。
     const map = new Map<string, UsageRow & { simulated: boolean; source: 'requests' }>();
     for (const r of realOnDay) {
       if (r.status === 'rejected') continue;
-      if (!matchFilter(r, filter)) continue;
-      if (day === today && toShDay(parseMs(state.clock)) === day) {
-        // 已受理请求计入
-      }
-      const key = `${r.appId}|${r.serviceId}`;
-      const cur = map.get(key) || { appId: r.appId, serviceId: r.serviceId, accepted: 0, success: 0, input: 0, hit: 0, output: 0, simulated: false, source: 'requests' as const };
+      if (!matchFilter(r, filter, state.apps)) continue;
+      const dept = deptOfRequest(r, state.apps);
+      const key = `${dept}|${r.serviceId}`;
+      const cur = map.get(key) || { appId: '', dept, serviceId: r.serviceId, accepted: 0, success: 0, input: 0, hit: 0, output: 0, simulated: false, source: 'requests' as const };
       if (r.status === 'success' || r.status === 'failed') cur.accepted += 1;
       if (r.status === 'success') cur.success += 1;
       if (r.usageKnown) { cur.input += r.inputTokens; cur.hit += r.hitTokens; cur.output += r.outputTokens; }
@@ -84,17 +98,19 @@ export function computeDayUsage(state: V3State, day: string, filter?: UsageFilte
     return { rows: [...map.values()], simulated: false };
   }
   if (agg) {
+    const norm = agg.rows.map((r) => ({ ...r, dept: r.dept || deptForAppId(r.appId, state.apps) }));
     return {
-      rows: agg.rows.filter((r) => matchFilter(r, filter)).map((r) => ({ ...r, simulated: agg.simulated, source: 'aggregate' as const })),
+      rows: norm.filter((r) => matchFilter(r, filter, state.apps)).map((r) => ({ ...r, simulated: agg.simulated, source: 'aggregate' as const })),
       simulated: agg.simulated,
     };
   }
   if (realOnDay.length > 0) {
     const map = new Map<string, UsageRow & { simulated: boolean; source: 'requests' }>();
     for (const r of realOnDay) {
-      if (r.status === 'rejected' || !matchFilter(r, filter)) continue;
-      const key = `${r.appId}|${r.serviceId}`;
-      const cur = map.get(key) || { appId: r.appId, serviceId: r.serviceId, accepted: 0, success: 0, input: 0, hit: 0, output: 0, simulated: false, source: 'requests' as const };
+      if (r.status === 'rejected' || !matchFilter(r, filter, state.apps)) continue;
+      const dept = deptOfRequest(r, state.apps);
+      const key = `${dept}|${r.serviceId}`;
+      const cur = map.get(key) || { appId: '', dept, serviceId: r.serviceId, accepted: 0, success: 0, input: 0, hit: 0, output: 0, simulated: false, source: 'requests' as const };
       if (r.status === 'success' || r.status === 'failed') cur.accepted += 1;
       if (r.status === 'success') cur.success += 1;
       if (r.usageKnown) { cur.input += r.inputTokens; cur.hit += r.hitTokens; cur.output += r.outputTokens; }
@@ -106,7 +122,7 @@ export function computeDayUsage(state: V3State, day: string, filter?: UsageFilte
   if (day > today) return { rows: [], simulated: false };
   const hist = historicalRows(state, day);
   return {
-    rows: hist.rows.filter((r) => matchFilter(r, filter)).map((r) => ({ ...r, simulated: true, source: 'generated' as const })),
+    rows: hist.rows.filter((r) => matchFilter(r, filter, state.apps)).map((r) => ({ ...r, simulated: true, source: 'generated' as const })),
     simulated: true,
   };
 }
@@ -133,15 +149,15 @@ export function computeUsageForRange(
       const isToday = cur === today;
       if (isToday) {
         // 今日按窗口精确筛请求。
-        const reqs = state.requests.filter((r) => isRealRequest(r) && toShDay(parseMs(r.timestamp)) === cur && parseMs(r.timestamp) >= from && parseMs(r.timestamp) <= to && matchFilter(r, filter));
+        const reqs = state.requests.filter((r) => isRealRequest(r) && toShDay(parseMs(r.timestamp)) === cur && parseMs(r.timestamp) >= from && parseMs(r.timestamp) <= to && matchFilter(r, filter, state.apps));
         for (const r of reqs) {
           if (filter?.lineId && r.lineId !== filter.lineId) continue;
           if (r.status === 'rejected') continue;
           if (r.status === 'running' || r.status === 'accepted') { running += 1; continue; }
-          const key = `${r.appId}|${r.serviceId}`;
-          let row = rowsOut.find((x) => x.day === cur && x.appId === r.appId && x.serviceId === r.serviceId);
+          const dept = deptOfRequest(r, state.apps);
+          let row = rowsOut.find((x) => x.day === cur && (x.dept || deptForAppId(x.appId, state.apps)) === dept && x.serviceId === r.serviceId);
           if (!row) {
-            row = { day: cur, appId: r.appId, serviceId: r.serviceId, accepted: 0, success: 0, input: 0, hit: 0, output: 0, total: 0, simulated: false, source: 'requests' };
+            row = { day: cur, appId: '', dept, serviceId: r.serviceId, accepted: 0, success: 0, input: 0, hit: 0, output: 0, total: 0, simulated: false, source: 'requests' };
             rowsOut.push(row);
           }
           row.accepted += 1;
@@ -176,7 +192,7 @@ export function computeUsageForRange(
     if (r.status !== 'rejected') continue;
     const ts = parseMs(r.timestamp);
     if (ts < from || ts > to) continue;
-    if (!matchFilter(r, filter)) continue;
+    if (!matchFilter(r, filter, state.apps)) continue;
     if (filter?.lineId && r.lineId !== filter.lineId) continue;
     rejected += 1;
   }
@@ -211,7 +227,7 @@ export function computeHourlyUsage(state: V3State, day: string, filter?: UsageFi
     for (const r of state.requests) {
       if (!isRealRequest(r)) continue;
       if (toShDay(parseMs(r.timestamp)) !== day) continue;
-      if (!matchFilter(r, filter)) continue;
+      if (!matchFilter(r, filter, state.apps)) continue;
       if (r.status === 'rejected') continue;
       const h = shParts(parseMs(r.timestamp)).h;
       if (r.status === 'success' || r.status === 'failed') points[h].accepted += 1;
@@ -224,10 +240,10 @@ export function computeHourlyUsage(state: V3State, day: string, filter?: UsageFi
   const agg = state.usageDays[day];
   let rows: UsageRow[] = [];
   let simulated = false;
-  if (agg) { rows = agg.rows.filter((r) => matchFilter(r, filter)); simulated = agg.simulated; }
+  if (agg) { rows = agg.rows.filter((r) => matchFilter(r, filter, state.apps)); simulated = agg.simulated; }
   else if (day < today) {
     const hist = historicalRows(state, day);
-    rows = hist.rows.filter((r) => matchFilter(r, filter));
+    rows = hist.rows.filter((r) => matchFilter(r, filter, state.apps));
     simulated = true;
   }
   for (const r of rows) {
@@ -269,11 +285,12 @@ export interface RequestStats {
   unknownUsageCount: number;
   byLine: Array<{ lineId: string; input: number; hit: number; output: number; accepted: number; success: number }>;
   byApp: Array<{ appId: string; input: number; hit: number; output: number; accepted: number; success: number }>;
+  byDept: Array<{ dept: string; input: number; hit: number; output: number; accepted: number; success: number }>;
   byService: Array<{ serviceId: string; input: number; hit: number; output: number; accepted: number; success: number }>;
 }
 
 export function filterRequests(state: V3State, opts: {
-  fromMs?: number; toMs?: number; appIds?: string[]; serviceIds?: string[];
+  fromMs?: number; toMs?: number; depts?: string[]; appIds?: string[]; serviceIds?: string[];
   lineId?: string; status?: string; includeSamples?: boolean;
 }): RequestRecord[] {
   return state.requests.filter((r) => {
@@ -281,7 +298,10 @@ export function filterRequests(state: V3State, opts: {
     const ts = parseMs(r.timestamp);
     if (opts.fromMs !== undefined && ts < opts.fromMs) return false;
     if (opts.toMs !== undefined && ts > opts.toMs) return false;
-    if (opts.appIds && !opts.appIds.includes(r.appId)) return false;
+    if (opts.depts && !opts.depts.includes(deptOfRequest(r, state.apps))) return false;
+    if (opts.appIds && !opts.appIds.includes(r.appId)) {
+      if (!opts.appIds.map((a) => deptForAppId(a, state.apps)).includes(deptOfRequest(r, state.apps))) return false;
+    }
     if (opts.serviceIds && !opts.serviceIds.includes(r.serviceId)) return false;
     if (opts.lineId && r.lineId !== opts.lineId) return false;
     if (opts.status && r.status !== opts.status) return false;
@@ -298,12 +318,13 @@ export function computeRequestStats(
   const from = typeof fromIsoOrMs === 'number' ? fromIsoOrMs : parseMs(fromIsoOrMs);
   const to = typeof toIsoOrMs === 'number' ? toIsoOrMs : parseMs(toIsoOrMs);
   const windowSeconds = Math.max(0, (to - from) / 1000);
-  const reqs = filterRequests(state, { fromMs: from, toMs: to, appIds: filter?.appIds, serviceIds: filter?.serviceIds, lineId: filter?.lineId }).filter((r) => matchFilter(r, filter));
+  const reqs = filterRequests(state, { fromMs: from, toMs: to, depts: filter?.depts, appIds: filter?.appIds, serviceIds: filter?.serviceIds, lineId: filter?.lineId }).filter((r) => matchFilter(r, filter, state.apps));
   let success = 0, failed = 0, rejected = 0, running = 0;
   let input = 0, hit = 0, output = 0, unknown = 0;
   let firstSum = 0, firstN = 0;
   const lineMap = new Map<string, { lineId: string; input: number; hit: number; output: number; accepted: number; success: number }>();
   const appMap = new Map<string, { appId: string; input: number; hit: number; output: number; accepted: number; success: number }>();
+  const deptMap = new Map<string, { dept: string; input: number; hit: number; output: number; accepted: number; success: number }>();
   const svcMap = new Map<string, { serviceId: string; input: number; hit: number; output: number; accepted: number; success: number }>();
   const intervals: Array<[number, number]> = [];
   for (const r of reqs) {
@@ -320,10 +341,15 @@ export function computeRequestStats(
       if (r.usageKnown) { cur.input += r.inputTokens; cur.hit += r.hitTokens; cur.output += r.outputTokens; }
       lineMap.set(r.lineId, cur);
     }
-    const curA = appMap.get(r.appId) || { appId: r.appId, input: 0, hit: 0, output: 0, accepted: 0, success: 0 };
+    const dept = deptOfRequest(r, state.apps);
+    const curA = appMap.get(r.appId || dept) || { appId: r.appId || dept, input: 0, hit: 0, output: 0, accepted: 0, success: 0 };
     curA.accepted += 1; if (r.status === 'success') curA.success += 1;
     if (r.usageKnown) { curA.input += r.inputTokens; curA.hit += r.hitTokens; curA.output += r.outputTokens; }
-    appMap.set(r.appId, curA);
+    appMap.set(r.appId || dept, curA);
+    const curD = deptMap.get(dept) || { dept, input: 0, hit: 0, output: 0, accepted: 0, success: 0 };
+    curD.accepted += 1; if (r.status === 'success') curD.success += 1;
+    if (r.usageKnown) { curD.input += r.inputTokens; curD.hit += r.hitTokens; curD.output += r.outputTokens; }
+    deptMap.set(dept, curD);
     const curS = svcMap.get(r.serviceId) || { serviceId: r.serviceId, input: 0, hit: 0, output: 0, accepted: 0, success: 0 };
     curS.accepted += 1; if (r.status === 'success') curS.success += 1;
     if (r.usageKnown) { curS.input += r.inputTokens; curS.hit += r.hitTokens; curS.output += r.outputTokens; }
@@ -353,6 +379,7 @@ export function computeRequestStats(
     unknownUsageCount: unknown,
     byLine: [...lineMap.values()],
     byApp: [...appMap.values()],
+    byDept: [...deptMap.values()],
     byService: [...svcMap.values()],
   };
 }

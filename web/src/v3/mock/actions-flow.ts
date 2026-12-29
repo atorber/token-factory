@@ -8,6 +8,17 @@ import {
   pickLineForPolicy, previewPolicy,
 } from './selectors';
 import { addDays, parseMs, toShDay } from './time';
+import { deptForAppId, deptOfDemand, deptOfGrant, deptOfGuarantee, lenderDeptOf, resolveDept } from './depts';
+import { validateRecipeImage } from './selectors';
+
+function recipeImageCode(state: V3State, recipe: { imageVersionId?: string | null }): string {
+  if (!recipe.imageVersionId) return 'NO_IMAGE';
+  const img = state.imageVersions.find((x) => x.id === recipe.imageVersionId);
+  if (!img) return 'IMAGE_NOT_FOUND';
+  if (img.status === 'disabled') return 'IMAGE_DISABLED';
+  if (img.status !== 'enabled') return 'IMAGE_NOT_ENABLED';
+  return 'IMAGE_MISMATCH';
+}
 
 function makeTask(state: V3State, task: Omit<TaskRecord, 'id'>): TaskRecord {
   const t: TaskRecord = { id: nextId(state, 'task', 'TASK-', 3), ...task };
@@ -54,14 +65,15 @@ function effectiveBaseline(state: V3State, recipeId: string, recipeVersion: numb
 /* ==================== 生产需求 / 保障 ==================== */
 
 export interface DemandInput {
-  name: string; dept?: string; appId: string; modelId: string; versionId: string; serviceId: string;
+  name: string; dept?: string; appId?: string; modelId: string; versionId: string; serviceId: string;
   mode?: 'guarantee' | 'shared'; input: number; output: number; hitRatePct: number;
   concurrency?: number; contextLen?: number; qualityNote?: string;
   startDate: string; endDate: string; dailyStart: string; dailyEnd: string;
 }
 
 function validateDemandInput(state: V3State, p: DemandInput, excludeGuaranteeId?: string | null): { error?: string; code?: string; evalResult?: DemandEvalResult } {
-  if (!p.appId || !state.apps.some((a) => a.id === p.appId)) return { error: '请选择有效的业务应用', code: 'VALIDATION' };
+  const dept = (p.dept || '').trim() || (p.appId && state.apps.some((a) => a.id === p.appId) ? deptForAppId(p.appId, state.apps) : '');
+  if (!dept) return { error: '请选择需求部门', code: 'VALIDATION' };
   if (!p.modelId || !state.models.some((m) => m.id === p.modelId)) return { error: '请选择模型', code: 'VALIDATION' };
   const model = state.models.find((m) => m.id === p.modelId);
   if (!model?.versions.some((v) => v.id === p.versionId)) return { error: '请选择模型版本', code: 'VALIDATION' };
@@ -77,7 +89,7 @@ function validateDemandInput(state: V3State, p: DemandInput, excludeGuaranteeId?
   const toMin = (t: string) => { const [h, m] = (t || '').split(':').map(Number); return h * 60 + (m || 0); };
   if (toMin(p.dailyStart) < 0 || toMin(p.dailyEnd) > 1440 || toMin(p.dailyStart) >= toMin(p.dailyEnd)) return { error: '每日时段需满足 开始 < 结束 且位于 00:00–24:00', code: 'VALIDATION' };
   const evalResult = evaluateDemand(state, {
-    appId: p.appId, modelId: p.modelId, versionId: p.versionId, serviceId: p.serviceId,
+    appId: p.appId || '', dept, modelId: p.modelId, versionId: p.versionId, serviceId: p.serviceId,
     input, output, hitRatePct: hit, startDate: p.startDate, endDate: p.endDate, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd,
   }, excludeGuaranteeId);
   return { evalResult };
@@ -90,9 +102,10 @@ export function createDemand(state: V3State, payload: Partial<DemandInput> & { s
   const v = validateDemandInput(state, p);
   if (v.error) return fail(v.error, v.code, { actionLabel: '新建生产需求', objectType: 'demand', objectName: name });
   const id = nextId(state, 'demand', 'D-', 2);
+  const legacyApp = p.appId ? state.apps.find((a) => a.id === p.appId) : undefined;
   const demand: DemandRecord = {
-    id, name, dept: (p.dept || '').trim() || state.apps.find((a) => a.id === p.appId)?.dept || '—',
-    appId: p.appId, modelId: p.modelId, versionId: p.versionId, serviceId: p.serviceId,
+    id, name, dept: (p.dept || '').trim() || deptForAppId(p.appId, state.apps),
+    appId: legacyApp?.id || '', modelId: p.modelId, versionId: p.versionId, serviceId: p.serviceId,
     mode: p.mode || 'guarantee', input: Number(p.input), output: Number(p.output), hitRatePct: Number(p.hitRatePct),
     concurrency: p.concurrency, contextLen: p.contextLen, qualityNote: p.qualityNote,
     startDate: p.startDate, endDate: p.endDate, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd,
@@ -100,7 +113,7 @@ export function createDemand(state: V3State, payload: Partial<DemandInput> & { s
     version: 1, createdAt: state.clock, updatedAt: state.clock,
   };
   state.demands.push(demand);
-  pushAudit(state, ctx, { action: 'demand.create', actionLabel: '新建生产需求', objectType: 'demand', objectId: demand.id, objectName: demand.name, after: { appId: demand.appId, serviceId: demand.serviceId, input: demand.input, output: demand.output, startDate: demand.startDate, endDate: demand.endDate, dailyStart: demand.dailyStart, dailyEnd: demand.dailyEnd, status: demand.status } });
+  pushAudit(state, ctx, { action: 'demand.create', actionLabel: '新建生产需求', objectType: 'demand', objectId: demand.id, objectName: demand.name, after: { dept: demand.dept, serviceId: demand.serviceId, input: demand.input, output: demand.output, startDate: demand.startDate, endDate: demand.endDate, dailyStart: demand.dailyStart, dailyEnd: demand.dailyEnd, status: demand.status } });
   return ok(demand);
 }
 
@@ -163,11 +176,11 @@ export function changeDemand(state: V3State, payload: { demandId: string; patch:
       g.dailyStart = merged.dailyStart; g.dailyEnd = merged.dailyEnd; g.startDate = merged.startDate; g.endDate = merged.endDate;
       g.allDay = merged.dailyStart === '00:00' && merged.dailyEnd === '24:00';
       g.version += 1; g.updatedAt = state.clock;
-      pushAudit(state, ctx, { action: 'guarantee.change', actionLabel: '变更保障（先扣旧再评新）', objectType: 'guarantee', objectId: g.id, objectName: `${g.appId} · ${g.serviceId} 保障`, before: gBefore, after: { ...gBefore, input: g.input, output: g.output, dailyStart: g.dailyStart, dailyEnd: g.dailyEnd, startDate: g.startDate, endDate: g.endDate, version: g.version } });
+      pushAudit(state, ctx, { action: 'guarantee.change', actionLabel: '变更保障（先扣旧再评新）', objectType: 'guarantee', objectId: g.id, objectName: `${deptOfGuarantee(g, state.apps)} · ${g.serviceId} 保障`, before: gBefore, after: { ...gBefore, input: g.input, output: g.output, dailyStart: g.dailyStart, dailyEnd: g.dailyEnd, startDate: g.startDate, endDate: g.endDate, version: g.version } });
     }
   }
   const before = { name: d.name, input: d.input, output: d.output, dailyStart: d.dailyStart, dailyEnd: d.dailyEnd, startDate: d.startDate, endDate: d.endDate, version: d.version };
-  d.name = merged.name; d.dept = merged.dept || d.dept; d.appId = merged.appId; d.modelId = merged.modelId; d.versionId = merged.versionId; d.serviceId = merged.serviceId;
+  d.name = merged.name; d.dept = merged.dept || deptOfDemand(d, state.apps); d.appId = merged.appId || ''; d.modelId = merged.modelId; d.versionId = merged.versionId; d.serviceId = merged.serviceId;
   d.mode = merged.mode || d.mode; d.input = merged.input; d.output = merged.output; d.hitRatePct = merged.hitRatePct;
   d.startDate = merged.startDate; d.endDate = merged.endDate; d.dailyStart = merged.dailyStart; d.dailyEnd = merged.dailyEnd;
   d.evalResult = evalResult;
@@ -187,10 +200,9 @@ export function activateDemand(state: V3State, payload: { demandId: string }, ct
   }
   if (d.status === 'ended') return fail('需求已结束，无法开通', 'INVALID_STATE', { actionLabel: '开通生产需求保障', objectType: 'demand', objectId: d.id, objectName: d.name });
   if (d.mode === 'shared') return fail('共享需求无需开通保障，请直接使用共享授权', 'INVALID_STATE', { actionLabel: '开通生产需求保障', objectType: 'demand', objectId: d.id, objectName: d.name });
-  const app = state.apps.find((a) => a.id === d.appId);
-  if (!app) return fail('需求关联应用不存在', 'NOT_FOUND', { actionLabel: '开通生产需求保障', objectType: 'demand', objectId: d.id, objectName: d.name });
-  const grant = state.grants.find((g) => g.appId === d.appId && g.serviceId === d.serviceId && g.status === 'active');
-  if (!grant) return fail('应用尚未授权该服务，请先在业务应用页完成授权（开通前可补选）', 'NO_GRANT', { actionLabel: '开通生产需求保障', objectType: 'demand', objectId: d.id, objectName: d.name });
+  const dept = deptOfDemand(d, state.apps);
+  const grant = state.grants.find((g) => g.serviceId === d.serviceId && g.status === 'active' && deptOfGrant(g, state.apps) === dept);
+  if (!grant) return fail('部门尚未授权该服务，请先在模型服务页完成授权（开通前可补选）', 'NO_GRANT', { actionLabel: '开通生产需求保障', objectType: 'demand', objectId: d.id, objectName: d.name });
   const evalResult = evaluateDemandRecord(state, d);
   if (!evalResult.feasible) {
     return fail(`存在保障缺口 ${Math.round(evalResult.gapInput).toLocaleString('en-US')} / ${Math.round(evalResult.gapOutput).toLocaleString('en-US')} Token/s，无法开通。请先扩产或调整需求`, 'GAP', { actionLabel: '开通生产需求保障', objectType: 'demand', objectId: d.id, objectName: d.name, after: { gapInput: evalResult.gapInput, gapOutput: evalResult.gapOutput } });
@@ -203,7 +215,7 @@ export function activateDemand(state: V3State, payload: { demandId: string }, ct
   }
   const id = nextId(state, 'guarantee', 'G-', 2);
   const guarantee: GuaranteeRecord = {
-    id, appId: d.appId, serviceId: d.serviceId, grantId: grant.id, mode: 'guarantee',
+    id, appId: d.appId || '', dept, serviceId: d.serviceId, grantId: grant.id, mode: 'guarantee',
     input: d.input, output: d.output, hitRatePct: d.hitRatePct,
     allDay: d.dailyStart === '00:00' && d.dailyEnd === '24:00', dailyStart: d.dailyStart, dailyEnd: d.dailyEnd,
     startDate: d.startDate, endDate: d.endDate, status: 'active', allowBorrow: grant.allowBorrow, demandId: d.id,
@@ -219,7 +231,7 @@ export function activateDemand(state: V3State, payload: { demandId: string }, ct
   d.evalResult = evalResult;
   d.updatedAt = state.clock;
   pushAudit(state, ctx, { action: 'demand.activate', actionLabel: '开通生产需求保障', objectType: 'demand', objectId: d.id, objectName: d.name, after: { status: 'active', guaranteeId: guarantee.id, input: guarantee.input, output: guarantee.output, dailyStart: guarantee.dailyStart, dailyEnd: guarantee.dailyEnd, version: guarantee.version } });
-  pushAudit(state, ctx, { action: 'guarantee.create', actionLabel: '写入保障记录（开通锁一次）', objectType: 'guarantee', objectId: guarantee.id, objectName: `${d.appId} · ${d.serviceId} 时段保障`, after: { input: guarantee.input, output: guarantee.output, dailyStart: guarantee.dailyStart, dailyEnd: guarantee.dailyEnd, startDate: guarantee.startDate, endDate: guarantee.endDate } });
+  pushAudit(state, ctx, { action: 'guarantee.create', actionLabel: '写入保障记录（开通锁一次）', objectType: 'guarantee', objectId: guarantee.id, objectName: `${dept} · ${d.serviceId} 时段保障`, after: { dept, input: guarantee.input, output: guarantee.output, dailyStart: guarantee.dailyStart, dailyEnd: guarantee.dailyEnd, startDate: guarantee.startDate, endDate: guarantee.endDate } });
   return ok({ demand: d, guarantee });
 }
 
@@ -248,7 +260,7 @@ export function releaseGuarantee(state: V3State, payload: { guaranteeId: string 
     const d = state.demands.find((x) => x.id === g.demandId);
     if (d && d.status !== 'ended') { d.status = 'ended'; d.updatedAt = state.clock; }
   }
-  pushAudit(state, ctx, { action: 'guarantee.release', actionLabel: '释放保障', objectType: 'guarantee', objectId: g.id, objectName: `${g.appId} · ${g.serviceId} 保障`, before: { status: 'active', input: g.input, output: g.output }, after: { status: 'released' } });
+  pushAudit(state, ctx, { action: 'guarantee.release', actionLabel: '释放保障', objectType: 'guarantee', objectId: g.id, objectName: `${deptOfGuarantee(g, state.apps)} · ${g.serviceId} 保障`, before: { status: 'active', input: g.input, output: g.output }, after: { status: 'released' } });
   return ok(g);
 }
 
@@ -267,7 +279,7 @@ export function adjustGuarantee(state: V3State, payload: { guaranteeId: string; 
   if (evalEnd < evalStart) return fail('保障周期不合法', 'VALIDATION', { actionLabel: '调整保障', objectType: 'guarantee', objectId: g.id });
   const svc = state.services.find((s) => s.id === g.serviceId);
   const evalRes = evaluateDemand(state, {
-    appId: g.appId, modelId: svc?.modelId || '', versionId: svc?.versionId || '', serviceId: g.serviceId,
+    appId: g.appId || '', dept: deptOfGuarantee(g, state.apps), modelId: svc?.modelId || '', versionId: svc?.versionId || '', serviceId: g.serviceId,
     input, output, hitRatePct: g.hitRatePct, startDate: evalStart, endDate: evalEnd, dailyStart, dailyEnd,
   }, g.id);
   if (!evalRes.feasible) {
@@ -284,30 +296,33 @@ export function adjustGuarantee(state: V3State, payload: { guaranteeId: string; 
       d.evalResult = evalRes; d.version += 1; d.updatedAt = state.clock;
     }
   }
-  pushAudit(state, ctx, { action: 'guarantee.adjust', actionLabel: '调整保障', objectType: 'guarantee', objectId: g.id, objectName: `${g.appId} · ${g.serviceId} 保障`, before, after: { ...before, input, output, dailyStart, dailyEnd, startDate, endDate, version: g.version } });
+  pushAudit(state, ctx, { action: 'guarantee.adjust', actionLabel: '调整保障', objectType: 'guarantee', objectId: g.id, objectName: `${deptOfGuarantee(g, state.apps)} · ${g.serviceId} 保障`, before, after: { ...before, input, output, dailyStart, dailyEnd, startDate, endDate, version: g.version } });
   return ok(g);
 }
 
-export function createGuarantee(state: V3State, payload: { appId: string; serviceId: string; input: number; output: number; hitRatePct?: number; dailyStart?: string; dailyEnd?: string; startDate?: string; endDate?: string; allowBorrow?: boolean }, ctx: ActionContext): ActionResult<GuaranteeRecord> {
-  const app = state.apps.find((a) => a.id === payload.appId);
+export function createGuarantee(state: V3State, payload: { dept?: string; appId?: string; serviceId: string; input: number; output: number; hitRatePct?: number; dailyStart?: string; dailyEnd?: string; startDate?: string; endDate?: string; allowBorrow?: boolean }, ctx: ActionContext): ActionResult<GuaranteeRecord> {
+  const app = payload.appId ? state.apps.find((a) => a.id === payload.appId) : undefined;
+  if (payload.appId && !app) return fail(`未找到部门/旧应用标识 ${payload.appId}`, 'NOT_FOUND', { actionLabel: '开通保障', objectType: 'guarantee' });
+  const dept = (payload.dept || '').trim() || (app ? deptForAppId(app.id, state.apps) : '');
+  if (!dept) return fail('请选择部门', 'VALIDATION', { actionLabel: '开通保障', objectType: 'guarantee' });
   const svc = state.services.find((s) => s.id === payload.serviceId);
-  if (!app || !svc) return fail('应用或服务不存在', 'NOT_FOUND', { actionLabel: '开通保障', objectType: 'guarantee' });
-  const grant = state.grants.find((g) => g.appId === app.id && g.serviceId === svc.id && g.status === 'active');
-  if (!grant) return fail('应用尚未授权该服务，请先授权', 'NO_GRANT', { actionLabel: '开通保障', objectType: 'guarantee', objectName: `${app.id} · ${svc.id}` });
+  if (!svc) return fail('模型服务不存在', 'NOT_FOUND', { actionLabel: '开通保障', objectType: 'guarantee' });
+  const grant = state.grants.find((g) => g.serviceId === svc.id && g.status === 'active' && deptOfGrant(g, state.apps) === dept);
+  if (!grant) return fail('部门尚未授权该服务，请先授权', 'NO_GRANT', { actionLabel: '开通保障', objectType: 'guarantee', objectName: `${dept} · ${svc.id}` });
   const today = toShDay(parseMs(state.clock));
   const dailyStart = payload.dailyStart || '00:00';
   const dailyEnd = payload.dailyEnd || '24:00';
   const startDate = payload.startDate || today;
   const endDate = payload.endDate || addDays(today, 6);
   const evalRes = evaluateDemand(state, {
-    appId: app.id, modelId: svc.modelId, versionId: svc.versionId, serviceId: svc.id,
+    appId: app?.id || '', dept, modelId: svc.modelId, versionId: svc.versionId, serviceId: svc.id,
     input: payload.input, output: payload.output, hitRatePct: payload.hitRatePct ?? 70,
     startDate, endDate, dailyStart, dailyEnd,
   });
-  if (!evalRes.feasible) return fail(`存在保障缺口 ${Math.round(evalRes.gapInput).toLocaleString('en-US')} / ${Math.round(evalRes.gapOutput).toLocaleString('en-US')}，无法开通`, 'GAP', { actionLabel: '开通保障', objectType: 'guarantee', objectName: `${app.id} · ${svc.id}` });
+  if (!evalRes.feasible) return fail(`存在保障缺口 ${Math.round(evalRes.gapInput).toLocaleString('en-US')} / ${Math.round(evalRes.gapOutput).toLocaleString('en-US')}，无法开通`, 'GAP', { actionLabel: '开通保障', objectType: 'guarantee', objectName: `${dept} · ${svc.id}` });
   const id = nextId(state, 'guarantee', 'G-', 2);
   const g: GuaranteeRecord = {
-    id, appId: app.id, serviceId: svc.id, grantId: grant.id, mode: 'guarantee',
+    id, appId: app?.id || '', dept, serviceId: svc.id, grantId: grant.id, mode: 'guarantee',
     input: Number(payload.input), output: Number(payload.output), hitRatePct: payload.hitRatePct ?? 70,
     allDay: dailyStart === '00:00' && dailyEnd === '24:00', dailyStart, dailyEnd,
     startDate, endDate: payload.endDate || null, status: 'active', allowBorrow: payload.allowBorrow ?? grant.allowBorrow,
@@ -318,7 +333,7 @@ export function createGuarantee(state: V3State, payload: { appId: string; servic
   grant.mode = 'guarantee';
   if (wasShared) grant.fallbackMode = 'shared';
   grant.updatedAt = state.clock;
-  pushAudit(state, ctx, { action: 'guarantee.create', actionLabel: '开通保障', objectType: 'guarantee', objectId: g.id, objectName: `${app.id} · ${svc.id} 保障`, after: { input: g.input, output: g.output, dailyStart, dailyEnd, startDate, endDate: g.endDate, status: 'active', grantMode: grant.mode, fallbackMode: grant.fallbackMode || null } });
+  pushAudit(state, ctx, { action: 'guarantee.create', actionLabel: '开通保障', objectType: 'guarantee', objectId: g.id, objectName: `${dept} · ${svc.id} 保障`, after: { dept, input: g.input, output: g.output, dailyStart, dailyEnd, startDate, endDate: g.endDate, status: 'active', grantMode: grant.mode, fallbackMode: grant.fallbackMode || null } });
   return ok(g);
 }
 
@@ -434,6 +449,10 @@ export function createLine(state: V3State, payload: {
   if (payload.modelId !== recipe.modelId || payload.versionId !== recipe.versionId) {
     return fail('模型版本与配方不一致', 'VERSION_MISMATCH', { actionLabel: '创建生产线', objectType: 'line', objectName: payload.name || '新产线' });
   }
+  const imgCheck = validateRecipeImage(state, recipe);
+  if (!imgCheck.ok) {
+    return fail(imgCheck.reason, recipeImageCode(state, recipe), { actionLabel: '创建生产线', objectType: 'line', objectName: payload.name || '新产线' });
+  }
   const topology = payload.topology || recipe.topology;
   const v = validateAssignments(state, payload.recipeId, payload.clusterId, topology, payload.assignments || []);
   if (v.error) return fail(v.error, v.code, { actionLabel: '创建生产线', objectType: 'line', objectName: payload.name || '新产线' });
@@ -534,6 +553,9 @@ export function deployLine(state: V3State, payload: { lineId: string }, ctx: Act
   if (line.status === 'running') return ok({ line, task: null });
   if (line.status === 'failed' && line.failure) return fail('产线处于失败状态且占用未清理，请先执行“清理失败占用”后重试', 'CLEANUP_REQUIRED', { actionLabel: '部署产线', objectType: 'line', objectId: line.id, objectName: line.name });
   if (line.status === 'offline') return fail('产线已下线，不能重新部署', 'INVALID_STATE', { actionLabel: '部署产线', objectType: 'line', objectId: line.id, objectName: line.name });
+  const recipe = state.recipes.find((r) => r.id === line.recipeId);
+  const imgCheck = validateRecipeImage(state, recipe);
+  if (!imgCheck.ok) return fail(imgCheck.reason, recipe ? recipeImageCode(state, recipe) : 'IMAGE_NOT_FOUND', { actionLabel: '部署产线', objectType: 'line', objectId: line.id, objectName: line.name });
   const raw: LineAssignmentInput[] = line.assignments.map((a) => ({ nodeId: a.nodeId, role: a.role }));
   if (!raw.length) return fail('产线尚未选择节点，请在创建产线时选择资源组内空闲节点', 'VALIDATION', { actionLabel: '部署产线', objectType: 'line', objectId: line.id, objectName: line.name });
   const v = validateAssignments(state, line.recipeId, line.clusterId, line.topology, raw);
@@ -584,6 +606,9 @@ export function retryDeployLine(state: V3State, payload: { lineId: string }, ctx
   if (line.status === 'failed' && line.failure) return fail('存在未清理的失败占用，请先执行“清理失败占用”', 'CLEANUP_REQUIRED', { actionLabel: '重试部署产线', objectType: 'line', objectId: line.id, objectName: line.name });
   if (state.faults.warmupFail || state.faults.weightUnreachable) return fail('演示开关仍开启（预热失败/权重地址不可用），重试仍会失败。请先关闭开关', 'FAULT_ACTIVE', { actionLabel: '重试部署产线', objectType: 'line', objectId: line.id, objectName: line.name });
   if (!line.assignments.length) return fail('产线尚未选择节点，请在创建产线时选择资源组内空闲节点', 'VALIDATION', { actionLabel: '重试部署产线', objectType: 'line', objectId: line.id, objectName: line.name });
+  const recipe = state.recipes.find((r) => r.id === line.recipeId);
+  const imgCheck = validateRecipeImage(state, recipe);
+  if (!imgCheck.ok) return fail(imgCheck.reason, recipe ? recipeImageCode(state, recipe) : 'IMAGE_NOT_FOUND', { actionLabel: '重试部署产线', objectType: 'line', objectId: line.id, objectName: line.name });
   const raw = line.assignments.map((a) => ({ nodeId: a.nodeId, role: a.role }));
   const v = validateAssignments(state, line.recipeId, line.clusterId, line.topology, raw);
   if (v.error) return fail(v.error, v.code, { actionLabel: '重试部署产线', objectType: 'line', objectId: line.id, objectName: line.name });
@@ -602,6 +627,8 @@ export function scaleLine(state: V3State, payload: { lineId: string; addNodeIds?
   if (!recipe) return fail('产线配方不存在', 'NOT_FOUND', { actionLabel: '扩缩容产线', objectType: 'line', objectId: line.id, objectName: line.name });
   const now = state.clock;
   if (addIds.length) {
+    const imgCheck = validateRecipeImage(state, recipe);
+    if (!imgCheck.ok) return fail(imgCheck.reason, recipeImageCode(state, recipe), { actionLabel: '扩缩容产线', objectType: 'line', objectId: line.id, objectName: line.name });
     const raw: LineAssignmentInput[] = addIds.map((nid) => ({
       nodeId: nid,
       role: payload.roles?.[nid] || (line.topology === 'mixed' ? 'mixed' : (line.assignments.filter((a) => a.role === 'decode').length <= line.assignments.filter((a) => a.role === 'prefill').length ? 'decode' : 'prefill')),
@@ -942,17 +969,19 @@ export function toggleAppStatus(state: V3State, payload: { appId: string; enable
 }
 
 export function grantServiceAccess(state: V3State, payload: {
-  appId: string; serviceId: string; mode?: 'guarantee' | 'shared'; allowBorrow?: boolean;
+  appId?: string; dept?: string; serviceId: string; mode?: 'guarantee' | 'shared'; allowBorrow?: boolean;
   rpm?: number; tpm?: number; maxConcurrency?: number; validFrom?: string; validTo?: string | null;
   guarantee?: { input: number; output: number; hitRatePct?: number; dailyStart?: string; dailyEnd?: string; startDate?: string; endDate?: string | null };
 }, ctx: ActionContext): ActionResult<{ grant: GrantRecord; guarantee?: GuaranteeRecord }> {
-  const app = state.apps.find((a) => a.id === payload.appId);
+  const app = payload.appId ? state.apps.find((a) => a.id === payload.appId) : undefined;
+  if (payload.appId && !app) return fail(`未找到部门/旧应用标识 ${payload.appId}`, 'NOT_FOUND', { actionLabel: '授权服务', objectType: 'grant' });
+  const dept = (payload.dept || '').trim() || (app ? deptForAppId(app.id, state.apps) : '');
+  if (!dept) return fail('请选择授权部门', 'VALIDATION', { actionLabel: '授权服务', objectType: 'grant' });
   const svc = state.services.find((s) => s.id === payload.serviceId);
-  if (!app) return fail(`未找到业务应用 ${payload.appId}`, 'NOT_FOUND', { actionLabel: '授权服务', objectType: 'grant' });
-  if (!svc) return fail(`未找到模型服务 ${payload.serviceId}`, 'NOT_FOUND', { actionLabel: '授权服务', objectType: 'grant', objectName: app.name });
-  const existing = state.grants.find((g) => g.appId === app.id && g.serviceId === svc.id && g.status === 'active');
-  if (existing) return fail(`应用 ${app.name} 已授权服务 ${svc.callId}，请修改现有授权`, 'DUPLICATE', { actionLabel: '授权服务', objectType: 'grant', objectId: existing.id, objectName: `${app.id} · ${svc.id}` });
-  if (svc.status !== 'enabled') return fail(`模型服务 ${svc.callId} 未启用，无法授权`, 'INVALID_STATE', { actionLabel: '授权服务', objectType: 'grant', objectName: app.name });
+  if (!svc) return fail(`未找到模型服务 ${payload.serviceId}`, 'NOT_FOUND', { actionLabel: '授权服务', objectType: 'grant', objectName: dept });
+  const existing = state.grants.find((g) => g.serviceId === svc.id && g.status === 'active' && deptOfGrant(g, state.apps) === dept);
+  if (existing) return fail(`部门 ${dept} 已授权服务 ${svc.callId}，请修改现有授权`, 'DUPLICATE', { actionLabel: '授权服务', objectType: 'grant', objectId: existing.id, objectName: `${dept} · ${svc.id}` });
+  if (svc.status !== 'enabled') return fail(`模型服务 ${svc.callId} 未启用，无法授权`, 'INVALID_STATE', { actionLabel: '授权服务', objectType: 'grant', objectName: dept });
   const rpm = payload.rpm !== undefined ? Number(payload.rpm) : 300;
   const tpm = payload.tpm !== undefined ? Number(payload.tpm) : 3_000_000;
   const conc = payload.maxConcurrency !== undefined ? Number(payload.maxConcurrency) : 32;
@@ -964,42 +993,42 @@ export function grantServiceAccess(state: V3State, payload: {
   let guarantee: GuaranteeRecord | undefined;
   if (payload.guarantee) {
     const gIn = Number(payload.guarantee.input); const gOut = Number(payload.guarantee.output);
-    if (!Number.isFinite(gIn) || gIn <= 0 || !Number.isFinite(gOut) || gOut <= 0) return fail('保障量须为正数', 'VALIDATION', { actionLabel: '授权服务', objectType: 'grant', objectName: app.name });
+    if (!Number.isFinite(gIn) || gIn <= 0 || !Number.isFinite(gOut) || gOut <= 0) return fail('保障量须为正数', 'VALIDATION', { actionLabel: '授权服务', objectType: 'grant', objectName: dept });
     const dailyStart = payload.guarantee.dailyStart || '00:00';
     const dailyEnd = payload.guarantee.dailyEnd || '24:00';
     const startDate = payload.guarantee.startDate || today;
     const endDate = payload.guarantee.endDate || today;
     const evalRes = evaluateDemand(state, {
-      appId: app.id, modelId: svc.modelId, versionId: svc.versionId, serviceId: svc.id,
+      dept, appId: app?.id || '', modelId: svc.modelId, versionId: svc.versionId, serviceId: svc.id,
       input: gIn, output: gOut, hitRatePct: payload.guarantee.hitRatePct ?? 70, startDate, endDate, dailyStart, dailyEnd,
     });
     if (!evalRes.feasible) {
-      return fail(`保障量超出可分配余量：缺口 ${Math.round(evalRes.gapInput).toLocaleString('en-US')} / ${Math.round(evalRes.gapOutput).toLocaleString('en-US')}（${evalRes.summary}）`, 'GAP', { actionLabel: '授权服务', objectType: 'grant', objectName: app.name });
+      return fail(`保障量超出可分配余量：缺口 ${Math.round(evalRes.gapInput).toLocaleString('en-US')} / ${Math.round(evalRes.gapOutput).toLocaleString('en-US')}（${evalRes.summary}）`, 'GAP', { actionLabel: '授权服务', objectType: 'grant', objectName: dept });
     }
     const gid = nextId(state, 'guarantee', 'G-', 2);
     guarantee = {
-      id: gid, appId: app.id, serviceId: svc.id, grantId: '', mode: 'guarantee',
+      id: gid, appId: app?.id || '', dept, serviceId: svc.id, grantId: '', mode: 'guarantee',
       input: gIn, output: gOut, hitRatePct: payload.guarantee.hitRatePct ?? 70,
       allDay: dailyStart === '00:00' && dailyEnd === '24:00', dailyStart, dailyEnd, startDate, endDate: payload.guarantee.endDate || null,
       status: 'active', allowBorrow: !!payload.allowBorrow, demandId: null, version: 1, createdAt: state.clock, updatedAt: state.clock,
     };
   }
-  const gid = `GR-${app.id}-${svc.id}`;
-  let grantId = gid;
-  if (state.grants.some((g) => g.id === gid)) {
+  const baseGid = app ? `GR-${app.id}-${svc.id}` : `GR-${dept}-${svc.id}`;
+  let grantId = baseGid;
+  if (state.grants.some((g) => g.id === grantId)) {
     let suffix = state.seq.grant || 0;
-    do { suffix += 1; grantId = `${gid}-${suffix}`; } while (state.grants.some((g) => g.id === grantId));
+    do { suffix += 1; grantId = `${baseGid}-${suffix}`; } while (state.grants.some((g) => g.id === grantId));
     state.seq.grant = suffix;
   }
   const grant: GrantRecord = {
-    id: grantId, appId: app.id, serviceId: svc.id, mode: payload.guarantee ? 'guarantee' : mode,
+    id: grantId, appId: app?.id || '', dept, serviceId: svc.id, mode: payload.guarantee ? 'guarantee' : mode,
     allowBorrow: !!payload.allowBorrow, limits: { rpm, tpm, maxConcurrency: conc },
     status: 'active', validFrom: payload.validFrom || state.clock, validTo: payload.validTo ?? null,
     createdAt: state.clock, updatedAt: state.clock,
   };
   if (guarantee) { guarantee.grantId = grant.id; state.guarantees.push(guarantee); }
   state.grants.push(grant);
-  pushAudit(state, ctx, { action: 'grant.create', actionLabel: '授权服务', objectType: 'grant', objectId: grant.id, objectName: `${app.id} · ${svc.id}`, after: { mode: grant.mode, allowBorrow: grant.allowBorrow, limits: grant.limits, guaranteeId: guarantee?.id || null, guarantee: guarantee ? { input: guarantee.input, output: guarantee.output, dailyStart: guarantee.dailyStart, dailyEnd: guarantee.dailyEnd } : null } });
+  pushAudit(state, ctx, { action: 'grant.create', actionLabel: '授权服务', objectType: 'grant', objectId: grant.id, objectName: `${dept} · ${svc.id}`, after: { dept, mode: grant.mode, allowBorrow: grant.allowBorrow, limits: grant.limits, guaranteeId: guarantee?.id || null, guarantee: guarantee ? { input: guarantee.input, output: guarantee.output, dailyStart: guarantee.dailyStart, dailyEnd: guarantee.dailyEnd } : null } });
   return ok({ grant, guarantee });
 }
 
@@ -1032,15 +1061,22 @@ export function updateGrant(state: V3State, payload: { grantId: string; patch: {
   if (p.mode !== undefined) grant.mode = p.mode;
   if (p.validTo !== undefined) grant.validTo = p.validTo;
   grant.updatedAt = state.clock;
-  pushAudit(state, ctx, { action: 'grant.update', actionLabel: '修改服务授权', objectType: 'grant', objectId: grant.id, objectName: `${grant.appId} · ${grant.serviceId}`, before, after: { mode: grant.mode, allowBorrow: grant.allowBorrow, limits: grant.limits, validTo: grant.validTo } });
+  pushAudit(state, ctx, { action: 'grant.update', actionLabel: '修改服务授权', objectType: 'grant', objectId: grant.id, objectName: `${deptOfGrant(grant, state.apps)} · ${grant.serviceId}`, before, after: { mode: grant.mode, allowBorrow: grant.allowBorrow, limits: grant.limits, validTo: grant.validTo } });
   return ok(grant);
 }
 
-export function revokeGrant(state: V3State, payload: { grantId?: string; appId?: string; serviceId?: string }, ctx: ActionContext): ActionResult<GrantRecord> {
-  const grant = payload.grantId
-    ? state.grants.find((g) => g.id === payload.grantId)
-    : state.grants.find((g) => g.appId === payload.appId && g.serviceId === payload.serviceId && g.status === 'active');
-  if (!grant) return fail('未找到有效授权记录', 'NOT_FOUND', { actionLabel: '撤销服务授权', objectType: 'grant', objectId: payload.grantId || `${payload.appId || ''}·${payload.serviceId || ''}` });
+export function revokeGrant(state: V3State, payload: { grantId?: string; appId?: string; dept?: string; serviceId?: string }, ctx: ActionContext): ActionResult<GrantRecord> {
+  let grant: GrantRecord | undefined;
+  if (payload.grantId) {
+    grant = state.grants.find((g) => g.id === payload.grantId);
+  } else if (payload.appId) {
+    grant = state.grants.find((g) => g.appId === payload.appId && (!payload.serviceId || g.serviceId === payload.serviceId) && g.status === 'active');
+  } else if (payload.dept) {
+    const dept = resolveDept(payload.dept, state.apps);
+    grant = state.grants.find((g) => (!payload.serviceId || g.serviceId === payload.serviceId) && g.status === 'active' && deptOfGrant(g, state.apps) === dept);
+  }
+  if (!grant) return fail('未找到有效授权记录', 'NOT_FOUND', { actionLabel: '撤销服务授权', objectType: 'grant', objectId: payload.grantId || `${payload.dept || payload.appId || ''}·${payload.serviceId || ''}` });
+  const grantDept = deptOfGrant(grant, state.apps);
   if (grant.status !== 'active') return ok(grant);
   grant.status = 'revoked';
   grant.updatedAt = state.clock;
@@ -1052,14 +1088,14 @@ export function revokeGrant(state: V3State, payload: { grantId?: string; appId?:
   }
   const reclaimingBorrows: string[] = [];
   for (const b of state.borrows) {
-    if (b.status === 'active' && (b.lenderAppId === grant.appId || b.borrowerGrantId === grant.id)) {
+    if (b.status === 'active' && (lenderDeptOf(b, state.apps) === grantDept || b.borrowerGrantId === grant.id)) {
       b.status = 'reclaiming'; b.reclaimStartedAt = state.clock; reclaimingBorrows.push(b.id);
     }
   }
   for (const d of state.demands) {
     if (d.guaranteeId && releasedGuarantees.includes(d.guaranteeId) && d.status === 'active') { d.status = 'ended'; d.updatedAt = state.clock; }
   }
-  pushAudit(state, ctx, { action: 'grant.revoke', actionLabel: '撤销服务授权', objectType: 'grant', objectId: grant.id, objectName: `${grant.appId} · ${grant.serviceId}`, before: { status: 'active', mode: grant.mode, allowBorrow: grant.allowBorrow }, after: { status: 'revoked', releasedGuarantees, reclaimingBorrows } });
+  pushAudit(state, ctx, { action: 'grant.revoke', actionLabel: '撤销服务授权', objectType: 'grant', objectId: grant.id, objectName: `${grantDept} · ${grant.serviceId}`, before: { status: 'active', mode: grant.mode, allowBorrow: grant.allowBorrow }, after: { status: 'revoked', releasedGuarantees, reclaimingBorrows } });
   return ok(grant);
 }
 
@@ -1074,7 +1110,7 @@ export function setBorrowPolicy(state: V3State, payload: { grantId: string; allo
   grant.allowBorrow = payload.allowBorrow;
   guard.allowBorrow = payload.allowBorrow;
   grant.updatedAt = state.clock; guard.updatedAt = state.clock;
-  pushAudit(state, ctx, { action: 'grant.borrow_policy', actionLabel: '配置借用策略', objectType: 'grant', objectId: grant.id, objectName: `${grant.appId} · ${grant.serviceId}`, before, after: { allowBorrow: payload.allowBorrow } });
+  pushAudit(state, ctx, { action: 'grant.borrow_policy', actionLabel: '配置借用策略', objectType: 'grant', objectId: grant.id, objectName: `${deptOfGrant(grant, state.apps)} · ${grant.serviceId}`, before, after: { allowBorrow: payload.allowBorrow } });
   return ok(grant);
 }
 
@@ -1127,11 +1163,14 @@ export function disableApiKey(state: V3State, payload: { appId: string; keyId: s
   return ok(key);
 }
 
-/* ==================== 统一网关模拟调用 ==================== */
+/* ==================== 统一网关模拟调用（支持新调用：仅 serviceId + 可选 dept，无需 appId/key） ==================== */
 
 export interface SimulateCallInput {
   appId?: string;
   serviceId: string;
+  /** 调用归属部门（新流程；缺省 '平台演示'；不选部门也可调用）。 */
+  dept?: string;
+  /** 旧调用兼容参数。 */
   key?: string;
   requestNo?: string;
   prompt?: string;
@@ -1146,7 +1185,7 @@ function rejectEvent(
   state: V3State,
   ctx: ActionContext,
   opts: {
-    appId: string; serviceId: string; requestNo: string; keyTail?: string | null; keyId?: string | null;
+    appId?: string; dept?: string; serviceId: string; requestNo: string; keyTail?: string | null; keyId?: string | null;
     code: string; reason: string; policyVersion?: number | null; policyType?: string | null;
     authInfo?: string; throttleInfo?: string; promptPreview?: string; streaming?: boolean;
   },
@@ -1156,7 +1195,7 @@ function rejectEvent(
   const id = `REQ-${String(seq).padStart(5, '0')}`;
   const rec: RequestRecord = {
     id, requestNo: opts.requestNo, traceId: `TRC-${toShDay(parseMs(state.clock)).replace(/-/g, '')}-${String(seq).padStart(5, '0')}`,
-    appId: opts.appId, serviceId: opts.serviceId, lineId: null, endpointId: null, endpointUrl: null,
+    appId: opts.appId || '', dept: opts.dept || '', serviceId: opts.serviceId, lineId: null, endpointId: null, endpointUrl: null,
     keyId: opts.keyId || null, keyTail: opts.keyTail || null,
     timestamp: state.clock, status: 'rejected', rejectCode: opts.code, rejectReason: opts.reason,
     error: opts.reason, inputTokens: 0, hitTokens: 0, outputTokens: 0, usageKnown: false,
@@ -1166,7 +1205,7 @@ function rejectEvent(
     promptPreview: opts.promptPreview,
   };
   state.requests.push(rec);
-  pushAudit(state, ctx, { action: 'gateway.call', actionLabel: '网关模拟调用（拒绝）', objectType: 'request', objectId: rec.id, objectName: rec.requestNo, result: 'fail', reason: opts.reason, after: { rejectCode: opts.code, appId: opts.appId, serviceId: opts.serviceId } });
+  pushAudit(state, ctx, { action: 'gateway.call', actionLabel: '网关模拟调用（拒绝）', objectType: 'request', objectId: rec.id, objectName: rec.requestNo, result: 'fail', reason: opts.reason, after: { rejectCode: opts.code, dept: opts.dept || '', serviceId: opts.serviceId } });
   return rec;
 }
 
@@ -1182,11 +1221,107 @@ function policyBasisText(service: ServiceRecord, preview: ReturnType<typeof prev
   return `按产能分配：${parts.join('，')}`;
 }
 
-export function simulateCall(state: V3State, payload: SimulateCallInput, ctx: ActionContext): ActionResult<{ request: RequestRecord; accepted: boolean; deduplicated?: boolean; reason?: string }> {
+function defaultRequestNo(state: V3State): string {
+  return `REQ-${toShDay(parseMs(state.clock)).replace(/-/g, '')}-${String((state.seq.request || 0) + 1).padStart(5, '0')}`;
+}
+
+function validateCallTokens(state: V3State, payload: SimulateCallInput): { error?: string; input?: number; hit?: number; output?: number } {
+  const input = payload.inputTokens !== undefined ? Number(payload.inputTokens) : state.config.sampleRequest.inputTokens;
+  const hit = payload.hitTokens !== undefined ? Number(payload.hitTokens) : state.config.sampleRequest.hitTokens;
+  const output = payload.outputTokens !== undefined ? Number(payload.outputTokens) : state.config.sampleRequest.outputTokens;
+  if (!Number.isInteger(input) || input < 0 || !Number.isInteger(hit) || hit < 0 || !Number.isInteger(output) || output < 0) {
+    return { error: 'Token 用量须为非负整数' };
+  }
+  if (hit > input) return { error: '命中 Token 不能超过输入 Token（0 ≤ 命中 ≤ 输入）' };
+  return { input, hit, output };
+}
+
+type CallResult = ActionResult<{ request: RequestRecord; accepted: boolean; deduplicated?: boolean; reason?: string }>;
+
+/** 新流程：在线体验直接按模型服务调用（无需 appId/key/授权/限流），校验服务启用、健康端点、调度策略。 */
+function simulateDirectCall(state: V3State, service: ServiceRecord, payload: SimulateCallInput, ctx: ActionContext): CallResult {
+  const requestNo = payload.requestNo || defaultRequestNo(state);
+  const dept = (payload.dept || '').trim() || '平台演示';
+  const dup = state.requests.find((r) => !r.isSample && !r.inAggregate && !r.appId && r.serviceId === service.id && r.requestNo === requestNo);
+  if (dup) {
+    return ok({ request: { ...dup, deduplicated: true }, accepted: dup.status !== 'rejected', deduplicated: true, reason: dup.rejectReason || undefined });
+  }
+  const tok = validateCallTokens(state, payload);
+  if (tok.error) return fail(tok.error, 'VALIDATION', { actionLabel: '在线体验调用', objectType: 'request' });
+  const { input, hit, output } = tok as { input: number; hit: number; output: number };
+  const streaming = payload.streaming !== undefined ? payload.streaming : true;
+  const promptPreview = (payload.prompt || state.formExamples.prompt || '').slice(0, 80);
+  const reject = (code: string, reason: string, authInfo: string, throttleInfo: string, extra?: { policy?: boolean }) => rejectEvent(state, ctx, {
+    appId: '', dept, serviceId: service.id, requestNo, keyTail: null, keyId: null, code, reason,
+    policyVersion: extra?.policy ? service.policy.version : null, policyType: extra?.policy ? service.policy.type : null,
+    authInfo, throttleInfo, promptPreview, streaming,
+  });
+  // 1) 服务启用校验
+  if (service.status !== 'enabled') {
+    const rec = reject('SERVICE_DISABLED', `模型服务 ${service.callId} 当前未启用（${service.status}）`, `在线体验直连：服务状态 ${service.status}`, '未进入调度校验');
+    return ok({ request: rec, accepted: false, reason: rec.rejectReason || '' });
+  }
+  // 2) 路由：健康端点 + 四种策略（记录策略版本、路由依据、实际产线/端点）
+  const preview = previewPolicy(state, service.id, service.policy);
+  const healthyIds = preview.rows.filter((r) => r.weight > 0).map((r) => r.lineId);
+  if (healthyIds.length === 0) {
+    if (service.policy.type === 'pinned') {
+      const target = service.policy.pinnedLineId;
+      const row = preview.rows.find((r) => r.lineId === target);
+      const why = row ? (!row.healthy ? (row.reason || '不可调度') : '策略未选中') : '未绑定当前服务';
+      const rec = reject('PINNED_LINE_UNAVAILABLE', `指定产线 ${target || '（未选择）'} 当前不可用（${why}），请恢复产线或修改策略选择`, `在线体验直连：服务已启用（部门：${dept}）`, '路由目标不可用', { policy: true });
+      return ok({ request: rec, accepted: false, reason: rec.rejectReason || '' });
+    }
+    const rec = reject('NO_HEALTHY_ENDPOINT', '无健康端点：同一模型版本的产线均不可用（停机/故障/端点异常）', `在线体验直连：服务已启用（部门：${dept}）`, '无健康端点', { policy: true });
+    return ok({ request: rec, accepted: false, reason: rec.rejectReason || '' });
+  }
+  const cursorKey = `${service.id}:${service.policy.version}:${healthyIds.join(',')}`;
+  const prevCursor = state.routeCursors[cursorKey] || { current: {}, rrIndex: 0, count: 0, lineKey: healthyIds.join(',') };
+  const pick = pickLineForPolicy(preview, prevCursor);
+  state.routeCursors[cursorKey] = { ...pick.nextCursor, lineKey: healthyIds.join(',') };
+  if (!pick.lineId) {
+    const rec = reject('NO_HEALTHY_ENDPOINT', pick.error || '无健康端点', `在线体验直连：服务已启用（部门：${dept}）`, '无健康端点', { policy: true });
+    return ok({ request: rec, accepted: false, reason: rec.rejectReason || '' });
+  }
+  const line = state.lines.find((l) => l.id === pick.lineId)!;
+  const endpoint = line.endpoints.find((e) => e.status === 'healthy' && !(line.id === 'L01' && state.faults.endpointFail));
+  const seq = (state.seq.request || 0) + 1;
+  state.seq.request = seq;
+  const id = `REQ-${String(seq).padStart(5, '0')}`;
+  const streamInterrupted = !!payload.streamInterrupted;
+  const policy = service.policy;
+  const basis = policyBasisText(service, preview);
+  const rec: RequestRecord = {
+    id, requestNo, traceId: `TRC-${toShDay(parseMs(state.clock)).replace(/-/g, '')}-${String(seq).padStart(5, '0')}`,
+    appId: '', dept, serviceId: service.id, lineId: line.id, endpointId: endpoint?.id || `EP-${line.id}`, endpointUrl: endpoint?.url || `mock://endpoint/${line.id}`,
+    keyId: null, keyTail: null, timestamp: state.clock,
+    status: streamInterrupted ? 'failed' : 'success',
+    rejectCode: null, rejectReason: null,
+    error: streamInterrupted ? '流式中断：连接中断，保留实际已输出用量（异常）' : null,
+    inputTokens: input, hitTokens: hit, outputTokens: output, usageKnown: true,
+    firstTokenLatencyMs: streamInterrupted && output === 0 ? null : 150 + (seq % 50),
+    durationMs: 500 + Math.round((input + output) / 20),
+    streaming, streamingInterrupted: streamInterrupted,
+    policyVersion: policy.version, policyType: policy.type,
+    routeBasis: `${basis}；实际选择 ${line.id}`,
+    throttleInfo: '在线体验直连：按服务调度策略路由（不校验授权与限流）',
+    authInfo: `在线体验直连模型服务（部门：${dept}）；服务已启用`,
+    promptPreview,
+  };
+  state.requests.push(rec);
+  pushAudit(state, ctx, { action: 'gateway.call', actionLabel: streamInterrupted ? '在线体验调用（流式中断）' : '在线体验调用', objectType: 'request', objectId: rec.id, objectName: rec.requestNo, result: streamInterrupted ? 'fail' : 'ok', reason: rec.error || null, after: { dept, serviceId: rec.serviceId, lineId: rec.lineId, endpointId: rec.endpointId, inputTokens: input, hitTokens: hit, outputTokens: output, status: rec.status, policyVersion: policy.version, policyType: policy.type } });
+  return ok({ request: rec, accepted: true, reason: rec.error || undefined });
+}
+
+export function simulateCall(state: V3State, payload: SimulateCallInput, ctx: ActionContext): CallResult {
   if (!payload || !payload.serviceId) return fail('请选择要调用的模型服务', 'VALIDATION', { actionLabel: '网关模拟调用', objectType: 'request' });
   const service = state.services.find((s) => s.id === payload.serviceId);
   if (!service) return fail(`未找到模型服务 ${payload.serviceId}`, 'NOT_FOUND', { actionLabel: '网关模拟调用', objectType: 'service', objectId: payload.serviceId });
 
+  // 新流程：不传 appId/key，直接按模型服务调用。
+  if (!payload.appId && !payload.key) return simulateDirectCall(state, service, payload, ctx);
+
+  // 旧调用路径（保留兼容旧脚本/旧数据）：appId + Key + 授权/限流校验。
   let app: AppRecord | undefined = payload.appId ? state.apps.find((a) => a.id === payload.appId) : undefined;
   let keyRec: AppRecord['keys'][number] | undefined;
   if (payload.key) {
@@ -1194,63 +1329,60 @@ export function simulateCall(state: V3State, payload: SimulateCallInput, ctx: Ac
       const k = a.keys.find((x) => x.value === payload.key);
       if (k) { keyRec = k; if (!app) app = a; break; }
     }
-    if (!app) return fail(`API Key 无效：未找到对应应用（Key 尾号 ${payload.key.slice(-4)}）`, 'KEY_INVALID', { actionLabel: '网关模拟调用', objectType: 'request', objectName: '未识别 Key' });
-    const requestNo0 = payload.requestNo || `REQ-${toShDay(parseMs(state.clock)).replace(/-/g, '')}-${String((state.seq.request || 0) + 1).padStart(5, '0')}`;
+    if (!app) return fail(`API Key 无效：未找到对应接入主体（Key 尾号 ${payload.key.slice(-4)}）`, 'KEY_INVALID', { actionLabel: '网关模拟调用', objectType: 'request', objectName: '未识别 Key' });
+    const requestNo0 = payload.requestNo || defaultRequestNo(state);
+    const dept0 = (payload.dept || '').trim() || deptForAppId(app.id, state.apps);
     if (payload.appId && app.id !== payload.appId) {
       const rec = rejectEvent(state, ctx, {
-        appId: payload.appId, serviceId: service.id, requestNo: requestNo0, keyTail: keyRec?.tail || null, keyId: keyRec?.id || null,
-        code: 'KEY_INVALID', reason: 'API Key 与所选应用不匹配（Key 无效）', policyVersion: service.policy.version, policyType: service.policy.type,
-        authInfo: `Key ${keyRec?.tail || '????'} 不属于应用 ${payload.appId}`, throttleInfo: '未进入限流校验',
+        appId: payload.appId, dept: dept0, serviceId: service.id, requestNo: requestNo0, keyTail: keyRec?.tail || null, keyId: keyRec?.id || null,
+        code: 'KEY_INVALID', reason: 'API Key 与所选旧调用主体不匹配（Key 无效）', policyVersion: service.policy.version, policyType: service.policy.type,
+        authInfo: `Key ${keyRec?.tail || '????'} 不属于旧调用主体 ${payload.appId}`, throttleInfo: '未进入限流校验',
       });
       return ok({ request: rec, accepted: false, reason: rec.rejectReason || '' });
     }
   }
-  if (!app) return fail('请选择应用或提供有效 API Key', 'VALIDATION', { actionLabel: '网关模拟调用', objectType: 'request', objectName: '未指定应用' });
-  const requestNo = payload.requestNo || `REQ-${toShDay(parseMs(state.clock)).replace(/-/g, '')}-${String((state.seq.request || 0) + 1).padStart(5, '0')}`;
+  if (!app) return fail('请选择模型服务直接调用（旧调用需提供 appId 或有效 API Key）', 'VALIDATION', { actionLabel: '网关模拟调用', objectType: 'request', objectName: '未指定调用主体' });
+  const requestNo = payload.requestNo || defaultRequestNo(state);
   const dup = state.requests.find((r) => !r.isSample && !r.inAggregate && r.appId === app!.id && r.requestNo === requestNo);
   if (dup) {
     return ok({ request: { ...dup, deduplicated: true }, accepted: dup.status !== 'rejected', deduplicated: true, reason: dup.rejectReason || undefined });
   }
-  const input = payload.inputTokens !== undefined ? Number(payload.inputTokens) : state.config.sampleRequest.inputTokens;
-  const hit = payload.hitTokens !== undefined ? Number(payload.hitTokens) : state.config.sampleRequest.hitTokens;
-  const output = payload.outputTokens !== undefined ? Number(payload.outputTokens) : state.config.sampleRequest.outputTokens;
-  if (!Number.isInteger(input) || input < 0 || !Number.isInteger(hit) || hit < 0 || !Number.isInteger(output) || output < 0) {
-    return fail('Token 用量须为非负整数', 'VALIDATION', { actionLabel: '网关模拟调用', objectType: 'request' });
-  }
-  if (hit > input) return fail('命中 Token 不能超过输入 Token（0 ≤ 命中 ≤ 输入）', 'VALIDATION', { actionLabel: '网关模拟调用', objectType: 'request' });
-
+  const tok = validateCallTokens(state, payload);
+  if (tok.error) return fail(tok.error, 'VALIDATION', { actionLabel: '网关模拟调用', objectType: 'request' });
+  const { input, hit, output } = tok as { input: number; hit: number; output: number };
+  const dept = (payload.dept || '').trim() || deptForAppId(app.id, state.apps);
   if (!keyRec) keyRec = app.keys.find((k) => k.status === 'active');
   const keyTail = keyRec?.tail || null;
   const keyId = keyRec?.id || null;
   const streaming = payload.streaming !== undefined ? payload.streaming : true;
   const promptPreview = (payload.prompt || state.formExamples.prompt || '').slice(0, 80);
   const reject = (code: string, reason: string, authInfo: string, throttleInfo: string, extra?: { policy?: boolean }) => rejectEvent(state, ctx, {
-    appId: app!.id, serviceId: service.id, requestNo, keyTail, keyId, code, reason,
+    appId: app!.id, dept, serviceId: service.id, requestNo, keyTail, keyId, code, reason,
     policyVersion: extra?.policy ? service.policy.version : null, policyType: extra?.policy ? service.policy.type : null,
     authInfo, throttleInfo, promptPreview, streaming,
   });
 
   // 1) Key 校验
   if (!keyRec) {
-    const rec = reject('KEY_DISABLED', '应用无可用 API Key（未发放，或已禁用/轮换）', 'Key 校验失败：无可用 Key', '未进入限流校验');
+    const rec = reject('KEY_DISABLED', '接入主体无可用 API Key（未发放，或已禁用/轮换）', 'Key 校验失败：无可用 Key', '未进入限流校验');
     return ok({ request: rec, accepted: false, reason: rec.rejectReason || '' });
   }
   if (keyRec.status !== 'active') {
     const rec = reject('KEY_DISABLED', keyRec.status === 'rotated' ? `API Key 已轮换（尾号 ${keyRec.tail}），请使用新 Key` : `API Key 已禁用（尾号 ${keyRec.tail}）`, `Key 尾号 ${keyRec.tail} 校验失败：${keyRec.status}`, '未进入限流校验');
     return ok({ request: rec, accepted: false, reason: rec.rejectReason || '' });
   }
-  // 2) 应用状态
+  // 2) 接入主体状态
   if (app.status !== 'enabled') {
-    const rec = reject('APP_DISABLED', `应用「${app.name}」已停用`, `Key 尾号 ${keyTail} 通过；应用状态：已停用`, '未进入限流校验');
+    const rec = reject('APP_DISABLED', `旧调用主体「${app.name}」（部门：${dept}）已停用`, `Key 尾号 ${keyTail} 通过；状态：已停用`, '未进入限流校验');
     return ok({ request: rec, accepted: false, reason: rec.rejectReason || '' });
   }
-  // 3) 服务授权与有效期
+  // 3) 服务授权与有效期（按部门匹配，兼容旧 appId 授权）
   const nowMs = parseMs(state.clock);
-  const grant = state.grants.find((g) => g.appId === app!.id && g.serviceId === service.id && g.status === 'active' && parseMs(g.validFrom) <= nowMs && (!g.validTo || parseMs(g.validTo) >= nowMs));
+  const grant = state.grants.find((g) => g.serviceId === service.id && g.status === 'active' && (g.appId === app!.id || deptOfGrant(g, state.apps) === dept) && parseMs(g.validFrom) <= nowMs && (!g.validTo || parseMs(g.validTo) >= nowMs));
   if (!grant) {
-    const anyGrant = state.grants.find((g) => g.appId === app!.id && g.serviceId === service.id);
+    const anyGrant = state.grants.find((g) => g.serviceId === service.id && (g.appId === app!.id || deptOfGrant(g, state.apps) === dept));
     const why = anyGrant ? (anyGrant.status === 'revoked' ? '授权已被撤销' : anyGrant.status === 'expired' ? '授权已过期' : '授权尚未生效或已过期') : '未授权该服务';
-    const rec = reject('NOT_AUTHORIZED', `应用「${app.name}」${why}：${service.id} ${service.callId}`, `Key 尾号 ${keyTail} 通过；授权校验失败：${why}`, '未进入限流校验');
+    const rec = reject('NOT_AUTHORIZED', `部门「${dept}」${why}：${service.id} ${service.callId}`, `Key 尾号 ${keyTail} 通过；授权校验失败：${why}`, '未进入限流校验');
     return ok({ request: rec, accepted: false, reason: rec.rejectReason || '' });
   }
   // 4) 服务状态
@@ -1308,7 +1440,7 @@ export function simulateCall(state: V3State, payload: SimulateCallInput, ctx: Ac
   const basis = policyBasisText(service, preview);
   const rec: RequestRecord = {
     id, requestNo, traceId: `TRC-${toShDay(nowMs).replace(/-/g, '')}-${String(seq).padStart(5, '0')}`,
-    appId: app.id, serviceId: service.id, lineId: line.id, endpointId: endpoint?.id || `EP-${line.id}`, endpointUrl: endpoint?.url || `mock://endpoint/${line.id}`,
+    appId: app.id, dept, serviceId: service.id, lineId: line.id, endpointId: endpoint?.id || `EP-${line.id}`, endpointUrl: endpoint?.url || `mock://endpoint/${line.id}`,
     keyId: keyId, keyTail: keyTail, timestamp: state.clock,
     status: streamInterrupted ? 'failed' : 'success',
     rejectCode: null, rejectReason: null,
@@ -1320,15 +1452,15 @@ export function simulateCall(state: V3State, payload: SimulateCallInput, ctx: Ac
     policyVersion: policy.version, policyType: policy.type,
     routeBasis: `${basis}；实际选择 ${line.id}`,
     throttleInfo: 'RPM/TPM/并发校验通过',
-    authInfo: `Key 尾号 ${keyTail} 通过；应用已启用；授权有效；服务已启用`,
+    authInfo: `Key 尾号 ${keyTail} 通过；部门已启用；授权有效；服务已启用`,
     promptPreview,
   };
   state.requests.push(rec);
-  pushAudit(state, ctx, { action: 'gateway.call', actionLabel: streamInterrupted ? '网关模拟调用（流式中断）' : '网关模拟调用', objectType: 'request', objectId: rec.id, objectName: rec.requestNo, result: streamInterrupted ? 'fail' : 'ok', reason: rec.error || null, after: { appId: rec.appId, serviceId: rec.serviceId, lineId: rec.lineId, endpointId: rec.endpointId, inputTokens: input, hitTokens: hit, outputTokens: output, status: rec.status, policyVersion: policy.version, policyType: policy.type } });
+  pushAudit(state, ctx, { action: 'gateway.call', actionLabel: streamInterrupted ? '网关模拟调用（流式中断）' : '网关模拟调用', objectType: 'request', objectId: rec.id, objectName: rec.requestNo, result: streamInterrupted ? 'fail' : 'ok', reason: rec.error || null, after: { dept, serviceId: rec.serviceId, lineId: rec.lineId, endpointId: rec.endpointId, inputTokens: input, hitTokens: hit, outputTokens: output, status: rec.status, policyVersion: policy.version, policyType: policy.type } });
   return ok({ request: rec, accepted: true, reason: rec.error || undefined });
 }
 
-export function onlineTrial(state: V3State, payload: { appId: string; serviceId: string; prompt?: string; requestNo?: string; inputTokens?: number; hitTokens?: number; outputTokens?: number }, ctx: ActionContext) {
+export function onlineTrial(state: V3State, payload: { appId?: string; dept?: string; serviceId: string; prompt?: string; requestNo?: string; inputTokens?: number; hitTokens?: number; outputTokens?: number }, ctx: ActionContext) {
   return simulateCall(state, { ...payload, streaming: true }, ctx);
 }
 
