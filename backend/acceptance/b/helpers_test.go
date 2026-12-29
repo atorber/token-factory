@@ -32,7 +32,7 @@ type stack struct {
 	fields map[string]string // header key -> test field
 }
 
-func newStack(t *testing.T, seed *inventory.State) *stack {
+func newStack(t *testing.T, seed *inventory.State, opts ...inventory.Option) *stack {
 	t.Helper()
 	var st *inventory.Store
 	if seed == nil {
@@ -41,13 +41,14 @@ func newStack(t *testing.T, seed *inventory.State) *stack {
 		st = inventory.NewStoreWith(seed)
 	}
 	authz := inventory.NewGrantAuthorizer()
-	svc := inventory.New(st, authz,
+	opts = append([]inventory.Option{
 		inventory.WithClock(inventory.FixtureClock()),
 		inventory.WithSubjectResolver(func(r *http.Request) (string, bool) {
 			s := r.Header.Get("X-Test-Subject")
 			return s, s != ""
 		}),
-	)
+	}, opts...)
+	svc := inventory.New(st, authz, opts...)
 	mux := http.NewServeMux()
 	svc.Register(mux)
 	return &stack{svc: svc, store: st, authz: authz, mux: mux}

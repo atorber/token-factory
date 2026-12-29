@@ -24,8 +24,9 @@ type Service struct {
 	clock   func() string // RFC3339 UTC string
 
 	// Declared shared bottleneck budgets (C3): budget id → budget, line id → budget.
-	budgets  map[string]BottleneckBudget
-	budgetOf map[string]string
+	budgets         map[string]BottleneckBudget
+	budgetOf        map[string]string
+	missingBudgetOf map[string]string
 
 	// supplyQualifier overrides a supply's write-path eligibility/supply version
 	// from the D-track eligibility snapshot (quality.SupplyEligibility). It returns

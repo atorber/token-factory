@@ -243,6 +243,7 @@ func (s *Service) planAcrossSupplies(st *domain.M2State, m1 domain.M1State, acto
 	req, ws, we := rr.req, rr.req.WindowStart, rr.req.WindowEnd
 
 	var supplies []writeSupply
+	var missingBudget *LockRejection
 	ineligible, zeroSupplies := 0, 0
 	haveMaint, maintStart, maintEnd := false, "", ""
 	for _, ln := range m1.Lines {
@@ -271,6 +272,12 @@ func (s *Service) planAcrossSupplies(st *domain.M2State, m1 domain.M1State, acto
 			}
 			continue
 		}
+		if s.missingBudgetOf[ln.ID] != "" {
+			if missingBudget == nil {
+				missingBudget = s.checkBottleneck(st, ln.ID, ws, we, req.InputTps, req.OutputTps, pending, skipID, nil)
+			}
+			continue
+		}
 		if rr.supplyVersion != "" && rr.supplyVersion != sup.window.Version {
 			return empty, &LockRejection{Code: v21.CodeSupplyVersionStale, Reason: "供给版本已过期，须按新供给版本重新预览", SupplyID: ln.ID, SupplyVersion: sup.window.Version}, nil
 		}
@@ -287,6 +294,9 @@ func (s *Service) planAcrossSupplies(st *domain.M2State, m1 domain.M1State, acto
 		interval = [2]string{maintStart, maintEnd}
 	}
 	if len(supplies) == 0 {
+		if missingBudget != nil {
+			return empty, missingBudget, nil
+		}
 		if ineligible > 0 && !haveMaint {
 			return empty, &LockRejection{Code: v21.CodeNotEligible, Reason: "资格失效/维护/故障，不可借"}, nil
 		}
@@ -346,6 +356,9 @@ func (s *Service) planAcrossSupplies(st *domain.M2State, m1 domain.M1State, acto
 		}
 	}
 	if remIn > 0 || remOut > 0 {
+		if missingBudget != nil {
+			return empty, missingBudget, nil
+		}
 		short := platform.CapacityVector{InputTps: max0(required.InputTps - availIn), OutputTps: max0(required.OutputTps - availOut)}
 		if short.InputTps == 0 && short.OutputTps == 0 {
 			// Per-dimension remainders suffice but no single joint point covers the
@@ -613,15 +626,17 @@ func decisionRejection(dec v21.LockDecision, ws, we string, required platform.Ca
 // the shared total past the budget is refused with CAPACITY_CONFLICT even though
 // the supply alone still has room.
 func (s *Service) checkBottleneck(st *domain.M2State, lineID, ws, we string, shardIn, shardOut int64, pending map[string]*ledgerDelta, skipResID string, plannedOnLine func(string) (int64, int64)) *LockRejection {
+	if id := s.missingBudgetOf[lineID]; id != "" {
+		required := platform.CapacityVector{InputTps: shardIn, OutputTps: shardOut}
+		return &LockRejection{Code: v21.CodeCapacityConflict, Reason: "共享瓶颈预算未声明: " + id,
+			Conflict: conflictFor(ws, we, required, platform.CapacityVector{}, required), SupplyID: lineID, MissingBottleneckBudgetID: id}
+	}
 	budgetID := s.budgetIDFor(lineID)
 	if budgetID == "" {
 		return nil
 	}
 	var in, out int64
 	for _, m := range s.budgetMembers(budgetID) {
-		if m == lineID {
-			continue
-		}
 		oin, oout := overlapLocked(st, m, ws, we, skipResID)
 		in, out = in+oin, out+oout
 		if li, ok := findLedger(st, m, ws, we); ok {
@@ -632,7 +647,7 @@ func (s *Service) checkBottleneck(st *domain.M2State, lineID, ws, we string, sha
 			in += p.deltaIn
 			out += p.deltaOut
 		}
-		if plannedOnLine != nil {
+		if plannedOnLine != nil && m != lineID {
 			pi, po := plannedOnLine(m)
 			in, out = in+pi, out+po
 		}
