@@ -1,16 +1,47 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import type { PageProps } from '../../contract';
-import { useV3Store } from '../../mock';
-import type { ActionResult, Identity, UserRecord } from '../../mock/types';
+import {
+  useV3Store, deptForAppId, deptOfGrant, deptOfGuarantee, deptOfDemand, deptOfUsageRow,
+} from '../../mock';
+import type { ActionResult, Identity, UserRecord, V3State } from '../../mock/types';
 import { IDENTITY_META, scopeHint, visibleNav } from '../../permissions';
 import { AlertBar, ConfirmDialog, Drawer, EmptyState, FilterBar, KeyValue, LoadingButton, PageHeader, Tag } from '../../shell/ui';
 import { dateTime, Field, Search, Select, Table } from './shared';
 
 const roles: Record<string, string> = {
   admin: '管理员', compute_admin: '算力管理员', model_engineer: '模型工程师',
-  qa: '质量管理员', planner: '生产计划员', ops: '运营人员', app_owner: '应用负责人', sys_admin: '系统管理员',
+  qa: '质量管理员', planner: '生产计划员', ops: '运营人员', app_owner: '部门负责人', sys_admin: '系统管理员',
 };
 const roleOptions = Object.entries(roles);
+
+/** 用户范围按部门展示：优先 scope.depts，其次旧 appId 映射部门，最后用户所属部门。 */
+function scopeDeptsOf(state: V3State, item: UserRecord): string[] {
+  if (item.scope === 'all') return [];
+  const scope = item.scope;
+  if (Array.isArray(scope.depts) && scope.depts.length > 0) return [...new Set(scope.depts)];
+  const mapped = (scope.appIds || []).map((id) => deptForAppId(id, state.apps)).filter((d) => d && d !== '未分配部门');
+  if (mapped.length > 0) return [...new Set(mapped)];
+  return item.dept ? [item.dept] : [];
+}
+
+function describeScope(state: V3State, item: UserRecord): string {
+  if (item.scope === 'all') return '全部对象（全部部门）';
+  const depts = scopeDeptsOf(state, item);
+  return depts.length > 0 ? `部门：${depts.join('、')}` : '未指定部门范围';
+}
+
+function availableDepts(state: V3State): string[] {
+  const set = new Set<string>();
+  for (const u of state.users) if (u.dept && u.dept !== '平台运营') set.add(u.dept);
+  for (const g of state.grants) set.add(deptOfGrant(g, state.apps));
+  for (const g of state.guarantees) set.add(deptOfGuarantee(g, state.apps));
+  for (const d of state.demands) set.add(deptOfDemand(d, state.apps));
+  for (const day of Object.values(state.usageDays)) {
+    for (const row of day.rows) set.add(deptOfUsageRow(row, state.apps));
+  }
+  set.delete('未分配部门');
+  return [...set].filter(Boolean);
+}
 
 export function UsersPage(props: PageProps) {
   const { state, scenario, identityEpoch } = useV3Store();
@@ -28,14 +59,7 @@ function UsersView({ users, query, notify }: PageProps & { users: UserRecord[] }
   const term = search.trim().toLowerCase();
   const visibleUsers = users.filter((item) =>
     (!status || item.status === status) && (!role || item.roles.includes(role)) &&
-    [item.id, item.name, item.dept, item.email].some((value) => value.toLowerCase().includes(term)));
-  function describeScope(scope: UserRecord['scope']) {
-    if (scope === 'all') return '全部对象';
-    return scope.appIds.map((id) => {
-      const app = state.apps.find((item) => item.id === id);
-      return app ? app.name + '（' + id + '）' : id;
-    }).join('、') || '暂无授权应用';
-  }
+    [item.id, item.name, item.dept, item.email, describeScope(state, item)].some((value) => value.toLowerCase().includes(term)));
 
   return <div className="v3-page" data-testid="page-P19">
     <PageHeader title="用户与权限" subtitle="管理用户资料、角色和账号状态。" actions={
@@ -51,7 +75,7 @@ function UsersView({ users, query, notify }: PageProps & { users: UserRecord[] }
           <td><button className="v3-btn sm" onClick={() => setSelected(item.id)}>{item.name}</button><div className="v3-help">{item.id}</div></td>
           <td>{item.dept || '—'}</td>
           <td><div className="v3-btn-row">{item.roles.map((key) => <Tag key={key}>{roles[key] || key}</Tag>)}{!item.roles.length && '—'}</div></td>
-          <td>{describeScope(item.scope)}</td>
+          <td>{describeScope(state, item)}</td>
           <td><Tag tone={item.status === 'active' ? 'ok' : 'ghost'} dot>{item.status === 'active' ? '启用' : '停用'}</Tag></td>
         </tr>)}
       </Table> : <EmptyState icon="users" title={users.length ? '没有符合筛选条件的用户' : '暂无用户'} desc="可调整筛选条件或新增用户。" />}
@@ -60,16 +84,16 @@ function UsersView({ users, query, notify }: PageProps & { users: UserRecord[] }
       <div className="v3-card-h"><span className="v3-card-title">演示身份菜单预览</span><Tag tone="info">当前身份 · {identityInfo.name}</Tag></div>
       <div className="v3-card-b">
         <FilterBar><Select label="选择预览身份" value={preview} onChange={(value) => setPreview(value === 'appowner' ? 'appowner' : 'operator')}
-          options={[['operator', '综合操作员'], ['appowner', '应用负责人']]} /></FilterBar>
+          options={[['operator', '综合操作员'], ['appowner', '部门负责人（客服部）']]} /></FilterBar>
         <AlertBar>{scopeHint(preview, state)}</AlertBar>
-        <p className="v3-muted">当前使用{IDENTITY_META[identity].name}身份。应用负责人按授权应用和服务过滤对象，成本字段及相关入口隐藏。</p>
+        <p className="v3-muted">当前使用{IDENTITY_META[identity].name}身份。部门负责人按本部门与已授权服务过滤对象，仅可见被允许的页面，成本字段及相关入口隐藏。</p>
         <KeyValue cols={1} items={visibleNav(preview).map((group) => ({
           label: group.promoted ? group.label + '（一级直达）' : group.label,
           value: group.direct ? '直接打开页面' : group.items.map((item) => item.label).join('、'),
         }))} />
       </div>
     </section>
-    {(user || selected === 'new') && <UserEditor key={selected} user={user} scope={user && describeScope(user.scope)} onClose={() => setSelected('')} notify={notify} />}
+    {(user || selected === 'new') && <UserEditor key={selected} user={user} scope={user ? describeScope(state, user) : undefined} onClose={() => setSelected('')} notify={notify} />}
   </div>;
 }
 
@@ -83,8 +107,9 @@ function UserEditor({ user, scope, onClose, notify }: {
   const [dept, setDept] = useState(user?.dept || '');
   const [email, setEmail] = useState(user?.email || '');
   const [initialRole, setInitialRole] = useState('app_owner');
-  const [appIds, setAppIds] = useState<string[]>([]);
+  const [selectedDepts, setSelectedDepts] = useState<string[]>([]);
   const [grant, setGrant] = useState('');
+  const deptChoices = useMemo(() => availableDepts(state), [state]);
   const [confirm, setConfirm] = useState<UserConfirmation | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -102,7 +127,11 @@ function UserEditor({ user, scope, onClose, notify }: {
     const profile = { name, dept, email: email.trim() };
     if (user) {
       report(actions.updateUser({ userId: user.id, ...profile }), '用户资料已保存。');
-    } else if (report(actions.createUser({ ...profile, roles: [initialRole], scope: initialRole === 'app_owner' ? { appIds } : 'all' }), '用户已新增。')) {
+    } else if (report(actions.createUser({
+      ...profile,
+      roles: [initialRole],
+      scope: (initialRole === 'app_owner' ? { appIds: [], depts: selectedDepts } : 'all') as 'all' | { appIds: string[] },
+    }), '用户已新增。')) {
       notify('用户已新增。', 'ok');
       onClose();
     }
@@ -134,11 +163,12 @@ function UserEditor({ user, scope, onClose, notify }: {
           </Field>}
         </div>
         {!user && initialRole === 'app_owner' && <fieldset>
-          <legend>可访问应用</legend>
-          {state.apps.length ? state.apps.map((app) => <label key={app.id} className="v3-checkbox-row">
-            <input type="checkbox" checked={appIds.includes(app.id)} onChange={(event) =>
-              setAppIds(event.target.checked ? [...appIds, app.id] : appIds.filter((id) => id !== app.id))} />{app.name}（{app.id}）
-          </label>) : <span className="v3-muted">暂无应用可分配。</span>}
+          <legend>可访问部门</legend>
+          {deptChoices.length ? deptChoices.map((dept) => <label key={dept} className="v3-checkbox-row">
+            <input type="checkbox" checked={selectedDepts.includes(dept)} onChange={(event) =>
+              setSelectedDepts(event.target.checked ? [...selectedDepts, dept] : selectedDepts.filter((d) => d !== dept))} />{dept}
+          </label>) : <span className="v3-muted">暂无部门可分配。</span>}
+          <div className="v3-small v3-muted" style={{ marginTop: 6 }}>部门负责人默认仅可见所选部门与已授权服务，成本字段及相关入口隐藏。</div>
         </fieldset>}
         <div className="v3-form-actions"><LoadingButton type="submit">{user ? '保存资料' : '创建用户'}</LoadingButton></div>
       </form>

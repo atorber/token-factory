@@ -136,7 +136,7 @@ function CostDenied({ navigate }: { navigate: PageProps['navigate'] }) {
           <EmptyState
             icon="lock"
             title="无权查看成本数据"
-            desc={<span>成本与单位成本仅对综合操作员开放；应用负责人不可见任何成本入口与数据。应用负责人可在用量分析查看授权应用自身的用量与质量。</span>}
+            desc={<span>成本与单位成本仅对综合操作员开放；部门负责人不可见任何成本入口与数据。部门负责人可在用量分析查看本部门自身的用量与质量。</span>}
             action={<button className="v3-btn primary sm" onClick={() => navigate('/analytics/usage')}>前往用量分析</button>}
           />
         </div>

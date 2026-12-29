@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon';
 import {
   useV3Store, computeOverview, computeLedger, computeLineCapacity, computeRequestStats,
   computeUsageForRange, computeCostBreakdown, computeHourlyUsage, lineFaultInfo, lineEndpointHealthy, labelStatus,
+  computeAlertImpact, deptOfGuarantee,
 } from '../../mock';
 import type { LineRecord, V3State } from '../../mock/types';
 import { parseMs, shParts, formatShDateTime, toShDay, addDays, dayStartMs } from '../../mock/time';
@@ -162,7 +163,7 @@ const FRESH_STEPS: Array<{ title: string; desc: string; path: string; label: str
   { title: '组建集群与资源组', desc: '同型号建集群并初始化，把整机划入资源组', path: '/compute/clusters', label: '去计算集群' },
   { title: '登记模型、配方与 QA 基线', desc: '登记模型版本并校验权重，复制配方、录入并发布基线', path: '/models/repository', label: '去模型仓库' },
   { title: '部署产线并接入模型服务', desc: '选择节点部署运行产线，创建并绑定启用模型服务', path: '/production-line/lines', label: '去生产线' },
-  { title: '创建应用授权并发起首次调用', desc: '创建共享应用、授权服务、发放演示 Key，在请求记录验证', path: '/services/apps', label: '去业务应用' },
+  { title: '按部门授权模型服务并发起首次调用', desc: '选择部门授权模型服务，在模型服务页直接在线体验，在请求记录验证', path: '/services/bindings', label: '去模型服务' },
 ];
 
 export default function OverviewPage({ navigate, query }: PageProps) {
@@ -408,11 +409,8 @@ export default function OverviewPage({ navigate, query }: PageProps) {
             {gapServices.map((g) => {
               const ledger = computeLedger(state, { serviceId: g.serviceId });
               const activeIds = ledger.current?.activeGuaranteeIds || [];
-              const affectedApps = [...new Set(state.guarantees.filter((x) => activeIds.includes(x.id)).map((x) => x.appId))]
-                .map((id) => {
-                  const app = state.apps.find((a) => a.id === id);
-                  return app ? `${app.id} ${app.name}` : id;
-                });
+              const affectedDepts = [...new Set(state.guarantees.filter((x) => activeIds.includes(x.id))
+                .map((x) => deptOfGuarantee(x, state.apps)))];
               const faultLines = state.lines
                 .filter((l) => l.serviceId === g.serviceId)
                 .map((l) => ({ l, f: lineFaultInfo(state, l) }))
@@ -420,7 +418,7 @@ export default function OverviewPage({ navigate, query }: PageProps) {
               return (
                 <div key={g.serviceId}>
                   受影响服务 <strong>{g.serviceId} {g.name}</strong>
-                  {affectedApps.length > 0 ? <> · 受影响应用：{affectedApps.join('、')}</> : null}
+                  {affectedDepts.length > 0 ? <> · 受影响部门：{affectedDepts.join('、')}</> : null}
                   {' '}· 输入缺口 <strong>{fmtInt(g.gapInput)}</strong> Token/s · 输出缺口 <strong>{fmtInt(g.gapOutput)}</strong> Token/s
                   {faultLines.length > 0 ? `（原因：${faultLines.map((x) => `${x.l.id} ${x.f.reason}`).join('；')}）` : ''}
                 </div>
@@ -575,7 +573,7 @@ export default function OverviewPage({ navigate, query }: PageProps) {
                 style={{ width: 'auto', minWidth: 140 }}
                 value={capModelId}
                 onChange={(e) => setCapModelId(e.target.value)}
-                data-testid="capacity-model"
+                data-testid="capacity-model-select"
                 aria-label="选择模型"
               >
                 {modelOptions.length === 0 && <option value="">暂无模型</option>}
@@ -935,6 +933,7 @@ export default function OverviewPage({ navigate, query }: PageProps) {
               {activeAlerts.slice(0, 3).map((a) => {
                 const levelLabel = a.level === 'critical' ? '严重' : a.level === 'warning' ? '警告' : '提示';
                 const levelTone = a.level === 'critical' ? 'err' : a.level === 'warning' ? 'warn' : 'info';
+                const impact = computeAlertImpact(state, a);
                 return (
                   <div
                     className="v3x-alert-row"
@@ -945,7 +944,10 @@ export default function OverviewPage({ navigate, query }: PageProps) {
                     <div className="v3x-alert-main">
                       <div className="v3x-alert-title">{a.title}</div>
                       <div className="v3x-alert-desc">{a.desc}</div>
-                      <div className="v3x-alert-excerpt">对象：{a.resourceType} {a.resourceId} · {formatShDateTime(a.createdAt)}</div>
+                      <div className="v3x-alert-excerpt">
+                        对象：{a.resourceType} {a.resourceId} · {formatShDateTime(a.createdAt)}
+                        {impact.affectedDepts.length > 0 ? ` · 受影响部门：${impact.affectedDepts.join('、')}` : ''}
+                      </div>
                     </div>
                     <div className="v3x-alert-side">
                       <Tag tone={levelTone}>{levelLabel}</Tag>
