@@ -236,20 +236,21 @@ type SubstituteInput struct {
 	Machine        string `json:"machine"`
 	Confirmed      bool   `json:"confirmed"`                // 计划员显式确认替代
 	Certified      bool   `json:"certified"`                // 目标配方测试通过（机型认证）
-	RecomputedDate string `json:"recomputedDate,omitempty"` // 认证后重算交期
-	RecomputedCost string `json:"recomputedCost,omitempty"` // 认证后重算成本
+	RecomputedDate string `json:"recomputedDate,omitempty"` // 兼容旧请求
+	RecomputedCost string `json:"recomputedCost,omitempty"` // 兼容旧请求
 	Reason         string `json:"reason"`
 }
 
 // SubstituteResult reports how a substitute machine was handled.
 type SubstituteResult struct {
-	DeliveryID     string `json:"deliveryId"`
-	Machine        string `json:"machine"`
-	Disposition    string `json:"disposition"` // not_confirmed|trial_only|certified_recomputed
-	Replaced       bool   `json:"replaced"`
-	TrialOnly      bool   `json:"trialOnly"`
-	RecomputedDate string `json:"recomputedDate,omitempty"`
-	RecomputedCost string `json:"recomputedCost,omitempty"`
+	DeliveryID      string `json:"deliveryId"`
+	Machine         string `json:"machine"`
+	Disposition     string `json:"disposition"` // not_confirmed|trial_only|certified_recomputed
+	Replaced        bool   `json:"replaced"`
+	TrialOnly       bool   `json:"trialOnly"`
+	RecomputedDate  string `json:"recomputedDate,omitempty"`
+	RecomputedCost  string `json:"recomputedCost,omitempty"`  // 元/月：批次总租价
+	MonthlyCardRate string `json:"monthlyCardRate,omitempty"` // 元/卡/月
 }
 
 // HandleSubstitute applies the V21-04 B rule: an unconfirmed substitute is not
@@ -282,16 +283,24 @@ func (s *Service) HandleSubstitute(ctx context.Context, op Operation, subject st
 			s.appendChange(st, "delivery", d.ID, subject, in.Reason, "", d.Revision, d.Revision, at)
 			return result(200, out)
 		}
-		// 认证后重算交期和成本。
+		before := *d
+		evidence, err := s.recomputeSubstitute(ctx, before, in.Machine, at, &out)
+		if err != nil {
+			return Result{}, err
+		}
 		out.Disposition = "certified_recomputed"
 		out.Replaced = true
-		out.RecomputedDate = in.RecomputedDate
-		out.RecomputedCost = in.RecomputedCost
 		d.Machine = in.Machine
 		d.Revision++
 		d.UpdatedAt = nowRFC3339(at)
 		d.ActorID = subject
-		s.appendChange(st, "delivery", d.ID, subject, in.Reason, "", d.Revision-1, d.Revision, at)
+		s.appendChange(st, "delivery", d.ID, subject, in.Reason, "", before.Revision, d.Revision, at)
+		s.appendEvent(st, "SubstituteRecomputed", d.FactoryID, d.ID, d.Revision, map[string]any{
+			"demandId": d.DemandID, "beforeMachine": before.Machine, "machine": d.Machine,
+			"offerId": evidence.OfferID, "qaVersion": evidence.QAVersion,
+			"earliestDelivery": out.RecomputedDate, "monthlyCardRate": out.MonthlyCardRate,
+			"monthlyCost": out.RecomputedCost,
+		}, at)
 		return result(200, out)
 	})
 	if err != nil {

@@ -80,6 +80,9 @@ func pointFromSupply(st *domain.M2State, m1 domain.M1State, l domain.CapacityLed
 		w.CommittedInputTps, w.CommittedOutputTps = l.CommittedInputTps, l.CommittedOutputTps
 		p.AuthoritativeNote = "当前时窗无核定容量快照，数值为历史台账展示值，不可售"
 	}
+	if !w.Eligible {
+		w.CommittedInputTps, w.CommittedOutputTps = 0, 0
+	}
 	w.LockedInputTps = l.ReservedInputTps
 	w.LockedOutputTps = l.ReservedOutputTps
 	oin, oout := overlapLocked(st, l.LineID, l.WindowStart, l.WindowEnd, "")
@@ -297,6 +300,12 @@ func (s *Service) handleListSupply(w http.ResponseWriter, r *http.Request) {
 
 func withBudgetLabel(p ledgerPoint, lineID string, s *Service) ledgerPoint {
 	p.BottleneckBudgetID, _ = s.BottleneckBudgetOf(lineID)
+	if id := s.missingBudgetOf[lineID]; id != "" {
+		p.Eligible = false
+		p.Authoritative = false
+		p.AuthoritativeNote = "共享瓶颈预算未声明: " + id
+		p.SellableInputTps, p.SellableOutputTps = 0, 0
+	}
 	return p
 }
 
@@ -325,6 +334,10 @@ func RejectionDetails(rej *LockRejection) map[string]any {
 	details := map[string]any{}
 	if rej.Conflict != nil {
 		details = conflictDetails(rej.Conflict)
+	}
+	if rej.MissingBottleneckBudgetID != "" {
+		details["reason"] = rej.Reason
+		details["bottleneckId"] = rej.MissingBottleneckBudgetID
 	}
 	if rej.SupplyID != "" {
 		details["supplyId"] = rej.SupplyID

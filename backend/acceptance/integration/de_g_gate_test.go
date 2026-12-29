@@ -155,7 +155,7 @@ func TestIntegrationSharedBottleneckFromDSupplyClosure(t *testing.T) {
 	e := newIEnv(t, planning.WithBottleneckGroups(budgets, pgroups))
 	seedSharedBottleneck(t, e)
 
-	e.lockUnits("ln-x", "si-1", iW0, iW1, 7, nil)
+	res := e.lockUnits("ln-x", "si-1", iW0, iW1, 7, nil)
 	// Y alone still has 10 units free, but 7 + 4 exceeds the shared budget.
 	err := e.lockUnitsWant("ln-y", "si-2", iW0, iW1, 4, http.StatusUnprocessableEntity, "CAPACITY_CONFLICT", nil)
 	if err.Details["shortfall"] == nil {
@@ -168,6 +168,11 @@ func TestIntegrationSharedBottleneckFromDSupplyClosure(t *testing.T) {
 	if _, l, _, _ := totals(e.ledgers()); l != [2]int64{50000, 10000} {
 		t.Fatalf("jointly locked = %v, want the full 10-unit budget 50000/10000", l)
 	}
+	e.lockUnitsWant("ln-y", "si-3", iW0, iW1, 1, http.StatusUnprocessableEntity, "CAPACITY_CONFLICT", nil)
+	if rec := e.release(res); rec.Code != http.StatusOK {
+		t.Fatalf("release shared budget: %d %s", rec.Code, rec)
+	}
+	e.lockUnits("ln-y", "si-3", iW0, iW1, 7, nil)
 }
 
 // TestIntegrationSharedBottleneckUntargeted proves a single request placed across
@@ -203,7 +208,9 @@ func TestIntegrationDFaultStaleNotEligibleAndRelease(t *testing.T) {
 	if !eligible {
 		t.Fatal("ln-a must be eligible before the D fault")
 	}
-	rA := e.lockUnits("ln-a", "si-a1", iW0, iW1, 5, map[string]any{"supplyVersion": v0})
+	active := e.signedContract("fault-active", 5)
+	e.activate(active, "ln-a", v0, http.StatusOK, "")
+	rA := e.state().Reservations[0]
 
 	// D fault: disable eligibility for the stable supply id (line id in phase E).
 	dis := e.dPost("/api/v2/supply-eligibility/ln-a/disable", map[string]any{"reason": "node fault"})
@@ -225,6 +232,13 @@ func TestIntegrationDFaultStaleNotEligibleAndRelease(t *testing.T) {
 		t.Fatalf("a D disable must bump the qualified supply version: %q == %q", v1, v0)
 	}
 
+	points := e.ledgers()
+	if len(points) != 1 || points[0].CommittedIn != 0 || points[0].CommittedOut != 0 ||
+		points[0].SellableIn != 0 || points[0].SellableOut != 0 ||
+		points[0].GapIn != 5*iUnitIn || points[0].GapOut != 5*iUnitOut {
+		t.Fatalf("disabled supply must report the retained lock as a gap: %+v", points)
+	}
+
 	// Old preview Reserve is refused (stale version), and an unversioned lock on
 	// the disabled supply is refused NOT_ELIGIBLE.
 	e.lockUnitsWant("ln-a", "si-a2", iW0, iW1, 1, http.StatusConflict, "SUPPLY_VERSION_STALE", map[string]any{"supplyVersion": v0})
@@ -242,7 +256,10 @@ func TestIntegrationDFaultStaleNotEligibleAndRelease(t *testing.T) {
 		t.Fatalf("refused activation changed the contract: %s", st)
 	}
 
-	// The old lock is kept untouched.
+	// The old contract and lock are kept untouched.
+	if got := e.contractStatus(active); got != "active" {
+		t.Fatalf("fault changed the active contract: %s", got)
+	}
 	st := e.state()
 	if len(st.Reservations) != 1 || st.Reservations[0].Status != "locked" || st.Reservations[0].WindowStart != iW0 || st.Reservations[0].WindowEnd != iW1 {
 		t.Fatalf("refused commits must keep the old lock: %+v", st.Reservations)
@@ -450,4 +467,50 @@ func containsStr(xs []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestIntegrationSharedBottleneckMissingBudget(t *testing.T) {
+	e := newIEnv(t, planning.WithBottleneckGroups(nil, []planning.BottleneckGroup{
+		{BottleneckID: "kv-north", SupplyIDs: []string{"ln-x", "ln-y"}},
+		{BottleneckID: "solo", SupplyIDs: []string{"ln-z", "ln-z"}},
+	}))
+	seedIFixture(t, e,
+		[]domain.Line{iLine("ln-x", "split", "serving"), iLine("ln-y", "split", "serving"), iLine("ln-z", "split", "serving")},
+		[]iSnap{
+			{id: "cs-x", line: "ln-x", start: iW0, end: iW1, sellIn: 10 * iUnitIn, sellOut: 10 * iUnitOut},
+			{id: "cs-y", line: "ln-y", start: iW0, end: iW1, sellIn: 10 * iUnitIn, sellOut: 10 * iUnitOut},
+			{id: "cs-z", line: "ln-z", start: iW0, end: iW1, sellIn: iUnitIn, sellOut: iUnitOut},
+		})
+	for _, line := range []string{"ln-x", "ln-y"} {
+		err := e.lockUnitsWant(line, "si-1", iW0, iW1, 1, http.StatusUnprocessableEntity, "CAPACITY_CONFLICT", nil)
+		if err.Details["bottleneckId"] != "kv-north" || err.Details["reason"] == nil {
+			t.Fatalf("missing-budget details for %s: %+v", line, err.Details)
+		}
+		points := e.points("/api/v2/capacity/supply?lineId=" + line + "&windowStart=" + iW0 + "&windowEnd=" + iW1)
+		if len(points) != 1 || points[0].Authoritative || points[0].Eligible || points[0].SellableIn != 0 || points[0].SellableOut != 0 {
+			t.Fatalf("supply %s should be unsellable: %+v", line, points)
+		}
+	}
+	if len(e.state().Reservations) != 0 {
+		t.Fatal("rejected requests created reservations")
+	}
+	ct := e.signedContract("missing-budget", 1)
+	e.activate(ct, "ln-x", "", http.StatusConflict, "CAPACITY_CONFLICT")
+	if got := e.contractStatus(ct); got != "signed" {
+		t.Fatalf("failed activation must retain signed contract: %s", got)
+	}
+	res := e.lockUnits("", "si-2", iW0, iW1, 1, nil)
+	if rec := e.move(res, iW0, iW1, "ln-y", ""); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("move into a group without a budget: %d %s", rec.Code, rec)
+	}
+	ledgers := e.ledgers()
+	if len(ledgers) != 1 || ledgers[0].LineID != "ln-z" || ledgers[0].LockedIn != iUnitIn {
+		t.Fatalf("untargeted reservation must stay on independent supply: %+v", ledgers)
+	}
+	rec := e.do(http.MethodGet, "/api/v2/capacity/summary?windowStart="+iW0+"&windowEnd="+iW1, iPlanner, nil)
+	var summary iPoint
+	if err := json.Unmarshal(rec.Body, &summary); err != nil || rec.Code != http.StatusOK ||
+		summary.SellableIn != 0 || summary.SellableOut != 0 {
+		t.Fatalf("summary must exclude supply with missing budgets: %d %s (%v)", rec.Code, rec, err)
+	}
 }

@@ -23,11 +23,12 @@ type Authorizer interface {
 // a self-contained Store; the HTTP surface and the acceptance suite both drive it
 // through the exported methods below.
 type Service struct {
-	store   *Store
-	authz   Authorizer
-	clock   func() time.Time
-	simText string // environment marker (03-pages §2 常驻标识)
-	subject SubjectResolver
+	store              *Store
+	authz              Authorizer
+	clock              func() time.Time
+	simText            string // environment marker (03-pages §2 常驻标识)
+	subject            SubjectResolver
+	substituteEvidence SubstituteEvidenceResolver
 }
 
 // Option customizes a Service.

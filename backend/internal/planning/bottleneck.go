@@ -1,6 +1,10 @@
 package planning
 
-import "token-factory/internal/v21"
+import (
+	"sort"
+
+	"token-factory/internal/v21"
+)
 
 // BottleneckBudget is a capacity ceiling shared by several independent supplies
 // (different stable supplyIds), e.g. two production lines behind one KV-transfer
@@ -25,9 +29,8 @@ type BottleneckGroup struct {
 
 // WithBottleneckGroups declares shared bottleneck budgets from resolved groups:
 // budgets maps a bottleneck id to its ceiling; groups carries the membership
-// (which supplies share each bottleneck). A group without a declared ceiling is
-// ignored. This is the minimal D→E adapter for C3 shared-bottleneck accounting
-// (显式共同核算/统一扣减).
+// (which supplies share each bottleneck). A shared group without a ceiling
+// blocks new locks until a budget is declared.
 func WithBottleneckGroups(budgets map[string]BottleneckBudget, groups []BottleneckGroup) Option {
 	members := map[string][]string{}
 	for _, g := range groups {
@@ -46,9 +49,29 @@ func WithBottleneckBudgets(budgets map[string]BottleneckBudget, members map[stri
 			s.budgets[id] = b
 		}
 		s.budgetOf = map[string]string{}
-		for id, lines := range members {
-			for _, ln := range lines {
-				s.budgetOf[ln] = id
+		s.missingBudgetOf = map[string]string{}
+		ids := make([]string, 0, len(members))
+		for id := range members {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			if id == "" {
+				continue
+			}
+			distinct := map[string]struct{}{}
+			for _, line := range members[id] {
+				if line != "" {
+					distinct[line] = struct{}{}
+				}
+			}
+			_, declared := budgets[id]
+			for line := range distinct {
+				if declared {
+					s.budgetOf[line] = id
+				} else if len(distinct) >= 2 {
+					s.missingBudgetOf[line] = id
+				}
 			}
 		}
 	}

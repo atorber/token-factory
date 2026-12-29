@@ -45,6 +45,7 @@ func (s *Service) handleCapacitySummary(w http.ResponseWriter, r *http.Request) 
 	m1 = s.readM1()
 
 	summary := capacitySummary{WindowStart: ws, WindowEnd: we, BySupply: []ledgerPoint{}}
+	var comparableIn, comparableOut int64
 	for _, ln := range m1.Lines {
 		sup := s.deriveWriteSupply(&m2, m1, ln.ID, ws, we)
 		if sup.window.Feasible == nil && !supplyHoldsLocks(&m2, ln.ID, ws, we) {
@@ -57,13 +58,17 @@ func (s *Service) handleCapacitySummary(w http.ResponseWriter, r *http.Request) 
 			p.SellableInputTps, p.SellableOutputTps = 0, 0
 		}
 		summary.BySupply = append(summary.BySupply, p)
+		if s.missingBudgetOf[ln.ID] == "" {
+			comparableIn += p.CommittedInputTps - p.LockedInputTps
+			comparableOut += p.CommittedOutputTps - p.LockedOutputTps
+		}
 		summary.CommittedIn += p.CommittedInputTps
 		summary.CommittedOut += p.CommittedOutputTps
 		summary.LockedIn += p.LockedInputTps
 		summary.LockedOut += p.LockedOutputTps
 	}
-	summary.SellableIn = max0(summary.CommittedIn - summary.LockedIn)
-	summary.SellableOut = max0(summary.CommittedOut - summary.LockedOut)
+	summary.SellableIn = max0(comparableIn)
+	summary.SellableOut = max0(comparableOut)
 	summary.GapIn = max0(summary.LockedIn - summary.CommittedIn)
 	summary.GapOut = max0(summary.LockedOut - summary.CommittedOut)
 	writeJSON(w, http.StatusOK, summary)

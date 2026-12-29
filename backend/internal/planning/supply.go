@@ -137,6 +137,10 @@ func (s *Service) deriveWriteSupply(st *domain.M2State, m1 domain.M1State, lineI
 			}
 		}
 	}
+	if !sup.window.Eligible {
+		sup.window.CommittedInputTps = 0
+		sup.window.CommittedOutputTps = 0
+	}
 	return sup
 }
 
@@ -205,11 +209,12 @@ func supplyVersion(m1 domain.M1State, st *domain.M2State, lineID, ws, we string)
 // (A-CONTRACTS §2.4). Conflict is set only for CAPACITY_CONFLICT; SupplyID and
 // SupplyVersion identify the current supply the caller must re-preview against.
 type LockRejection struct {
-	Code          string
-	Reason        string
-	Conflict      *platform.CapacityConflict
-	SupplyID      string
-	SupplyVersion string
+	Code                      string
+	Reason                    string
+	Conflict                  *platform.CapacityConflict
+	SupplyID                  string
+	SupplyVersion             string
+	MissingBottleneckBudgetID string
 }
 
 func (r *LockRejection) Error() string { return r.Reason }

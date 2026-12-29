@@ -310,6 +310,13 @@ func TestDeliveryAcceptDedupPartialAndMismatch(t *testing.T) {
 
 func TestSubstituteMachine(t *testing.T) {
 	svc, _, ga := svcWithR24(t)
+	WithSubstituteEvidence(func(context.Context, NodeDelivery, string) (SubstituteEvidence, error) {
+		return SubstituteEvidence{
+			OfferID: "offer-b200", QAVersion: "qa-1", Certified: true,
+			CardsAvailable: 8, CertifiedCards: 8, MonthlyCardRate: "125.25",
+			AvailableAt: FixtureClock()().AddDate(0, 0, 2), LeadTimeDays: 3,
+		}, nil
+	})(svc)
 	const subject = "u-ops"
 	grantFactoryOps(ga, subject)
 	d, err := svc.RegisterNodeDelivery(ctx(), testOp("d1"), subject, NodeDeliveryInput{
@@ -335,7 +342,7 @@ func TestSubstituteMachine(t *testing.T) {
 		DeliveryID: d.ID, Machine: "B200-8", Confirmed: true, Certified: true,
 		RecomputedDate: "2027-02-01T00:00:00Z", RecomputedCost: "1200.00",
 	})
-	if err != nil || !r3.Replaced || r3.Disposition != "certified_recomputed" || r3.RecomputedDate == "" || r3.RecomputedCost == "" {
+	if err != nil || !r3.Replaced || r3.Disposition != "certified_recomputed" || r3.RecomputedDate != "2026-12-31T00:00:00Z" || r3.RecomputedCost != "1002.00" {
 		t.Fatalf("certified: %+v err=%v", r3, err)
 	}
 }

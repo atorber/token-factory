@@ -3,7 +3,13 @@
 package b
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"token-factory/internal/inventory"
@@ -290,11 +296,47 @@ func TestV21_03_DeliveryDuplicatesAndPartialAccept(t *testing.T) {
 // V21-04 (B part): 计划外替代机型到货 → 未确认不替换，未认证只进试租组，认证后
 // 重算交期和成本.
 func TestV21_04_B_SubstituteMachine(t *testing.T) {
-	s := newStack(t, inventory.SeedR24())
+	var certified atomic.Bool
+	s := newStack(t, inventory.SeedR24(), inventory.WithSubstituteEvidence(
+		func(_ context.Context, d inventory.NodeDelivery, machine string) (inventory.SubstituteEvidence, error) {
+			return inventory.SubstituteEvidence{
+				OfferID: "offer-b200", QAVersion: "qa-b200", Certified: certified.Load() && machine == "B200-8",
+				CardsAvailable: 8, CertifiedCards: 8, MonthlyCardRate: "125.25",
+				AvailableAt: inventory.FixtureClock()().AddDate(0, 0, 4), LeadTimeDays: 3,
+			}, nil
+		}))
 	const ops = "u-ops"
 	grantFactoryOps(s.authz, ops, inventory.FixtureFactoryID)
 
-	rec := s.do(t, http.MethodPost, "/api/v2/deliveries", ops, "dlv-sub", map[string]any{
+	server := httptest.NewServer(s.mux)
+	t.Cleanup(server.Close)
+	post := func(path, key string, body map[string]any) *httptest.ResponseRecorder {
+		t.Helper()
+		payload, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequestWithContext(ctx(), http.MethodPost, server.URL+path, bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Test-Subject", ops)
+		req.Header.Set("Idempotency-Key", key)
+		res, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		rec := httptest.NewRecorder()
+		rec.WriteHeader(res.StatusCode)
+		if _, err := io.Copy(rec, res.Body); err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+
+	rec := post("/api/v2/deliveries", "dlv-sub", map[string]any{
 		"factoryId": inventory.FixtureFactoryID, "externalId": "EXT-SUB", "providerId": "prov-r24",
 		"centerId": inventory.FixtureCenterID, "machine": "H800-8", "totalCards": 8,
 	})
@@ -305,7 +347,7 @@ func TestV21_04_B_SubstituteMachine(t *testing.T) {
 	decode(t, rec, &dlv)
 
 	// Unconfirmed -> not replaced.
-	rec = s.do(t, http.MethodPost, "/api/v2/substitutes", ops, "sub-1", map[string]any{
+	rec = post("/api/v2/substitutes", "sub-1", map[string]any{
 		"deliveryId": dlv.ID, "machine": "B200-8", "confirmed": false,
 	})
 	var r1 inventory.SubstituteResult
@@ -314,7 +356,7 @@ func TestV21_04_B_SubstituteMachine(t *testing.T) {
 		t.Fatalf("unconfirmed substitute must not replace: %+v", r1)
 	}
 	// Confirmed, uncertified -> trial-only.
-	rec = s.do(t, http.MethodPost, "/api/v2/substitutes", ops, "sub-2", map[string]any{
+	rec = post("/api/v2/substitutes", "sub-2", map[string]any{
 		"deliveryId": dlv.ID, "machine": "B200-8", "confirmed": true, "certified": false,
 	})
 	var r2 inventory.SubstituteResult
@@ -322,16 +364,34 @@ func TestV21_04_B_SubstituteMachine(t *testing.T) {
 	if r2.Replaced || !r2.TrialOnly || r2.Disposition != "trial_only" {
 		t.Fatalf("uncertified substitute must be trial-only: %+v", r2)
 	}
+	// A client claim cannot override a failed QA certification.
+	rec = post("/api/v2/substitutes", "sub-rejected", map[string]any{
+		"deliveryId": dlv.ID, "machine": "B200-8", "confirmed": true, "certified": true,
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("failed certification: %d %s", rec.Code, rec.Body.String())
+	}
 	// Certified -> recompute date + cost and replace.
-	rec = s.do(t, http.MethodPost, "/api/v2/substitutes", ops, "sub-3", map[string]any{
+	certified.Store(true)
+	rec = post("/api/v2/substitutes", "sub-3", map[string]any{
 		"deliveryId": dlv.ID, "machine": "B200-8", "confirmed": true, "certified": true,
 		"recomputedDate": "2027-02-01T00:00:00Z", "recomputedCost": "1200.00",
 	})
 	var r3 inventory.SubstituteResult
 	decode(t, rec, &r3)
-	if !r3.Replaced || r3.Disposition != "certified_recomputed" || r3.RecomputedDate == "" || r3.RecomputedCost != "1200.00" {
+	if !r3.Replaced || r3.Disposition != "certified_recomputed" || r3.RecomputedDate != "2027-01-01T00:00:00Z" || r3.RecomputedCost != "1002.00" {
 		t.Fatalf("certified substitute must recompute date/cost: %+v", r3)
 	}
+	s.store.Read(func(st *inventory.State) {
+		for _, event := range st.Events {
+			if event.Type == "SubstituteRecomputed" && event.AggregateID == dlv.ID &&
+				event.Payload["beforeMachine"] == "H800-8" && event.Payload["machine"] == "B200-8" &&
+				event.Payload["monthlyCost"] == "1002.00" {
+				return
+			}
+		}
+		t.Error("missing substitute recomputation event")
+	})
 }
 
 // V21-20 (B part): 退租回执超时、重复到达 → 待核对期间不复用，回执只生效一次，
