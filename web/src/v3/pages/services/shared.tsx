@@ -1,11 +1,10 @@
 import React from 'react';
 import { Tag } from '../../shell/ui';
 import type {
-  AppRecord, GrantRecord, GuaranteeRecord, LineRecord, PolicyType, RequestRecord,
+  GrantRecord, GuaranteeRecord, LineRecord, PolicyType, RequestRecord,
   RoutingPolicy, ServiceRecord, V3State,
 } from '../../mock';
 import { formatShDateTime, formatShDate, parseMs, toShDay } from '../../mock';
-import type { Identity } from '../../mock';
 
 export type Tone = 'ok' | 'err' | 'warn' | 'info' | 'brand' | 'ghost';
 
@@ -48,17 +47,6 @@ export function serviceStatusLabel(status: string): string {
   if (status === 'enabled') return '已启用';
   if (status === 'disabled') return '已停用';
   if (status === 'draft') return '草稿';
-  return status;
-}
-
-export function appStatusLabel(status: string): string {
-  return status === 'enabled' ? '已启用' : '已停用';
-}
-
-export function keyStatusLabel(status: string): string {
-  if (status === 'active') return '启用中';
-  if (status === 'disabled') return '已禁用';
-  if (status === 'rotated') return '已轮换';
   return status;
 }
 
@@ -125,15 +113,6 @@ export function todayOf(state: V3State): string {
   return toShDay(parseMs(state.clock));
 }
 
-export function appName(state: V3State, appId: string): string {
-  const a = state.apps.find((x) => x.id === appId);
-  return a ? `${a.id} ${a.name}` : appId;
-}
-
-export function appShortName(state: V3State, appId: string): string {
-  return state.apps.find((x) => x.id === appId)?.name || appId;
-}
-
 export function serviceShortName(state: V3State, serviceId: string): string {
   const s = state.services.find((x) => x.id === serviceId);
   return s ? `${s.id} ${s.callId}` : serviceId;
@@ -150,10 +129,6 @@ export function findActiveGuarantee(state: V3State, grant: GrantRecord): Guarant
 
 export function findGrantGuarantees(state: V3State, grant: GrantRecord): GuaranteeRecord[] {
   return state.guarantees.filter((g) => g.grantId === grant.id);
-}
-
-export function maskKey(prefix: string, tail: string): string {
-  return `${prefix}-••••-${tail}`;
 }
 
 export function copyText(text: string): Promise<boolean> {
@@ -198,8 +173,29 @@ export function lineBindCheck(state: V3State, svc: Pick<ServiceRecord, 'id' | 'm
   return { ok: true, reason: '可绑定' };
 }
 
-export function apiKeyTailText(k: AppRecord['keys'][number]): string {
-  return maskKey(k.prefix, k.tail);
+/** 产线关联配方的推理镜像与框架信息（只读展示）。 */
+export function lineImageInfo(state: V3State, line: Pick<LineRecord, 'recipeId'>): { imageId: string; imageName: string; engine: string; engineVersion: string; runtime: string; runtimeVersion: string } {
+  const recipe = state.recipes.find((r) => r.id === line.recipeId);
+  const iv = recipe?.imageVersionId
+    ? (state.imageVersions || []).find((x) => x.id === recipe.imageVersionId)
+    : undefined;
+  return {
+    imageId: iv?.id || recipe?.imageVersionId || '—',
+    imageName: iv?.name || '',
+    engine: iv?.engine || recipe?.engine || '—',
+    engineVersion: iv?.engineVersion || recipe?.engineVersion || '',
+    runtime: iv?.runtime || recipe?.runtime || '—',
+    runtimeVersion: iv?.runtimeVersion || recipe?.runtimeVersion || '',
+  };
+}
+
+/** 服务首条绑定产线（无则按服务模型版本匹配任一配方）的镜像/推理框架信息。 */
+export function serviceImageInfo(state: V3State, svc: ServiceRecord): { imageId: string; imageName: string; engine: string; engineVersion: string; runtime: string; runtimeVersion: string } | null {
+  const line = svc.lineIds.map((id) => state.lines.find((l) => l.id === id)).find(Boolean);
+  if (line) return lineImageInfo(state, line);
+  const recipe = state.recipes.find((r) => r.modelId === svc.modelId && r.versionId === svc.versionId && r.imageVersionId);
+  if (!recipe) return null;
+  return lineImageInfo(state, { recipeId: recipe.id });
 }
 
 export function Field({
@@ -216,11 +212,6 @@ export function Field({
       {error && <div className="v3-error-text">{error}</div>}
     </div>
   );
-}
-
-export function ScaleTag({ identity, children }: { identity: Identity; children?: React.ReactNode }) {
-  if (identity !== 'appowner') return null;
-  return <Tag tone="info">应用负责人只读视图</Tag>;
 }
 
 export function Divider() {

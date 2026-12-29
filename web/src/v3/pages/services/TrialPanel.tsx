@@ -1,21 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useV3Store } from '../../mock';
+import { useV3Store, deptOfGrant } from '../../mock';
 import type { RequestRecord } from '../../mock';
-import { filterAppsForIdentity, filterServicesForIdentity, authorizedServiceIds } from '../../permissions';
+import { filterServicesForIdentity } from '../../permissions';
 import { AlertBar, EmptyState, LoadingButton, Tag } from '../../shell/ui';
 import { Icon } from '../../components/Icon';
 import { fmtInt, fmtMs, fmtPercent } from '../../format';
 import {
-  POLICY_LABELS, copyText, fmtDateTime, keyStatusLabel, lineChipLabel,
+  POLICY_LABELS, copyText, fmtDateTime, lineChipLabel,
   Field, requestStatusMeta, serviceModelShort,
 } from './shared';
 
 interface TrialSubmission {
-  appId: string;
   serviceId: string;
   requestNo: string;
   prompt: string;
-  keyValue?: string;
+  dept: string;
   inputTokens: number;
   hitTokens: number;
   outputTokens: number;
@@ -44,38 +43,26 @@ function buildChunks(req: RequestRecord): string[] {
 }
 
 export interface TrialPanelProps {
-  /** 固定应用（P13 应用详情）；不传时可在当前身份可见应用中选择（P12）。 */
-  fixedAppId?: string;
   /** 默认选中的服务（P12 当前服务）。 */
   defaultServiceId?: string;
   navigate: (path: string, opts?: { replace?: boolean }) => void;
   notify: (msg: string, tone?: 'ok' | 'err' | 'warn' | '') => void;
 }
 
-export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: TrialPanelProps) {
-  const { state, identity, actions, selectors } = useV3Store();
+export function TrialPanel({ defaultServiceId, navigate, notify }: TrialPanelProps) {
+  const { state, identity, identityInfo, actions } = useV3Store();
 
-  const appsVisible = filterAppsForIdentity(state, identity, state.apps);
-  const apps = fixedAppId ? appsVisible.filter((a) => a.id === fixedAppId) : appsVisible;
-  const servicesAllowed = filterServicesForIdentity(state, identity, state.services);
-  let svcOptions = servicesAllowed;
-  if (fixedAppId) {
-    const authorized = authorizedServiceIds(state, fixedAppId);
-    svcOptions = servicesAllowed.filter((s) => authorized.includes(s.id));
-  }
-  const appKey = apps.map((a) => a.id).join(',');
+  const svcOptions = filterServicesForIdentity(state, identity, state.services);
   const svcKey = svcOptions.map((s) => s.id).join(',');
-
-  const pickInitialApp = () => fixedAppId || apps[0]?.id || '';
   const pickInitialService = () => {
     if (defaultServiceId && svcOptions.some((s) => s.id === defaultServiceId)) return defaultServiceId;
     return svcOptions[0]?.id || '';
   };
+  const pickInitialDept = () => (identity === 'appowner' ? (identityInfo.dept || '客服部') : '');
 
-  const [appId, setAppId] = useState<string>(pickInitialApp);
   const [serviceId, setServiceId] = useState<string>(pickInitialService);
+  const [dept, setDept] = useState<string>(pickInitialDept);
   const [prompt, setPrompt] = useState<string>(state.formExamples.prompt || '');
-  const [keyChoice, setKeyChoice] = useState<string>('auto');
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [streamText, setStreamText] = useState('');
@@ -94,29 +81,24 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
   };
   useEffect(() => () => clearTimer(), []);
 
-  // 固定应用变化 / 可见范围变化时纠正选择
   useEffect(() => {
-    if (fixedAppId && appId !== fixedAppId) setAppId(fixedAppId);
-    else if (apps.length && !apps.some((a) => a.id === appId)) setAppId(apps[0].id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appKey, fixedAppId]);
-
-  useEffect(() => {
-    if (svcOptions.length && !svcOptions.some((s) => s.id === serviceId)) {
-      const next = defaultServiceId && svcOptions.some((s) => s.id === defaultServiceId) ? defaultServiceId : svcOptions[0].id;
-      setServiceId(next);
+    if (defaultServiceId && svcOptions.some((s) => s.id === defaultServiceId) && serviceId !== defaultServiceId) {
+      setServiceId(defaultServiceId);
+    } else if (svcOptions.length && !svcOptions.some((s) => s.id === serviceId)) {
+      setServiceId(defaultServiceId && svcOptions.some((s) => s.id === defaultServiceId) ? defaultServiceId : svcOptions[0].id);
     }
     if (!svcOptions.length && serviceId) setServiceId('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [svcKey]);
+  }, [svcKey, defaultServiceId]);
 
-  const selectedApp = state.apps.find((a) => a.id === appId);
   const selectedService = state.services.find((s) => s.id === serviceId);
-  const keys = selectedApp?.keys || [];
 
-  useEffect(() => {
-    if (keyChoice !== 'auto' && !keys.some((k) => k.id === keyChoice)) setKeyChoice('auto');
-  }, [appKey, keyChoice, keys]);
+  const deptOptions = (() => {
+    const set = new Set<string>(['平台演示']);
+    for (const g of state.grants) set.add(deptOfGrant(g, state.apps));
+    for (const d of [identityInfo.dept, '客服部', '产品部', '办公室']) if (d) set.add(d);
+    return Array.from(set).filter(Boolean);
+  })();
 
   const resetOutcome = () => {
     clearTimer();
@@ -127,17 +109,12 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
     setBusy(false);
     setSending(false);
     setLastSubmit(null);
-    setKeyChoice('auto');
   };
 
   const handleSend = async () => {
     if (busy || sending) return;
     setError('');
     setReplayNote('');
-    if (!appId) {
-      setError('请选择应用');
-      return;
-    }
     if (!serviceId) {
       setError('请选择模型服务');
       return;
@@ -146,14 +123,12 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
       setError('请输入提示词后再发送');
       return;
     }
-    const keyRec = keyChoice === 'auto' ? null : keys.find((k) => k.id === keyChoice);
     const sample = state.config.sampleRequest;
     const submission: TrialSubmission = {
-      appId,
       serviceId,
+      dept: dept.trim(),
       requestNo: makeRequestNo(),
       prompt: prompt.trim(),
-      keyValue: keyRec?.value,
       inputTokens: sample.inputTokens,
       hitTokens: sample.hitTokens,
       outputTokens: sample.outputTokens,
@@ -162,16 +137,14 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
     setOutcome(null);
     setStreamText('');
     try {
-      const res = actions.simulateCall({
-        appId: submission.appId,
+      const res = actions.onlineTrial({
         serviceId: submission.serviceId,
+        dept: submission.dept || undefined,
         requestNo: submission.requestNo,
         prompt: submission.prompt,
-        key: submission.keyValue,
         inputTokens: submission.inputTokens,
         hitTokens: submission.hitTokens,
         outputTokens: submission.outputTokens,
-        streaming: true,
       });
       if (!res.ok) {
         setError(res.error || '模拟调用失败');
@@ -216,16 +189,14 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
     setReplayNote('');
     try {
       const sub = lastSubmit;
-      const res = actions.simulateCall({
-        appId: sub.appId,
+      const res = actions.onlineTrial({
         serviceId: sub.serviceId,
+        dept: sub.dept || undefined,
         requestNo: sub.requestNo,
         prompt: sub.prompt,
-        key: sub.keyValue,
         inputTokens: sub.inputTokens,
         hitTokens: sub.hitTokens,
         outputTokens: sub.outputTokens,
-        streaming: true,
       });
       if (!res.ok) {
         setError(res.error || '重放失败');
@@ -257,14 +228,12 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
     }
   };
 
-  if (!apps.length || !svcOptions.length) {
+  if (!svcOptions.length) {
     return (
       <AlertBar tone="warn">
-        {fixedAppId
-          ? '该应用当前没有有效服务授权，无法在线体验；请联系平台运营在业务应用中授权已启用的模型服务。'
-          : identity === 'appowner'
-            ? '当前没有有效的服务授权（可能已被撤销或过期），不能在线体验；仅可查看本应用、请求与用量记录。'
-            : '当前没有可体验的模型服务，请先创建服务、绑定产线并启用。'}
+        {identity === 'appowner'
+          ? '当前没有有效的服务授权（可能已被撤销或过期），不能在线体验；仅可查看本部门请求与用量记录。'
+          : '当前没有可体验的模型服务，请先创建模型服务、绑定产线并启用。'}
       </AlertBar>
     );
   }
@@ -276,33 +245,20 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
   const ver = model?.versions.find((v) => v.id === selectedService?.versionId);
   const line = outcome?.request.lineId ? state.lines.find((l) => l.id === outcome.request.lineId) : null;
   const hitRate = outcome && outcome.request.inputTokens > 0 ? outcome.request.hitTokens / outcome.request.inputTokens : null;
+  const displayDept = outcome ? (outcome.request.dept || '平台演示') : (dept || '平台演示');
 
   return (
     <div className="svc-trial">
       <div className="svc-card svc-trial-form">
-        <div className="v3-form-grid">
-          <Field label="选择应用" help={fixedAppId ? '当前应用固定为详情对象' : identity === 'appowner' ? '仅可选择本人负责的应用' : '综合操作员可选择任意应用以验证未授权等失败原因'}>
-            <select
-              className="v3-select"
-              data-testid="trial-app-select"
-              value={appId}
-              disabled={!!fixedAppId}
-              onChange={(e) => {
-                setAppId(e.target.value);
-                resetOutcome();
-              }}
-            >
-              {apps.map((a) => (
-                <option key={a.id} value={a.id}>{a.id} · {a.name}（{a.dept}）</option>
-              ))}
-            </select>
-          </Field>
+        <AlertBar tone="info">
+          在线体验直接按模型服务调用：无需选择接入主体或填写凭据；底座按服务状态与调度策略路由，并记录请求、用量与追踪号。
+        </AlertBar>
+        <div className="v3-form-grid v3-mt-12">
           <Field
             label="选择模型服务"
             help={selectedService ? (
               <span>
                 调用标识 <code className="v3-code">{selectedService.callId}</code> · {selectedService.status === 'enabled' ? '已启用' : '未启用（调用将被拒绝）'}
-                {line ? '' : ''}
               </span>
             ) : '无可用服务'}
           >
@@ -320,24 +276,23 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
               ))}
             </select>
           </Field>
-          <Field label="API Key（可选）" full help="默认使用应用下启用中的 Key；选择已禁用/已轮换的 Key 可验证 Key 禁用失败原因。完整 Key 不在此展示。">
+          <Field label="部门（可选）" help="不选时按“平台演示”记录；部门用于请求记录与用量统计维度。">
             <select
               className="v3-select"
-              data-testid="trial-key-select"
-              value={keyChoice}
-              onChange={(e) => setKeyChoice(e.target.value)}
+              data-testid="trial-dept-select"
+              value={dept}
+              disabled={identity === 'appowner'}
+              onChange={(e) => setDept(e.target.value)}
             >
-              <option value="auto">自动选择启用中的 Key</option>
-              {keys.map((k) => (
-                <option key={k.id} value={k.id}>尾号 {k.tail} · {k.name}（{keyStatusLabel(k.status)}）</option>
-              ))}
+              <option value="">平台演示（默认）</option>
+              {deptOptions.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
           </Field>
           <Field
             label="提示词"
             required
             full
-            help={`样例请求用量：输入 ${fmtInt(sample.inputTokens)} / 命中 ${fmtInt(sample.hitTokens)} / 输出 ${fmtInt(sample.outputTokens)} Token（命中已含在输入内）。模拟响应逐段出现，发送期间按钮锁定。`}
+            help={`样例请求用量：输入 ${fmtInt(sample.inputTokens)} / 命中 ${fmtInt(sample.hitTokens)} / 输出 ${fmtInt(sample.outputTokens)} Token（命中已含在输入内；计费总 Token = 输入 + 输出 = ${fmtInt(sample.inputTokens + sample.outputTokens)}）。模拟响应逐段出现，发送期间按钮锁定。`}
           >
             <textarea
               className="v3-textarea"
@@ -354,7 +309,7 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
             className="v3-btn primary"
             data-testid="btn-send-trial"
             busy={isRunning}
-            disabled={!appId || !serviceId}
+            disabled={!serviceId}
             onClick={handleSend}
           >
             <Icon name="send" size={15} /> 发送（流式模拟）
@@ -362,6 +317,7 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
           <span className="v3-help">
             当前服务：{selectedService ? `${selectedService.id} ${selectedService.displayName}` : '—'}
             {model ? ` · ${model.name} ${ver?.version || selectedService?.versionId || ''}` : ''}
+            {' '}· 部门：{displayDept}
           </span>
         </div>
         {error && <div className="v3-mt-12" data-testid="trial-error"><AlertBar tone="err">{error}</AlertBar></div>}
@@ -371,8 +327,8 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
         <div className="svc-card v3-mt-12">
           <EmptyState
             icon="send"
-            title="在线体验（模拟）"
-            desc={<span>选择应用与已授权服务，输入提示词并发送。响应将逐段模拟流式出现，结束后展示实际产线、输入/命中/输出用量与追踪号，并写入请求记录。发送中锁定按钮，可“重放同请求号”验证去重不重复计量。</span>}
+            title="在线体验（模拟直连）"
+            desc={<span>选择服务、输入提示词并发送。响应将逐段模拟流式出现，结束后展示实际产线、输入/命中/输出用量（默认 1,000 / 700 / 200 → 1,200 Token）与追踪号，并写入请求记录。发送中锁定按钮，可“重放同请求号”验证去重不重复计量。</span>}
           />
         </div>
       )}
@@ -381,9 +337,9 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
         <div className="svc-chat v3-mt-12">
           {lastSubmit && (
             <div className="svc-chat-row user">
-              <div className="svc-chat-avatar">应用</div>
+              <div className="svc-chat-avatar">输入</div>
               <div className="svc-bubble-user">
-                <div className="svc-bubble-meta">{lastSubmit.appId} · {lastSubmit.serviceId} · 请求号 {lastSubmit.requestNo}</div>
+                <div className="svc-bubble-meta">{lastSubmit.serviceId} · 部门 {lastSubmit.dept || '平台演示'} · 请求号 {lastSubmit.requestNo}</div>
                 <div>{lastSubmit.prompt}</div>
               </div>
             </div>
@@ -437,8 +393,8 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
                     <div>{outcome.request.rejectReason || outcome.reason || '网关拒绝该请求'}</div>
                   </AlertBar>
                   <div className="svc-kv-mini">
-                    <span>鉴权</span><span>{outcome.request.authInfo || '—'}</span>
-                    <span>限流</span><span>{outcome.request.throttleInfo || '—'}</span>
+                    <span>服务</span><span>{outcome.request.serviceId} · {displayDept}</span>
+                    <span>路由依据</span><span>{outcome.request.routeBasis || '—'}</span>
                     <span>请求号</span><span className="v3-mono">{outcome.request.requestNo}</span>
                     <span>追踪号</span><span className="v3-mono">{outcome.request.traceId}</span>
                     <span>用量</span><span>无用量（拒绝事件不计入成功率分母）</span>
@@ -458,6 +414,10 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
                     <div className="svc-result-value v3-mono">{outcome.request.endpointUrl || outcome.request.endpointId || '—'}</div>
                   </div>
                   <div className="svc-result-item">
+                    <div className="svc-result-label">部门</div>
+                    <div className="svc-result-value">{displayDept}</div>
+                  </div>
+                  <div className="svc-result-item">
                     <div className="svc-result-label">输入 Token</div>
                     <div className="svc-result-value v3-num">{fmtInt(outcome.request.inputTokens)}</div>
                   </div>
@@ -470,8 +430,8 @@ export function TrialPanel({ fixedAppId, defaultServiceId, navigate, notify }: T
                     <div className="svc-result-value v3-num">{fmtInt(outcome.request.outputTokens)}</div>
                   </div>
                   <div className="svc-result-item">
-                    <div className="svc-result-label">计费总 Token</div>
-                    <div className="svc-result-value v3-num">{fmtInt(outcome.request.inputTokens + outcome.request.outputTokens)}</div>
+                    <div className="svc-result-label">计费总 Token（输入 + 输出）</div>
+                    <div className="svc-result-value v3-num">{fmtInt(outcome.request.inputTokens + outcome.request.outputTokens)} Token</div>
                   </div>
                   <div className="svc-result-item">
                     <div className="svc-result-label">追踪号</div>

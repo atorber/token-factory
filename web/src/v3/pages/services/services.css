@@ -1,4 +1,4 @@
-/* Track 4（服务）P12/P13/P14 私有样式；仅通过 pages/services/index.tsx 引入，不修改共享 styles.css */
+/* Track B（服务管理）P12/P14 私有样式；仅通过 pages/services/index.tsx 引入，不修改共享 styles.css */
 
 .svc-page .svc-list-table { min-width: 920px; }
 .svc-page .svc-list-table .v3-row-actions { flex-wrap: nowrap; }
@@ -139,7 +139,7 @@
 }
 .svc-kv-mini > span:nth-child(odd) { color: var(--v3-text-3); }
 
-/* 业务应用 / 授权 / Key */
+/* 保障与借用 / 调用说明 */
 .svc-tab-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .svc-grant-list { display: flex; flex-direction: column; gap: 12px; }
 .svc-grant-card {
