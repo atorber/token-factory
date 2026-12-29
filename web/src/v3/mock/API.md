@@ -1,8 +1,10 @@
 # V3.0 Mock 引擎 API（`web/src/v3/mock/**`）
 
-> 面向 6 个页面 Track 的稳定契约。所有状态为纯 JSON，持久化到独立命名空间 `tf.v3.mock.v1.*`（键名不变，state.version 升级为 2）；**不调用任何 `/api`、`/v1`、`/healthz` 或后端**，不需要登录，不读写旧应用 key。
+> 面向 6 个页面 Track 的稳定契约。所有状态为纯 JSON，持久化到独立命名空间 `tf.v3.mock.v1.*`（键名不变，state.version 升级为 3）；**不调用任何 `/api`、`/v1`、`/healthz` 或后端**，不需要登录，不读写旧应用 key。
 >
 > **V3 改版（去业务应用 + 推理镜像底座）要点**：业务应用 P13 退役；新业务维度为**部门 dept + 模型服务 serviceId**；新增 **P22 推理镜像**（`/models/images`），配方从“已启用且匹配机型/推理框架”的镜像版本派生推理框架与运行环境；在线体验可直接按服务调用（无需 appId/key）；旧 v1 本地 Mock 自动迁移、不强制重置。
+>
+> **V3 模型类别改版（新增模型）要点**：模型仓库统一“新增模型”，类别在表单必选；类别白名单固定 8 类（文本生成/图像生成/视频生成/语音合成/语音识别/向量嵌入/重排序/其他）。仅 `text_generation`（文本生成）可进入生产配方、QA 与在线推理投产；其他类别仅支持登记与权重版本管理。旧 v1/v2 本地 Mock 缺 `category` 的模型自动归一为 `text_generation`，不重置用户数据。
 
 ## 1. 快速开始
 
@@ -41,32 +43,33 @@ function MyPage({ navigate, notify, query }: PageProps) {
 
 | localStorage key | 内容 |
 |---|---|
-| `tf.v3.mock.v1.scenario.ops` | 日常运营场景完整状态 JSON（v1 旧快照加载时自动迁移为 v2 并写回） |
+| `tf.v3.mock.v1.scenario.ops` | 日常运营场景完整状态 JSON（v1/v2 旧快照加载时自动迁移为 v3 并写回） |
 | `tf.v3.mock.v1.scenario.fresh` | 从零建厂场景完整状态 JSON（同样自动迁移） |
 | `tf.v3.mock.v1.active` | 当前场景 `'ops'` / `'fresh'`；默认 `ops`，之后保留 |
 | `tf.v3.mock.v1.identity` | 演示身份 `'operator'` / `'appowner'`（默认 operator；内部 id 不变，文案见 §6） |
 
-- **旧 v1 本地 Mock 迁移（禁止重置）**：`store.ts` 加载 `version` 为 1 或 2 的状态：补齐缺失顶层字段 → `migrateState(parsed)` → **写回 localStorage**。解析失败/结构校验失败才回退 seed 并写入 `persistWarning`（原逻辑不变）。
+- **旧 v1/v2 本地 Mock 迁移（禁止重置）**：`store.ts` 加载 `version` 为 1、2 或 3 的状态：补齐缺失顶层字段 → `migrateState(parsed)` → **写回 localStorage**。解析失败/结构校验失败才回退 seed 并写入 `persistWarning`（原逻辑不变）。
 - **纯函数 `migrateState(raw)`**（`web/src/v3/mock/migrate.ts`，导出自 `mock/index.ts`）：不读写 localStorage、不抛业务异常、幂等；返回新对象。迁移规则：
+  0) **模型类别归一**：`models` 中缺 `category`（或非法值）的旧模型（含 M01/M02/M03 与用户自定义旧模型）一律归一为 `text_generation`，保留其余字段与全部用户数据；有合法 category 的模型保持不变；
   1) 缺少 `imageVersions` / `images` 时补齐预置镜像 IV-01 / IV-02（均已启用）；若只有 `images` 则采纳为 `imageVersions`；同步 `images` 别名；
   2) 旧配方/模板缺 `imageVersionId` 时按 `vendor/chipModel/engine`（厂商别名 NVIDIA/华为↔Ascend，忽略旧 `engineVersion`）匹配已启用镜像并回填 `imageVersionId` 及派生字段（`engine/engineVersion/runtime/runtimeVersion`）：R01/R03/R04→IV-01（vLLM 0.7.2 / CUDA 12.4），R02/R05→IV-02（MindIE 2.0.RC1 / CANN 8.0）；未知自定义配方匹配则回填，否则 `imageVersionId=null` 留空待补选，不阻断加载；
   3) 旧 `grants/guarantees/demands/requests/borrows` 缺 `dept` 时按 `appId` 映射（A01→客服部、A02→产品部、A03→办公室；未知 appId 用 apps 的 dept/名称或“未分配部门”）补齐，**保留旧 `appId` 字段**；`usageDays` 行缺 dept 同样兜底；`borrows` 补 `lenderDept/borrowerDept`；
   4) 旧 `realtimeUsage` 的 `A01` 键补 `客服部` 别名；旧 app_owner 用户 `scope.appIds` 补 `scope.depts`；
-  5) 保留所有既有对象、请求、需求、保障、时钟、开关、审计、告警、进度不变；不对旧重复 ID 做破坏性处理，仅 `syncSeq` 对齐后续新 ID 不冲突；`version → 2`；
+  5) 保留所有既有对象、请求、需求、保障、时钟、开关、审计、告警、进度不变；不对旧重复 ID 做破坏性处理，仅 `syncSeq` 对齐后续新 ID 不冲突；`version → 3`；
   6) 多场景分别迁移，幂等。旧状态 fixture 在 `selfcheck.ts` 内存构造（不写 `data/`）。
 - 每个成功动作立即持久化当前场景；重置仅重置当前场景（`resetScenario()` 回到 `createSeed(getScenario())`），不清 `active`，不影响另一场景。切换场景保留各场景进度，身份不随场景重置。
 
 ## 3. 状态结构（`types.ts` → `V3State`）
 
-顶层字段（全部纯数据），v2 变更如下：
+顶层字段（全部纯数据），v2/v3 变更如下（v3 新增 `models[].category` 与 `version: 3`）：
 
 | 字段 | 说明 |
 |---|---|
-| `version` / `scenario` / `clock` | `version: 2`（加载兼容 1）；`clock` 为 Asia/Shanghai ISO（如 `2027-01-02T08:00:00+08:00`） |
+| `version` / `scenario` / `clock` | `version: 3`（加载兼容 1/2，迁移写回 3）；`clock` 为 Asia/Shanghai ISO（如 `2027-01-02T08:00:00+08:00`） |
 | `factory` | 唯一工厂 `F01 杭州一厂`（fresh 为 `null`，建厂后生成唯一池含义） |
 | `centers` / `nodes` | 算力中心与节点（`factoryId / clusterId / groupId` 归属、租期、`hourlyRate`、健康/隔离标签、`history`） |
 | `clusters` / `groups` | 集群（同厂同型号，`status: planned/initializing/ready/failed/maintenance/destroyed`）与资源组 |
-| `models` / `recipes` / `baselines` / `recipeTemplates` | 模型含 `versions`；配方含 `source/topology/roleSpec/inference/status/baselineId`，并新增 `imageVersionId`、`runtime`、`runtimeVersion`（由镜像派生的只读运行环境）；`engine`=推理框架名、`engineVersion`=推理框架版本（仅此两字段作为框架唯一来源）；模板库 fresh 也保留（TPL-R01/R04 已绑定 IV-01） |
+| `models` / `recipes` / `baselines` / `recipeTemplates` | 模型含 `category: ModelCategory`（v3 新增，必填白名单 8 类；旧数据迁移默认 `text_generation`）、`versions`；`maxContext` 仅 `text_generation` 适用（非文本类别存 0，语义为不适用）；配方含 `source/topology/roleSpec/inference/status/baselineId`，并新增 `imageVersionId`、`runtime`、`runtimeVersion`（由镜像派生的只读运行环境）；`engine`=推理框架名、`engineVersion`=推理框架版本（仅此两字段作为框架唯一来源）；模板库 fresh 也保留（TPL-R01/R04 已绑定 IV-01） |
 | `imageVersions` / `images` | **推理镜像版本**（规范字段 `imageVersions: ImageVersion[]`；`images` 为兼容别名，动作/reconcile 自动同步）。`ImageVersion`：`id(IV-01…)/name/repoUrl/tag/version/vendor/chipModel/engine/engineVersion/runtime(CUDA/CANN)/runtimeVersion/status(draft/valid/invalid/enabled/disabled)/validationMessage?/source(preset/custom)/createdAt/updatedAt`。预置 IV-01（NVIDIA H800 vLLM 0.7.2 / CUDA 12.4）与 IV-02（华为 910B MindIE 2.0.RC1 / CANN 8.0），ops 与 fresh 均预置且 `enabled` |
 | `lines` | 产线：固定模型版本/配方版本/基线快照/集群/拓扑/节点分配/端点/`serviceId`/`pendingScale`/`failure`/`scaleHistory`。镜像停用不改写产线快照，既有运行中产线继续运行/计费/服务 |
 | `services` | 模型服务：调用标识、`modelId/versionId`、`lineIds`、`status`、`policy{type,weights,pinnedLineId,version}`、`gatewayUrl` |
@@ -133,22 +136,22 @@ function MyPage({ navigate, notify, query }: PageProps) {
 
 | Action | payload | 校验/结果 |
 |---|---|---|
-| `createModel` | `{name, provider?, params?, maxContext?, description?}` | 名称唯一；id `M0x` |
-| `addModelVersion` | `{modelId, version, weightUri, format?, sizeGb?, precision?}` | 版本唯一；`pending` 待校验 |
+| `createModel` | `{name, category, provider?, params?, maxContext?, description?}` | 名称唯一；**`category` 必填且须在 8 类白名单内**（`text_generation/image_generation/video_generation/speech_synthesis/speech_recognition/embedding/rerank/other`，缺失/非法拒绝）；`text_generation` 校验 `maxContext` 为正整数（缺省默认 32768，非法拒绝）；**非文本类别忽略 `maxContext` 存 0，不因缺少 context 失败**；id `M0x` |
+| `addModelVersion` | `{modelId, version, weightUri, format?, sizeGb?, precision?}` | 版本唯一；`pending` 待校验；所有类别共用（不被类别限制） |
 | `editModelVersion` | `{modelId, versionId, weightUri?, format?, sizeGb?, precision?}` | 被已发布配方引用时拒绝修改；改后回到 `pending` |
 | `validateModelVersion` | `{modelId, versionId}` | `ok:true` + `data:{status, message}`；`weightUnreachable` 或地址非 `mock://weights/…` 失败 |
 | `toggleModelVersion` | `{modelId, versionId, enabled}` | 被运行中产线引用时禁止停用 |
-| `createRecipeFromTemplate` | `{templateId, modelId, versionId, name?, imageVersionId?}` | 从模板 + 指定/模板镜像（须存在、已启用、匹配模板机型）派生 `engine/engineVersion/runtime/runtimeVersion/imageRef`；无匹配镜像拒绝（`NO_IMAGE`）；生成 `pending_eval` 配方（无基线） |
-| `createRecipe` | `{name, modelId, versionId, vendor?, chipModel?, imageVersionId?, engine?, engineVersion?, runtime?, runtimeVersion?, topology?, roleSpec?, inference?, description?}` | **以 `imageVersionId` 为准派生** `engine/engineVersion/runtime/runtimeVersion`（忽略客户端不一致值；仅客户端未传镜像且无自动匹配时回退旧字段）；镜像须存在、已启用、匹配机型（`vendor/chipModel`，厂商别名归一）；派生推理框架须与机型字典兼容；上下文不超模型上限；`draft`。传未启用/停用镜像拒绝并给可读原因 |
-| `copyRecipe` | `{recipeId, modelId?, versionId?, name?, imageVersionId?}` | 复制为新配方（`draft`、无基线，需独立 QA）；指定 `imageVersionId` 时须已启用且匹配源机型并派生；`null` 清除镜像与派生字段；未传则保留源镜像引用 |
-| `updateRecipe` | `{recipeId, patch}` | **仅 `draft` 配方可原地编辑**；已提交评测/已发布/已停用/被产线引用/已有基线的配方镜像引用锁定，调用返回 `INVALID_STATE/LOCKED` 并提示用 `reviseRecipe` 改版；支持切换镜像（刷新派生字段）、切换机型（清空不兼容镜像与派生字段）、清除镜像（`imageVersionId:null` 清空派生字段）；忽略客户端对派生字段的直接改写 |
-| `submitRecipeEval` | `{recipeId}` | 复核模型版本 `valid`、引擎兼容，**且复核镜像必须存在/启用/匹配机型与推理框架（`validateRecipeImage`）** → `pending_eval`；失败原因可读（“无匹配推理镜像”“镜像版本已停用，请启用或改选镜像…”“镜像与机型/引擎不匹配”） |
+| `createRecipeFromTemplate` | `{templateId, modelId, versionId, name?, imageVersionId?}` | **范围准入**：目标模型须为 `text_generation`，否则返回 `MODEL_SCOPE` 与可读原因（如“仅文本生成类模型支持生产配方、QA 与在线推理投产；当前类别「视频生成」仅支持登记与权重版本管理”）；从模板 + 指定/模板镜像（须存在、已启用、匹配模板机型）派生 `engine/engineVersion/runtime/runtimeVersion/imageRef`；无匹配镜像拒绝（`NO_IMAGE`）；生成 `pending_eval` 配方（无基线） |
+| `createRecipe` | `{name, modelId, versionId, vendor?, chipModel?, imageVersionId?, engine?, engineVersion?, runtime?, runtimeVersion?, topology?, roleSpec?, inference?, description?}` | **范围准入**：目标模型须为 `text_generation`，否则 `MODEL_SCOPE` 拒绝；**以 `imageVersionId` 为准派生** `engine/engineVersion/runtime/runtimeVersion`（忽略客户端不一致值；仅客户端未传镜像且无自动匹配时回退旧字段）；镜像须存在、已启用、匹配机型（`vendor/chipModel`，厂商别名归一）；派生推理框架须与机型字典兼容；**文本生成仍校验上下文 ≤ `model.maxContext`**；`draft`。传未启用/停用镜像拒绝并给可读原因 |
+| `copyRecipe` | `{recipeId, modelId?, versionId?, name?, imageVersionId?}` | **范围准入**：目标模型须为 `text_generation`，否则 `MODEL_SCOPE` 拒绝；复制为新配方（`draft`、无基线，需独立 QA）；指定 `imageVersionId` 时须已启用且匹配源机型并派生；`null` 清除镜像与派生字段；未传则保留源镜像引用 |
+| `updateRecipe` | `{recipeId, patch}` | **仅 `draft` 配方可原地编辑**；已提交评测/已发布/已停用/被产线引用/已有基线的配方镜像引用锁定，调用返回 `INVALID_STATE/LOCKED` 并提示用 `reviseRecipe` 改版；切换 `modelId/versionId` 时目标模型须为 `text_generation`（否则 `MODEL_SCOPE`）；支持切换镜像（刷新派生字段）、切换机型（清空不兼容镜像与派生字段）、清除镜像（`imageVersionId:null` 清空派生字段）；忽略客户端对派生字段的直接改写 |
+| `submitRecipeEval` | `{recipeId}` | **范围准入**：配方模型须为 `text_generation`（否则 `MODEL_SCOPE`）；复核模型版本 `valid`、引擎兼容，**且复核镜像必须存在/启用/匹配机型与推理框架（`validateRecipeImage`）** → `pending_eval`；失败原因可读（“无匹配推理镜像”“镜像版本已停用，请启用或改选镜像…”“镜像与机型/引擎不匹配”） |
 | `approveRecipe` | `{recipeId}` | 模拟评测通过 `pending_eval → approved` |
-| `publishRecipe` | `{recipeId}` | **复核镜像（同 submitRecipeEval）**；无有效已发布基线时拒绝；发布成功 `published` |
+| `publishRecipe` | `{recipeId}` | **范围准入（仅 text_generation）**；**复核镜像（同 submitRecipeEval）**；无有效已发布基线时拒绝；发布成功 `published` |
 | `disableRecipe` | `{recipeId}` | `disabled`，产线失去资格（可用产能扣减并说明原因） |
-| `reviseRecipe` | `{recipeId, patch?}` | **生成 `version+1` 的新配方（新 id、`draft`、无基线、需重新 QA）**；接受 `patch.imageVersionId` 并派生；未传时保留匹配新机型的原镜像引用，切换机型导致不兼容则清空镜像与派生字段；旧配方版本保留原 `imageVersionId`/基线/产线快照，运行产线不受影响 |
-| `saveBaselineDraft` | 同前 | 双维吞吐>0、命中率 0–100；测试规模与拓扑/单元一致；`draft` |
-| `publishBaseline` / `replaceBaseline` | `{baselineId}` | 同配方版本仅一组有效基线（旧基线 `replaced`）；**发布前复核配方镜像（停用/不匹配拒绝）**；自动将配方置 `published` 并更新 `baselineId` |
+| `reviseRecipe` | `{recipeId, patch?}` | **范围准入**：源/目标模型须为 `text_generation`（否则 `MODEL_SCOPE`）；**生成 `version+1` 的新配方（新 id、`draft`、无基线、需重新 QA）**；接受 `patch.imageVersionId` 并派生；未传时保留匹配新机型的原镜像引用，切换机型导致不兼容则清空镜像与派生字段；旧配方版本保留原 `imageVersionId`/基线/产线快照，运行产线不受影响 |
+| `saveBaselineDraft` | 同前 | **范围准入（仅 text_generation）**；双维吞吐>0、命中率 0–100；测试规模与拓扑/单元一致；`draft` |
+| `publishBaseline` / `replaceBaseline` | `{baselineId}` | **范围准入（仅 text_generation）**；同配方版本仅一组有效基线（旧基线 `replaced`）；**发布前复核配方镜像（停用/不匹配拒绝）**；自动将配方置 `published` 并更新 `baselineId` |
 | `disableBaseline` | `{baselineId}` | 停用有效基线 → 配方 `approved` 待新基线；已投产线保留快照 |
 
 - **历史引用锁定**：已提交评测（`pending_eval/approved`）、已发布、已被产线引用、已有基线的配方不可原地改 `imageVersionId`（`updateRecipe` 拒绝），只能用 `reviseRecipe` 生成新配方版本；旧配方版本保留原镜像引用/基线/产线快照。
@@ -171,7 +174,7 @@ function MyPage({ navigate, notify, query }: PageProps) {
 
 | Action | payload | 说明 |
 |---|---|---|
-| `createLine` | `{name?, modelId, versionId, recipeId, clusterId, topology?, assignments:[{nodeId, role?}], autoDeploy?}` | 校验配方已发布且有有效基线、**镜像存在/启用/匹配机型与推理框架**、集群就绪同厂、节点同集群/已入组/空闲/健康/租期覆盖/型号匹配、角色完整；`autoDeploy` 默认 `true`（失败时仍返回 `ok:true` 且 `data.line.status='failed'`、`data.warning`） |
+| `createLine` | `{name?, modelId, versionId, recipeId, clusterId, topology?, assignments:[{nodeId, role?}], autoDeploy?}` | **范围准入（配方模型须为 text_generation）**；校验配方已发布且有有效基线、**镜像存在/启用/匹配机型与推理框架**、集群就绪同厂、节点同集群/已入组/空闲/健康/租期覆盖/型号匹配、角色完整；`autoDeploy` 默认 `true`（失败时仍返回 `ok:true` 且 `data.line.status='failed'`、`data.warning`） |
 | `deployLine` | `{lineId}` | 草稿/清理后的新部署；复核镜像；失败产线需先清理 |
 | `cleanupFailedDeployment` | `{lineId}` | 关闭失败/扩容新增占用段（计费至清理时刻），失败产线回 `draft/stopped`，恢复原标准吞吐 |
 | `retryDeployLine` | `{lineId}` | 开关未关时拒绝；复核镜像并重新校验部署 |
@@ -205,6 +208,10 @@ function MyPage({ navigate, notify, query }: PageProps) {
 
 | Selector | 返回/说明 |
 |---|---|
+| `MODEL_CATEGORIES` / `MODEL_CATEGORY_VALUES` | 模型类别白名单（固定顺序与中文 label）：`text_generation` 文本生成、`image_generation` 图像生成、`video_generation` 视频生成、`speech_synthesis` 语音合成、`speech_recognition` 语音识别、`embedding` 向量嵌入、`rerank` 重排序、`other` 其他 |
+| `labelModelCategory(value)` / `normalizeModelCategory(value)` | 类别中文 label；归一规则：缺失/空 → `text_generation`（旧数据兼容），合法值原样，未知值 → `other` |
+| `isTextGenerationModel(model)` / `isRecipeEligibleModel(model)` | 是否文本生成类 / 是否具备进入生产配方、QA、在线推理投产资格（**仅 `category==='text_generation'`**） |
+| `MODEL_SCOPE_HINT` / `recipeScopeError(model)` | 统一范围提示“当前仅支持登记与权重版本管理；生产配方、QA 与在线推理投产仅支持文本生成类模型” / 可读拒绝原因（如“仅文本生成类模型支持生产配方、QA 与在线推理投产；当前类别「视频生成」仅支持登记与权重版本管理”） |
 | `compatibleImages(state, recipeDraftOrRecipe)` | 只返 `status==='enabled'` 且厂商/卡型/推理框架（名称+版本）匹配的镜像版本；配方草稿只给 `{vendor, chipModel}` 时返回该机型全部已启用镜像（先选机型后镜像下拉）；带 `engine/engineVersion` 再按框架过滤 |
 | `filterImageVersions(state, {q?, engine?, engineVersion?, vendor?, chipModel?, runtime?, status?})` | 镜像列表/筛选项：支持按推理框架名称/版本、厂商、具体加速卡型号、运行环境、状态与关键词（名称/repo/tag/版本/框架/状态）筛选；厂商别名归一 |
 | `imageVersionById(state, id)` | 按 id 取镜像版本或 null |
@@ -229,7 +236,7 @@ function MyPage({ navigate, notify, query }: PageProps) {
 | `nodePoolInfo` / `lineFaultInfo` / `lineEndpointHealthy` | 节点五类池状态 / 产线故障原因（不检查镜像停用）/ 端点健康 |
 | `computeAlertImpact(state, alert)` | 实时影响：`affectedDepts`（新口径，页面展示部门）、`affectedAppIds`（兼容）、服务、缺口、说明 |
 | `guideSteps(state, scenario)` | 05 两条脚本步骤（fresh 11 步：含确认推理镜像、去应用创建，在线体验直接从模型服务调用；ops 9 步：办公室/客服部口径；文案不含应用名） |
-| `searchObjects(state, q)` | 对象搜索索引：**移除 app 对象**，新增推理镜像（名称/repo/tag/版本/厂商/卡型/推理框架/运行环境/状态）；需求/请求按部门展示 |
+| `searchObjects(state, q)` | 对象搜索索引：**移除 app 对象**，新增推理镜像（名称/repo/tag/版本/厂商/卡型/推理框架/运行环境/状态）；**模型 sub 展示类别 label**（`provider · params · 文本生成`）；需求/请求按部门展示 |
 | `labelStatus` / `compareRecipes` / `previewDemandChange` / `clockDay` | 中文状态名 / 配方差异 / 变更预览 / 当前模拟日 |
 
 ## 6. 权限与路由（`permissions.ts` / `router.ts` / `nav.ts`）
@@ -265,6 +272,7 @@ function MyPage({ navigate, notify, query }: PageProps) {
   - 演示二（主体改为部门）：办公室 S01 09:00–18:00 需求 120,000/24,000、缺口 20,000/4,000；扩产 L02（AS-03）后 C=220,000/44,000、分流 5:11 / 6:11（5:6）；开通后 09:00 保障 200,000/40,000、剩余 20,000/4,000（保留原共享回退）；09:00 累计租金 4,680（部署 3,830 + 闲置 850）、S01 累计 2,390（最后一小时 310，原 260）；注入 L02 故障后 C=100,000/20,000、缺口 100,000/20,000、故障继续计费；恢复后告警可关闭；18:00 后保障 80,000/16,000、剩余 140,000/28,000。
   - 策略：按产能 9 次 = 5:4；轮询 4 次 = 2:2；加权 3:1 完整周期 = 3:1；指定产线不可用时明确失败。
   - 新请求/直连调用默认 `1000/700/200` 计 1,200 Token（输入 1000 + 输出 200，命中 700 为输入子集）、命中率 70%；重复请求号去重不重复计量。
+- **模型类别与范围准入不变量（v3）**：8 类白名单与中文 label 固定；`createModel` 必填 category；`text_generation` 的 `maxContext` 为正整数（缺省 32768）且配方仍校验 context ≤ 上限；非文本类别忽略/存 0、不因缺少 context 失败，权重版本登记/校验/启停对所有类别共用；**仅 `text_generation` 可创建/复制/改版/编辑切换配方并进入评测、基线、发布与产线投产**（`MODEL_SCOPE`）；旧 v1/v2 无 category 模型迁移为 `text_generation` 且数据保留。
 - **推理镜像不变量**：预置 IV-01/IV-02 均在 fresh/ops 中已启用；现有/模板配方全部可匹配（R01/R03/R04/T01/T04→IV-01，R02/R05→IV-02）；已启用/已发布镜像不可原地改推理框架，必须新建版本；停用不改写配方/产线，运行产线继续服务；历史配方/产线保留原镜像引用与快照。窗口/引擎匹配严格按 `vendor+chipModel+engine+engineVersion+enabled`；运行环境由镜像派生。
 - **faults 口径**：
   - `l02Fault`：L02 故障不可调度（AS-01/02 标签故障），占用继续计费；告警 `L02-FAULT`（critical）+ 处理任务 `fault_repair`；缺口按当前台账实时算；`recoverL02` 置 `recoveredAt` 并完成任务，告警此时才可关闭。
@@ -283,6 +291,7 @@ function MyPage({ navigate, notify, query }: PageProps) {
 - 壳与 UI：`web/src/v3/shell/{Sidebar,Topbar,SearchModal,DemoDrawer,ui}.tsx`、`components/Icon.tsx`、`styles.css`、`format.ts`
 - 路由/权限/契约/导航：`router.ts`、`permissions.ts`、`nav.ts`、`contract.ts`
 - Mock：`web/src/v3/mock/{types,time,depts,image-utils,seed,migrate,selectors,costing,usage,reconcile,actions-utils,actions-infra,actions-flow,actions-images,store,index,selfcheck}.ts`、`API.md`
+- 模型类别改版（v3）：`types.ts`（`ModelCategory` + `ModelRecord.category`）、`seed.ts`（M01–M03 均为 `text_generation`、`version: 3`）、`migrate.ts`（缺 category 归一 + version 3）、`store.ts`（接受 v1/v2/v3）、`selectors.ts`（`MODEL_CATEGORIES`、`labelModelCategory`、`isTextGenerationModel`、`isRecipeEligibleModel`、`recipeScopeError`、`MODEL_SCOPE_HINT`、`searchObjects` 类别 label）、`actions-infra.ts` / `actions-flow.ts`（`createModel` 类别必填与范围准入）、`pages/models/{p06,p07,p08}.tsx`（新增模型类别表单/筛选/列/范围提示；P07 下拉仅文本生成）
 - 页面 stub：`pages/{overview,compute,models,production,services,analytics,system}/index.tsx`（`pages/models/index.tsx` 含 `/models/images` P22 占位；`pages/services/index.tsx` 已移除 `/services/apps`；Track 整体替换各自目录）
 
 ## 10. 已知边界

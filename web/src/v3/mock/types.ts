@@ -113,6 +113,16 @@ export interface ResourceGroup {
   note?: string;
 }
 
+export type ModelCategory =
+  | 'text_generation'
+  | 'image_generation'
+  | 'video_generation'
+  | 'speech_synthesis'
+  | 'speech_recognition'
+  | 'embedding'
+  | 'rerank'
+  | 'other';
+
 export interface ModelVersion {
   id: string;
   version: string;
@@ -129,8 +139,11 @@ export interface ModelVersion {
 export interface ModelRecord {
   id: string;
   name: string;
+  /** 模型类别（v3 新增）；旧数据缺省迁移为 text_generation。 */
+  category: ModelCategory;
   provider: string;
   params: string;
+  /** 最大上下文（仅 text_generation 适用；非文本类别存 0 / 不适用）。 */
   maxContext: number;
   description?: string;
   createdAt: string;
@@ -692,8 +705,8 @@ export interface RouteCursor {
 }
 
 export interface V3State {
-  /** v2：去应用（部门主维度）+ 推理镜像；加载旧 v1 状态时自动迁移，不清空用户数据。 */
-  version: 1 | 2;
+  /** v3：模型类别（v2 缺省迁移为 text_generation）；加载旧 v1/v2 状态时自动迁移，不清空用户数据。 */
+  version: 1 | 2 | 3;
   scenario: ScenarioKey;
   clock: string;
   factory: Factory | null;

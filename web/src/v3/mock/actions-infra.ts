@@ -1,9 +1,11 @@
 import type {
-  ActionResult, AlertRecord, BaselineRecord, Center, Cluster, Factory, ImageVersion, ModelRecord, NodeRecord,
+  ActionResult, AlertRecord, BaselineRecord, Center, Cluster, Factory, ImageVersion, ModelCategory, ModelRecord, NodeRecord,
   RecipeRecord, RecipeTemplate, ResourceGroup, TaskRecord, V3State, GuideState,
 } from './types';
 import { ActionContext, fail, failWithAudit, nextId, ok, pushAudit } from './actions-utils';
-import { computeLedger, validateRecipeImage } from './selectors';
+import {
+  computeLedger, validateRecipeImage, MODEL_CATEGORY_VALUES, isRecipeEligibleModel, recipeScopeError,
+} from './selectors';
 import { lenderDeptOf, deptOfGuarantee } from './depts';
 import { clearImageDerived, deriveFromImage, imageMatchesChip, syncImagesAlias } from './image-utils';
 import { normalizeChipModel, normalizeVendor } from './depts';
@@ -554,20 +556,32 @@ export function deleteGroup(state: V3State, payload: { groupId: string }, ctx: A
 
 /* ==================== 模型 / 配方 / 基线 ==================== */
 
-export function createModel(state: V3State, payload: { name: string; provider?: string; params?: string; maxContext?: number; description?: string }, ctx: ActionContext): ActionResult<ModelRecord> {
+export function createModel(state: V3State, payload: { name: string; category?: ModelCategory | string; provider?: string; params?: string; maxContext?: number; description?: string }, ctx: ActionContext): ActionResult<ModelRecord> {
   const name = (payload?.name || '').trim();
   if (!name) return fail('请填写模型名称', 'VALIDATION', { actionLabel: '新增模型', objectType: 'model' });
   const existing = state.models.find((m) => m.name === name);
   if (existing) return fail(`模型「${name}」已存在（${existing.id}）`, 'DUPLICATE', { actionLabel: '新增模型', objectType: 'model', objectId: existing.id, objectName: name });
-  const maxContext = payload.maxContext !== undefined ? Number(payload.maxContext) : 32768;
-  if (!Number.isFinite(maxContext) || maxContext <= 0) return fail('最大上下文须为正整数', 'VALIDATION', { actionLabel: '新增模型', objectType: 'model', objectName: name });
+  const rawCategory = payload.category === undefined || payload.category === null ? '' : String(payload.category).trim();
+  if (!rawCategory) return fail('请选择模型类别（必填）', 'VALIDATION', { actionLabel: '新增模型', objectType: 'model', objectName: name });
+  if (!(MODEL_CATEGORY_VALUES as string[]).includes(rawCategory)) {
+    return fail(`模型类别不合法：${rawCategory}（可选：${MODEL_CATEGORY_VALUES.join(' / ')}）`, 'VALIDATION', { actionLabel: '新增模型', objectType: 'model', objectName: name });
+  }
+  const category = rawCategory as ModelCategory;
+  let maxContext = 0;
+  if (category === 'text_generation') {
+    const hasContext = payload.maxContext !== undefined && payload.maxContext !== null && String(payload.maxContext).trim() !== '';
+    maxContext = hasContext ? Number(payload.maxContext) : 32768;
+    if (!Number.isInteger(maxContext) || maxContext <= 0) {
+      return fail('最大上下文须为正整数（Token）', 'VALIDATION', { actionLabel: '新增模型', objectType: 'model', objectName: name });
+    }
+  }
   const id = nextId(state, 'model', 'M', 2);
   const model: ModelRecord = {
-    id, name, provider: (payload.provider || '').trim() || '自定义', params: (payload.params || '').trim() || '—',
+    id, name, category, provider: (payload.provider || '').trim() || '自定义', params: (payload.params || '').trim() || '—',
     maxContext, description: payload.description || '', createdAt: state.clock, versions: [],
   };
   state.models.push(model);
-  pushAudit(state, ctx, { action: 'model.create', actionLabel: '新增模型', objectType: 'model', objectId: model.id, objectName: model.name, after: { name, provider: model.provider, maxContext } });
+  pushAudit(state, ctx, { action: 'model.create', actionLabel: '新增模型', objectType: 'model', objectId: model.id, objectName: model.name, after: { name, category, provider: model.provider, maxContext: category === 'text_generation' ? maxContext : 0 } });
   return ok(model);
 }
 
@@ -653,6 +667,11 @@ export function toggleModelVersion(state: V3State, payload: { modelId: string; v
   return ok({ version: v });
 }
 
+function rejectNonTextModel(m: ModelRecord | null | undefined, actionLabel: string, objectType: string, objectId?: string, objectName?: string): ActionResult<any> | null {
+  if (!m || isRecipeEligibleModel(m)) return null;
+  return fail(recipeScopeError(m), 'MODEL_SCOPE', { actionLabel, objectType, objectId, objectName: objectName ?? m.name });
+}
+
 /* ---------- 配方（从已启用且匹配的推理镜像派生推理框架/运行环境） ---------- */
 
 function defaultInference(maxContext = 32768) {
@@ -711,6 +730,8 @@ export function createRecipeFromTemplate(state: V3State, payload: { templateId: 
   if (!tpl) return fail(`未找到预置模板 ${payload.templateId}`, 'NOT_FOUND', { actionLabel: '复制配方模板', objectType: 'recipe', objectId: payload.templateId });
   const m = state.models.find((x) => x.id === payload.modelId);
   if (!m) return fail('请选择要绑定新配方的模型', 'VALIDATION', { actionLabel: '复制配方模板', objectType: 'recipe', objectId: payload.templateId });
+  const scopeTpl = rejectNonTextModel(m, '复制配方模板', 'recipe', payload.templateId);
+  if (scopeTpl) return scopeTpl;
   const v = m.versions.find((x) => x.id === payload.versionId);
   if (!v) return fail('请选择模型版本', 'VALIDATION', { actionLabel: '复制配方模板', objectType: 'recipe', objectId: payload.templateId });
   const requestedId = payload.imageVersionId !== undefined ? payload.imageVersionId : tpl.imageVersionId;
@@ -748,6 +769,8 @@ export function createRecipe(state: V3State, payload: {
   if (!name) return fail('请填写配方名称', 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe' });
   const m = state.models.find((x) => x.id === payload.modelId);
   if (!m) return fail('请选择模型', 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
+  const scopeCreate = rejectNonTextModel(m, '新建配方', 'recipe', undefined, name);
+  if (scopeCreate) return scopeCreate;
   const v = m.versions.find((x) => x.id === payload.versionId);
   if (!v) return fail('请选择模型版本', 'VALIDATION', { actionLabel: '新建配方', objectType: 'recipe', objectName: name });
   const rawVendor = payload.vendor ? payload.vendor.trim() : '';
@@ -800,6 +823,8 @@ export function copyRecipe(state: V3State, payload: { recipeId: string; modelId?
   const versionId = payload.versionId || src.versionId;
   const m = state.models.find((x) => x.id === modelId);
   if (!m) return fail('模型不存在', 'VALIDATION', { actionLabel: '复制配方', objectType: 'recipe', objectId: src.id, objectName: src.name });
+  const scopeCopy = rejectNonTextModel(m, '复制配方', 'recipe', src.id, src.name);
+  if (scopeCopy) return scopeCopy;
   if (!m.versions.some((v) => v.id === versionId)) return fail('模型版本不存在', 'VALIDATION', { actionLabel: '复制配方', objectType: 'recipe', objectId: src.id, objectName: src.name });
   const id = nextId(state, 'recipe', 'R', 2);
   let copy: RecipeRecord = {
@@ -881,6 +906,8 @@ export function updateRecipe(state: V3State, payload: { recipeId: string; patch:
     const vid = patch.versionId ?? r.versionId;
     const m = state.models.find((x) => x.id === mid);
     if (!m || !m.versions.some((v) => v.id === vid)) return fail('模型或版本不存在', 'VALIDATION', { actionLabel: '编辑配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
+    const scopeEdit = rejectNonTextModel(m, '编辑配方', 'recipe', r.id, r.name);
+    if (scopeEdit) return scopeEdit;
     r.modelId = mid; r.versionId = vid;
   }
   if (patch.topology !== undefined) r.topology = patch.topology;
@@ -903,6 +930,8 @@ export function submitRecipeEval(state: V3State, payload: { recipeId: string }, 
   if (!r) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '提交配方评测', objectType: 'recipe', objectId: payload.recipeId });
   if (r.status === 'published') return fail('配方已发布，修改请使用“改版”生成新版本', 'INVALID_STATE', { actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name });
   if (r.status === 'disabled') return fail('配方已停用，请先复制为新配方', 'INVALID_STATE', { actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name });
+  const scopeEval = rejectNonTextModel(state.models.find((x) => x.id === r.modelId), '提交配方评测', 'recipe', r.id, r.name);
+  if (scopeEval) return scopeEval;
   const imgCheck = validateRecipeImage(state, r);
   if (!imgCheck.ok) {
     return fail(imgCheck.reason, recipeImageErrorCode(state, r), { actionLabel: '提交配方评测', objectType: 'recipe', objectId: r.id, objectName: r.name });
@@ -932,6 +961,8 @@ export function approveRecipe(state: V3State, payload: { recipeId: string }, ctx
 export function publishRecipe(state: V3State, payload: { recipeId: string }, ctx: ActionContext): ActionResult<RecipeRecord> {
   const r = state.recipes.find((x) => x.id === payload.recipeId);
   if (!r) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '发布配方', objectType: 'recipe', objectId: payload.recipeId });
+  const scopePublish = rejectNonTextModel(state.models.find((x) => x.id === r.modelId), '发布配方', 'recipe', r.id, r.name);
+  if (scopePublish) return scopePublish;
   const imgCheck = validateRecipeImage(state, r);
   if (!imgCheck.ok) {
     return fail(imgCheck.reason, recipeImageErrorCode(state, r), { actionLabel: '发布配方', objectType: 'recipe', objectId: r.id, objectName: r.name });
@@ -963,6 +994,9 @@ export function reviseRecipe(state: V3State, payload: { recipeId: string; patch?
   const src = state.recipes.find((x) => x.id === payload.recipeId);
   if (!src) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '配方改版', objectType: 'recipe', objectId: payload.recipeId });
   const patch = { ...(payload.patch || {}) };
+  const targetModel = state.models.find((x) => x.id === (patch.modelId ?? src.modelId));
+  const scopeRevise = rejectNonTextModel(targetModel, '配方改版', 'recipe', src.id, src.name);
+  if (scopeRevise) return scopeRevise;
   const targetVendorRaw = patch.vendor !== undefined ? patch.vendor : src.vendor;
   const targetChipRaw = patch.chipModel !== undefined ? patch.chipModel : src.chipModel;
   const spec = state.deviceCatalog.find((d) => normalizeVendor(d.vendor) === normalizeVendor(targetVendorRaw) && normalizeChipModel(d.model) === normalizeChipModel(targetChipRaw));
@@ -1017,6 +1051,8 @@ export function saveBaselineDraft(state: V3State, payload: {
 }, ctx: ActionContext): ActionResult<BaselineRecord> {
   const r = state.recipes.find((x) => x.id === payload.recipeId);
   if (!r) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '保存 QA 基线草稿', objectType: 'baseline' });
+  const scopeBaseSave = rejectNonTextModel(state.models.find((x) => x.id === r.modelId), '保存 QA 基线草稿', 'baseline', r.id, r.name);
+  if (scopeBaseSave) return scopeBaseSave;
   const input = Number(payload.inputThroughput);
   const output = Number(payload.outputThroughput);
   const hit = Number(payload.hitRatePct);
@@ -1070,6 +1106,8 @@ export function publishBaseline(state: V3State, payload: { baselineId: string },
   const r = state.recipes.find((x) => x.id === b.recipeId);
   if (!r) return fail('基线关联的配方不存在', 'NOT_FOUND', { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });
   if (b.recipeVersion !== r.version) return fail(`基线版本（v${b.recipeVersion}）与当前配方版本（v${r.version}）不一致，请录入新基线`, 'VERSION', { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });
+  const scopeBasePub = rejectNonTextModel(state.models.find((x) => x.id === r.modelId), '发布 QA 基线', 'baseline', b.id, b.code);
+  if (scopeBasePub) return scopeBasePub;
   if (b.qualityResult === 'fail') return fail('质量结论未通过，不能发布为有效基线；可归档后回到配方修改', 'QUALITY', { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });
   const imgCheck = validateRecipeImage(state, r);
   if (!imgCheck.ok) return fail(imgCheck.reason, recipeImageErrorCode(state, r), { actionLabel: '发布 QA 基线', objectType: 'baseline', objectId: b.id, objectName: b.code });

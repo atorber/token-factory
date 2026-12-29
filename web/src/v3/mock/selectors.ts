@@ -1,6 +1,6 @@
 import type {
   DemandEvalResult, DemandEvalWindow, DemandRecord, GuaranteeRecord, ImageVersion,
-  LineRecord, NodeRecord, PolicyType, RecipeRecord, RecipeTemplate, RoutingPolicy, V3State,
+  LineRecord, ModelCategory, ModelRecord, NodeRecord, PolicyType, RecipeRecord, RecipeTemplate, RoutingPolicy, V3State,
 } from './types';
 import { computeCostBreakdown, type CostBreakdown } from './costing';
 import { computeHourlyUsage, computeUsageForRange } from './usage';
@@ -21,6 +21,53 @@ export const STATUS_LABEL: Record<string, string> = {
 
 export function labelStatus(s: string): string {
   return STATUS_LABEL[s] || s;
+}
+
+/* ---------- 模型类别与范围准入 ---------- */
+
+/** 模型类别白名单（顺序与中文 label 固定）。 */
+export const MODEL_CATEGORIES: ReadonlyArray<{ value: ModelCategory; label: string }> = [
+  { value: 'text_generation', label: '文本生成' },
+  { value: 'image_generation', label: '图像生成' },
+  { value: 'video_generation', label: '视频生成' },
+  { value: 'speech_synthesis', label: '语音合成' },
+  { value: 'speech_recognition', label: '语音识别' },
+  { value: 'embedding', label: '向量嵌入' },
+  { value: 'rerank', label: '重排序' },
+  { value: 'other', label: '其他' },
+];
+
+export const MODEL_CATEGORY_VALUES: ModelCategory[] = MODEL_CATEGORIES.map((c) => c.value);
+
+/** 非文本生成类模型的统一范围提示。 */
+export const MODEL_SCOPE_HINT = '当前仅支持登记与权重版本管理；生产配方、QA 与在线推理投产仅支持文本生成类模型';
+
+/** 归一模型类别：缺失/空 → text_generation（旧数据兼容）；未知值 → other；合法值原样返回。 */
+export function normalizeModelCategory(value: unknown): ModelCategory {
+  if (value === undefined || value === null || value === '') return 'text_generation';
+  const v = String(value);
+  return (MODEL_CATEGORY_VALUES as string[]).includes(v) ? (v as ModelCategory) : 'other';
+}
+
+export function labelModelCategory(value: unknown): string {
+  const v = normalizeModelCategory(value);
+  return MODEL_CATEGORIES.find((c) => c.value === v)?.label || '其他';
+}
+
+/** 是否文本生成类模型（仅此类别可进入生产配方/QA/在线推理投产）。 */
+export function isTextGenerationModel(model: Pick<ModelRecord, 'category'> | null | undefined): boolean {
+  return normalizeModelCategory(model?.category) === 'text_generation';
+}
+
+/** 是否具备进入生产配方/QA/投产的资格（仅 category === 'text_generation'）。 */
+export function isRecipeEligibleModel(model: Pick<ModelRecord, 'category'> | null | undefined): boolean {
+  return isTextGenerationModel(model);
+}
+
+/** 非文本生成类模型的配方/QA/投产拒绝原因（可读）。 */
+export function recipeScopeError(model: Pick<ModelRecord, 'category'> | null | undefined): string {
+  const label = labelModelCategory(model?.category);
+  return `仅文本生成类模型支持生产配方、QA 与在线推理投产；当前类别「${label}」仅支持登记与权重版本管理`;
 }
 
 /* ---------- 推理镜像选择器 ---------- */
@@ -1180,7 +1227,7 @@ export function searchObjects(state: V3State, q: string): SearchHit[] {
   for (const n of state.nodes) add('节点', n.id, n.name, `${n.chipLabel} · ${n.ip}`, `/compute/pool?id=${n.id}`);
   for (const c of state.clusters) add('计算集群', c.id, c.name, `${c.id} · ${c.chipLabel}`, `/compute/clusters?id=${c.id}`);
   for (const g of state.groups) add('资源组', g.id, g.name, `${g.clusterId}`, `/compute/groups?id=${g.id}`);
-  for (const m of state.models) add('模型', m.id, m.name, `${m.provider} · ${m.params}`, `/models/repository?id=${m.id}`);
+  for (const m of state.models) add('模型', m.id, m.name, `${m.provider} · ${m.params} · ${labelModelCategory(m.category)}`, `/models/repository?id=${m.id}`);
   for (const r of state.recipes) add('配方', r.id, r.name, `${r.id} · ${r.chipLabel} · ${r.engine}`, `/models/recipes?id=${r.id}`);
   for (const b of state.baselines) add('QA 基线', b.id, `${b.code}`, `${b.id} · ${b.testScale.label}`, `/models/baselines?id=${b.id}`);
   for (const iv of state.imageVersions || []) {

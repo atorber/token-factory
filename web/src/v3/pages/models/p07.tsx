@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { PageProps } from '../../contract';
-import { useV3Store, validateRecipeImage, normalizeVendor, normalizeChipModel } from '../../mock';
-import type { ImageVersion, ModelVersion, RecipeRecord, V3State } from '../../mock/types';
+import {
+  useV3Store, validateRecipeImage, normalizeVendor, normalizeChipModel,
+  MODEL_SCOPE_HINT, isRecipeEligibleModel, labelModelCategory, recipeScopeError,
+} from '../../mock';
+import type { ImageVersion, ModelRecord, ModelVersion, RecipeRecord, V3State } from '../../mock/types';
 import {
   AlertBar, ConfirmDialog, Drawer, EmptyState, FilterBar, KeyValue, LoadingButton, Modal, PageHeader, Tag,
 } from '../../shell/ui';
@@ -82,11 +85,17 @@ function parseIntField(v: string, min = 1): number | null {
 
 const RECIPE_DRAFT_KEY = 'tf.v3.recipeDraft';
 
+/** 生产配方仅可选文本生成类模型（其他类别仅支持登记与权重版本管理）。 */
+function eligibleRecipeModels(state: V3State): ModelRecord[] {
+  return state.models.filter((m) => isRecipeEligibleModel(m));
+}
+
 function buildRecipeForm(state: V3State, prefillModelId?: string, prefillVersionId?: string): RecipeFormState {
   const device = state.deviceCatalog[0] || {
     vendor: 'NVIDIA', model: 'H800', chipLabel: 'NVIDIA H800', cards: 8, hourlyRate: 80, engines: ['vLLM'],
   };
-  const model = state.models.find((m) => m.id === prefillModelId) || state.models[0];
+  const candidates = eligibleRecipeModels(state);
+  const model = candidates.find((m) => m.id === prefillModelId) || candidates[0];
   let version: ModelVersion | undefined;
   if (model) {
     version = model.versions.find((v) => v.id === prefillVersionId)
@@ -338,6 +347,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   const [recipeForm, setRecipeForm] = useState<RecipeFormState>(() => buildRecipeForm(state));
   const [formError, setFormError] = useState('');
   const [envNotice, setEnvNotice] = useState('');
+  const [scopeNotice, setScopeNotice] = useState('');
 
   const editingRecipe = editingRecipeId ? state.recipes.find((r) => r.id === editingRecipeId) || null : null;
 
@@ -350,6 +360,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   const [copyVersionId, setCopyVersionId] = useState('');
   const [copyName, setCopyName] = useState('');
   const [copyError, setCopyError] = useState('');
+  const [copyScopeNotice, setCopyScopeNotice] = useState('');
   const [copyDiff, setCopyDiff] = useState<CopyDiffState | null>(null);
 
   const [confirmDisableRecipeId, setConfirmDisableRecipeId] = useState<string | null>(null);
@@ -382,6 +393,13 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
       if (stored) initial = stored;
     }
     if (prefillImageVersionId) initial = applyImageOverride(initial, prefillImageVersionId);
+    const prefillModel = prefillModelId ? state.models.find((m) => m.id === prefillModelId) : undefined;
+    if (prefillModel && !isRecipeEligibleModel(prefillModel)) {
+      initial = { ...initial, modelId: prefillModel.id, versionId: prefillVersionId || '' };
+      setScopeNotice(recipeScopeError(prefillModel));
+    } else {
+      setScopeNotice('');
+    }
     setEditingRecipeId(null);
     setRecipeForm(initial);
     setFormError('');
@@ -390,10 +408,12 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   }
 
   function openEditDraft(r: RecipeRecord) {
+    const m = state.models.find((x) => x.id === r.modelId);
     setEditingRecipeId(r.id);
     setRecipeForm(buildRecipeFormFromRecipe(state, r));
     setFormError('');
     setEnvNotice('');
+    setScopeNotice(m && !isRecipeEligibleModel(m) ? recipeScopeError(m) : '');
     setNewRecipeOpen(true);
   }
 
@@ -402,6 +422,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     setEditingRecipeId(null);
     setFormError('');
     setEnvNotice('');
+    setScopeNotice('');
     clearStoredDraft();
     clearQueryKeys(['action', 'modelId', 'versionId', 'new', 'imageVersionId']);
   }
@@ -421,6 +442,13 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
       const stored = readStoredDraft(state);
       if (stored) initial = stored;
       if (ivid) initial = applyImageOverride(initial, ivid);
+      const deepModel = mid ? state.models.find((m) => m.id === mid) : undefined;
+      if (deepModel && !isRecipeEligibleModel(deepModel)) {
+        initial = { ...initial, modelId: deepModel.id, versionId: vid || initial.versionId };
+        setScopeNotice(recipeScopeError(deepModel));
+      } else {
+        setScopeNotice('');
+      }
       setEditingRecipeId(null);
       setRecipeForm(initial);
       setFormError('');
@@ -520,7 +548,10 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   /* ---------- 新建自定义配方（草稿） ---------- */
 
   const formModel = state.models.find((m) => m.id === recipeForm.modelId) || null;
-  const formVersion = formModel ? formModel.versions.find((v) => v.id === recipeForm.versionId) || null : null;
+  const formModelEligible = !!formModel && isRecipeEligibleModel(formModel);
+  const formScopeError = formModel && !formModelEligible ? recipeScopeError(formModel) : '';
+  const eligibleModelList = eligibleRecipeModels(state);
+  const formVersion = formModel && formModelEligible ? formModel.versions.find((v) => v.id === recipeForm.versionId) || null : null;
   const formDevice = state.deviceCatalog.find((d) => d.vendor === recipeForm.vendor && d.model === recipeForm.chipModel) || null;
   const formImage = recipeForm.imageVersionId
     ? state.imageVersions.find((x) => x.id === recipeForm.imageVersionId) || null
@@ -568,6 +599,11 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
 
   function changeModel(modelId: string) {
     const model = state.models.find((m) => m.id === modelId);
+    if (model && !isRecipeEligibleModel(model)) {
+      setScopeNotice(recipeScopeError(model));
+      return;
+    }
+    setScopeNotice('');
     setRecipeForm((prev) => {
       let versionId = '';
       if (model) {
@@ -646,7 +682,8 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     }
     const machine = pickedImage ? machineForImage(state, pickedImage) : (tpl ? { vendor: tpl.vendor, chipModel: tpl.chipModel } : { vendor: '', chipModel: '' });
     setRecipeForm((prev) => {
-      const model = state.models.find((m) => m.id === prev.modelId) || state.models[0] || null;
+      const candidates = eligibleRecipeModels(state);
+      const model = candidates.find((m) => m.id === prev.modelId) || candidates[0] || null;
       let versionId = prev.versionId;
       if (model && !model.versions.some((v) => v.id === versionId)) {
         versionId = (model.versions.find((v) => v.status === 'valid') || model.versions[0])?.id || '';
@@ -708,6 +745,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     const errs: string[] = [];
     if (!recipeForm.name.trim()) errs.push('请填写配方名称');
     if (!formModel) errs.push('请选择模型');
+    else if (!isRecipeEligibleModel(formModel)) errs.push(recipeScopeError(formModel));
     if (!formVersion) errs.push('请选择模型版本');
     if (!formDevice) errs.push('请选择厂商及机型（厂商 + 具体加速卡型号）');
     if (recipeForm.imageVersionId && !formImage) errs.push('所选推理镜像版本已不存在，请重新选择镜像或清除镜像选择');
@@ -871,7 +909,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
 
   /* ---------- 复制（模板 / 已有配方） ---------- */
 
-  const validOpts = validVersions(state);
+  const validOpts = validVersions(state).filter((o) => isRecipeEligibleModel(o.model));
 
   function openCopyTemplate(templateId: string) {
     const pick = validOpts.find((o) => o.model.id === 'M01') || validOpts[0];
@@ -879,11 +917,26 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     setCopyModelId(pick?.model.id || '');
     setCopyVersionId(pick?.version.id || '');
     setCopyName('');
-    setCopyError(validOpts.length ? '' : '暂无已通过校验（可用）的模型版本，请先在 P06 登记模型并完成模拟校验。');
+    setCopyScopeNotice('');
+    setCopyError(validOpts.length
+      ? ''
+      : (state.models.length > 0 && eligibleRecipeModels(state).length === 0
+        ? `${MODEL_SCOPE_HINT}。暂无文本生成类模型可用于配方复制。`
+        : '暂无已通过校验（可用）的模型版本，请先在模型仓库登记模型并完成模拟校验。'));
   }
 
   function openCopyRecipe(recipeId: string) {
     const src = state.recipes.find((r) => r.id === recipeId);
+    const srcModel = src ? state.models.find((m) => m.id === src.modelId) : undefined;
+    if (src && srcModel && !isRecipeEligibleModel(srcModel)) {
+      setCopyTarget({ mode: 'recipe', recipeId });
+      setCopyModelId('');
+      setCopyVersionId('');
+      setCopyName('');
+      setCopyError(recipeScopeError(srcModel));
+      setCopyScopeNotice(recipeScopeError(srcModel));
+      return;
+    }
     let pick = src ? validOpts.find((o) => o.model.id === src.modelId && o.version.id === src.versionId) : undefined;
     if (!pick && src) pick = validOpts.find((o) => o.model.id === src.modelId);
     if (!pick) pick = validOpts.find((o) => o.model.id === 'M01') || validOpts[0];
@@ -891,7 +944,12 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     setCopyModelId(pick?.model.id || '');
     setCopyVersionId(pick?.version.id || '');
     setCopyName('');
-    setCopyError(validOpts.length ? '' : '暂无已通过校验（可用）的模型版本，请先在 P06 登记模型并完成模拟校验。');
+    setCopyScopeNotice('');
+    setCopyError(validOpts.length
+      ? ''
+      : (state.models.length > 0 && eligibleRecipeModels(state).length === 0
+        ? `${MODEL_SCOPE_HINT}。暂无文本生成类模型可用于配方复制。`
+        : '暂无已通过校验（可用）的模型版本，请先在模型仓库登记模型并完成模拟校验。'));
   }
 
   function copyModelOptions() {
@@ -906,8 +964,12 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
 
   async function submitCopy() {
     if (!copyTarget) return;
+    if (copyScopeNotice) {
+      setCopyError(copyScopeNotice);
+      return;
+    }
     if (!validOpts.some((o) => o.model.id === copyModelId && o.version.id === copyVersionId)) {
-      setCopyError('请选择已通过校验（可用）的模型版本；未校验版本请先到 P06 完成校验。');
+      setCopyError('请选择文本生成类模型已通过校验（可用）的版本；未校验版本请先到模型仓库完成校验。');
       return;
     }
     setCopyError('');
@@ -1056,6 +1118,15 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   async function confirmReviseRecipe() {
     if (!confirmReviseRecipeId) return;
     const srcId = confirmReviseRecipeId;
+    const srcRecipe = state.recipes.find((r) => r.id === srcId);
+    const srcModel = srcRecipe ? state.models.find((m) => m.id === srcRecipe.modelId) : undefined;
+    if (srcModel && !isRecipeEligibleModel(srcModel)) {
+      const msg = recipeScopeError(srcModel);
+      setConfirmReviseRecipeId(null);
+      setDetailNote({ tone: 'err', msg });
+      notify(msg, 'err');
+      return;
+    }
     const res = await run('revise-recipe', () => {
       ensureModelSeq();
       return actions.reviseRecipe({ recipeId: srcId });
@@ -1079,6 +1150,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   /* ---------- 详情派生限制 ---------- */
 
   const runningLines = selectedRecipe ? selectedLines.filter((l) => l.status === 'running').map((l) => l.id) : [];
+  const selectedModelScopeError = selectedModel && !isRecipeEligibleModel(selectedModel) ? recipeScopeError(selectedModel) : '';
 
   let submitEvalBlock = '';
   let approveBlock = '';
@@ -1087,8 +1159,9 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   if (selectedRecipe) {
     if (selectedRecipe.status === 'published') submitEvalBlock = '配方已发布，修改请使用“改版”生成新版本';
     else if (selectedRecipe.status === 'disabled') submitEvalBlock = '配方已停用，请复制或改版为新配方';
+    else if (selectedModelScopeError) submitEvalBlock = selectedModelScopeError;
     else if (selectedRecipe.status === 'pending_eval') submitEvalBlock = '已提交评测，待评测；可点击“模拟评测通过”';
-    else if (selectedVersion?.status !== 'valid') submitEvalBlock = '模型版本未通过校验，不能提交评测；请先在 P06 完成校验';
+    else if (selectedVersion?.status !== 'valid') submitEvalBlock = '模型版本未通过校验，不能提交评测；请先在模型仓库完成校验';
     else if (!selectedImageCheck.ok) submitEvalBlock = `推理镜像校验未通过：${selectedImageCheck.reason}`;
 
     if (selectedRecipe.status === 'pending_eval') approveBlock = '';
@@ -1098,6 +1171,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
 
     if (selectedRecipe.status === 'published') publishBlock = '已发布';
     else if (selectedRecipe.status === 'disabled') publishBlock = '配方已停用，不能发布';
+    else if (selectedModelScopeError) publishBlock = selectedModelScopeError;
     else if (!selectedImageCheck.ok) publishBlock = `推理镜像校验未通过：${selectedImageCheck.reason}`;
     else if (!selectedEffective) publishBlock = '无有效基线，禁止发布。需先在 P08 录入并发布该配方版本的 QA 基线。';
 
@@ -1108,6 +1182,8 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   const disableTargetLines = disableTarget ? linesForRecipe(state, disableTarget.id) : [];
   const reviseTarget = confirmReviseRecipeId ? state.recipes.find((r) => r.id === confirmReviseRecipeId) : null;
   const reviseTargetLines = reviseTarget ? linesForRecipe(state, reviseTarget.id) : [];
+  const reviseTargetModel = reviseTarget ? state.models.find((m) => m.id === reviseTarget.modelId) : undefined;
+  const reviseScopeBlock = !!(reviseTarget && reviseTargetModel && !isRecipeEligibleModel(reviseTargetModel));
 
   const copyTemplate = copyTarget?.mode === 'template'
     ? state.recipeTemplates.find((t) => t.id === copyTarget.templateId)
@@ -1124,7 +1200,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     <div className="v3-page" data-testid="page-P07">
       <PageHeader
         title="生产配方"
-        subtitle={<span>P07 · 预置/自定义配方，先选机型再从匹配的已启用推理镜像选择并只读派生推理框架/运行环境；无有效 QA 基线不可发布，复制或改版需独立 QA。</span>}
+        subtitle={<span>预置/自定义配方，先选机型再从匹配的已启用推理镜像选择并只读派生推理框架/运行环境；无有效 QA 基线不可发布，复制或改版需独立 QA。仅文本生成类模型可进入生产配方、QA 与在线推理投产。</span>}
         actions={(
           <>
             <button
@@ -1167,7 +1243,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
             </select>
             <select className="v3-select" value={modelFilter} onChange={(e) => setModelFilter(e.target.value)} aria-label="模型">
               <option value="">全部模型</option>
-              {state.models.map((m) => <option key={m.id} value={m.id}>{m.id} · {m.name}</option>)}
+              {eligibleRecipeModels(state).map((m) => <option key={m.id} value={m.id}>{m.id} · {m.name}</option>)}
             </select>
             <select className="v3-select" value={chipFilter} onChange={(e) => setChipFilter(e.target.value)} aria-label="机型">
               <option value="">全部机型</option>
@@ -1201,13 +1277,13 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
               title="尚未创建生产配方"
               desc={(
                 <span>
-                  可先在 <strong>P06 模型仓库</strong> 登记模型并校验权重版本，再点击“新建配方”录入自定义配置；
+                  可先在 <strong>模型仓库</strong> 登记模型并校验权重版本，再点击“新建配方”录入自定义配置；仅文本生成类模型可用于生产配方；
                   <br />也可从下方预置模板（R01 / R04）复制为新配方（复制后需独立录入并发布 QA 基线）。
                 </span>
               )}
               action={(
                 <div className="m-actions">
-                  <button className="v3-btn" onClick={() => navigate('/models/repository')}>去 P06 模型仓库</button>
+                  <button className="v3-btn" onClick={() => navigate('/models/repository')}>去模型仓库</button>
                   <button className="v3-btn primary" onClick={() => openNewRecipe()}>新建自定义配方</button>
                 </div>
               )}
@@ -1350,20 +1426,37 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
         footer={(
           <>
             <button className="v3-btn ghost" onClick={closeNewRecipe} disabled={busyKey === 'create-recipe' || busyKey === 'edit-recipe'}>取消</button>
-            <LoadingButton busy={busyKey === 'create-recipe' || busyKey === 'edit-recipe'} onClick={() => void submitNewRecipe()} data-testid="btn-save-recipe-draft">{editingRecipe ? '保存草稿修改' : '保存草稿'}</LoadingButton>
+            <LoadingButton
+              busy={busyKey === 'create-recipe' || busyKey === 'edit-recipe'}
+              disabled={!!formScopeError || !!scopeNotice}
+              onClick={() => void submitNewRecipe()}
+              data-testid="btn-save-recipe-draft"
+            >{editingRecipe ? '保存草稿修改' : '保存草稿'}</LoadingButton>
           </>
         )}
       >
         {formError && <AlertBar tone="err"><span data-testid="recipe-form-error">{formError}</span></AlertBar>}
+        {(scopeNotice || formScopeError) && (
+          <AlertBar tone="err">
+            <span data-testid="recipe-scope-hint">{scopeNotice || `${formScopeError}。生产配方、QA 与在线推理投产仅支持文本生成类模型`}</span>
+          </AlertBar>
+        )}
 
         <DrawerSection
           title="基础"
-          desc="配方名称、模型与版本；版本未通过校验也可保存草稿，但提交评测前需先在 P06 校验通过。"
+          desc="配方名称、模型与版本；仅文本生成类模型可进入生产配方；版本未通过校验也可保存草稿，但提交评测前需先在模型仓库校验通过。"
           actions={<button className="v3-btn ghost sm" onClick={fillRecipeSample}>一键填入样例</button>}
         >
           {state.models.length === 0 && (
             <AlertBar tone="warn">
-              尚未登记任何模型，请先前往 <button className="v3-link" onClick={() => { closeNewRecipe(); navigate('/models/repository'); }}>P06 模型仓库</button> 登记模型与权重版本。
+              尚未登记任何模型，请先前往 <button className="v3-link" onClick={() => { closeNewRecipe(); navigate('/models/repository'); }}>模型仓库</button> 登记模型与权重版本。
+            </AlertBar>
+          )}
+          {state.models.length > 0 && eligibleModelList.length === 0 && !(scopeNotice || formScopeError) && (
+            <AlertBar tone="warn">
+              <span data-testid="recipe-scope-hint">
+                {MODEL_SCOPE_HINT}。当前已登记的模型均为非文本生成类模型，请先在模型仓库新增文本生成类模型并完成权重版本校验。
+              </span>
             </AlertBar>
           )}
           <div className="v3-form-grid">
@@ -1382,14 +1475,16 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
               <select
                 className="v3-select"
                 name="modelId"
-                value={recipeForm.modelId}
+                data-testid="recipe-model-select"
+                value={eligibleModelList.some((m) => m.id === recipeForm.modelId) ? recipeForm.modelId : ''}
                 onChange={(e) => changeModel(e.target.value)}
               >
                 <option value="">请选择模型</option>
-                {state.models.map((m) => (
+                {eligibleModelList.map((m) => (
                   <option key={m.id} value={m.id}>{m.id} · {m.name}（上限 {fmtInt(m.maxContext)}）</option>
                 ))}
               </select>
+              <div className="v3-help">仅列出文本生成类模型；其他类别仅在模型仓库登记与维护权重版本，不进入生产配方。</div>
             </div>
             <div className="v3-field">
               <label className="v3-label">模型版本<span className="req">*</span></label>
@@ -1398,10 +1493,10 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
                 name="versionId"
                 value={recipeForm.versionId}
                 onChange={(e) => setRecipeForm((f) => ({ ...f, versionId: e.target.value }))}
-                disabled={!formModel}
+                disabled={!formModel || !formModelEligible}
               >
-                <option value="">{formModel ? (formModel.versions.length ? '请选择版本' : '该模型暂无版本') : '请先选择模型'}</option>
-                {formModel?.versions.map((v) => (
+                <option value="">{formModel && formModelEligible ? (formModel.versions.length ? '请选择版本' : '该模型暂无版本') : '请先选择文本生成类模型'}</option>
+                {(formModel && formModelEligible ? formModel.versions : []).map((v) => (
                   <option key={v.id} value={v.id}>{v.version} · {modelVersionStatusLabel(v.status)}</option>
                 ))}
               </select>
@@ -1425,7 +1520,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
           </div>
           {formVersion && formVersion.status !== 'valid' && (
             <AlertBar tone="warn">
-              所选模型版本 {formVersion.version} 当前状态为“{modelVersionStatusLabel(formVersion.status)}”。可保存草稿，但不能提交评测/发布；请先在 P06 完成模拟校验。
+              所选模型版本 {formVersion.version} 当前状态为“{modelVersionStatusLabel(formVersion.status)}”。可保存草稿，但不能提交评测/发布；请先在模型仓库完成模拟校验。
             </AlertBar>
           )}
           {formVersion && formVersion.status === 'valid' && (
@@ -1729,15 +1824,18 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
             <LoadingButton
               busy={busyKey === 'copy-recipe'}
               onClick={() => void submitCopy()}
-              disabled={validOpts.length === 0 || !copyModelId || !copyVersionId}
+              disabled={validOpts.length === 0 || !copyModelId || !copyVersionId || !!copyScopeNotice}
               data-testid="btn-submit-copy"
             >确认复制</LoadingButton>
           </>
         )}
       >
         {copyError && <AlertBar tone="err"><span data-testid="copy-form-error">{copyError}</span></AlertBar>}
+        {copyScopeNotice && (
+          <AlertBar tone="err"><span data-testid="recipe-scope-hint">{copyScopeNotice}</span></AlertBar>
+        )}
         <AlertBar tone="warn">
-          复制将生成新的自定义配方（{copyTarget?.mode === 'template' ? '待评测' : '草稿'}，无基线），<strong>不可直接投产</strong>；复制参数后需独立录入并发布 QA 基线，复制后可在 P07 查看与原版的并排差异。
+          复制将生成新的自定义配方（{copyTarget?.mode === 'template' ? '待评测' : '草稿'}，无基线），<strong>不可直接投产</strong>；复制参数后需独立录入并发布 QA 基线，复制后可在配方详情查看与原版的并排差异。仅文本生成类模型可复制配方。
         </AlertBar>
         {copyTemplate && (
           <div className="m-subcard dim">
@@ -1756,9 +1854,9 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
         )}
         {validOpts.length === 0 && (
           <AlertBar tone="err">
-            暂无已校验可用的模型版本。请先到 P06 完成模型登记与版本校验后再复制。
+            暂无已校验可用的文本生成类模型版本。请先到模型仓库完成模型登记与版本校验后再复制；其他类别仅支持登记与权重版本管理。
             <div style={{ marginTop: 6 }}>
-              <button className="v3-btn sm" onClick={() => { setCopyTarget(null); navigate('/models/repository'); }}>去 P06 模型仓库</button>
+              <button className="v3-btn sm" onClick={() => { setCopyTarget(null); navigate('/models/repository'); }}>去模型仓库</button>
             </div>
           </AlertBar>
         )}
@@ -1780,7 +1878,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
               <option value="">请选择模型</option>
               {copyModelOptions().map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
-            <div className="v3-help">仅列出含已校验可用版本的模型。</div>
+            <div className="v3-help">仅列出文本生成类且含已校验可用版本的模型。</div>
           </div>
           <div className="v3-field">
             <label className="v3-label">模型版本<span className="req">*</span></label>
@@ -1867,7 +1965,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
               </div>
             )}
             <div className="v3-help" style={{ marginTop: 8 }}>
-              差异共 {copyDiffData.rows.filter((r) => r.diff).length} 项 / {copyDiffData.rows.length} 项；新配方可在 P07 详情查看参数、基线历史与在用产线。
+              差异共 {copyDiffData.rows.filter((r) => r.diff).length} 项 / {copyDiffData.rows.length} 项；新配方可在生产配方详情查看参数、基线历史与在用产线。
             </div>
           </>
         )}
@@ -1968,10 +2066,13 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
         onCancel={() => setConfirmReviseRecipeId(null)}
         onConfirm={() => void confirmReviseRecipe()}
         confirmLabel="生成新版本草稿"
-        busy={busyKey === 'revise-recipe'}
+        busy={busyKey === 'revise-recipe' || reviseScopeBlock}
         testId="confirm-revise-recipe"
         confirmTestId="confirm-revise-recipe-ok"
       >
+        {reviseScopeBlock && reviseTargetModel && (
+          <AlertBar tone="err"><span data-testid="recipe-scope-hint">{recipeScopeError(reviseTargetModel)}</span></AlertBar>
+        )}
         {reviseTarget && (
           <>
             <div style={{ marginBottom: 8 }}>
@@ -2002,6 +2103,9 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
         {selectedRecipe && (
           <>
             <NoteBar note={detailNote} />
+            {selectedModelScopeError && (
+              <AlertBar tone="err"><span data-testid="recipe-scope-hint">{selectedModelScopeError}</span></AlertBar>
+            )}
 
             {selectedRecipe.status === 'published' && (
               <AlertBar tone="ok">
