@@ -1,0 +1,318 @@
+{
+  "capturedAt": "2026-12-29T14:47:45.452Z",
+  "base": "http://127.0.0.1:18390",
+  "viewport": "1440x900",
+  "assertions": [
+    {
+      "name": "__v4SelfCheck() 30/30",
+      "ok": true,
+      "detail": "30/30"
+    },
+    {
+      "name": "P01 /overview 真实页面非 stub、可见非空",
+      "ok": true,
+      "detail": {
+        "title": "生产总览",
+        "textLen": 886,
+        "stub": false
+      }
+    },
+    {
+      "name": "P01 无 console/page error、无 /api|/v1|/healthz、无横向溢出",
+      "ok": true,
+      "detail": {
+        "cErrs": [],
+        "logs": [],
+        "net": [],
+        "apiPaths": [],
+        "overflow": false
+      }
+    },
+    {
+      "name": "P11 /production/lines 真实页面非 stub、可见非空",
+      "ok": true,
+      "detail": {
+        "title": "生产线",
+        "textLen": 604,
+        "stub": false
+      }
+    },
+    {
+      "name": "P11 无 console/page error、无 /api|/v1|/healthz、无横向溢出",
+      "ok": true,
+      "detail": {
+        "cErrs": [],
+        "logs": [],
+        "net": [],
+        "apiPaths": [],
+        "overflow": false
+      }
+    },
+    {
+      "name": "P13 /production/demands?demand=D-C02 真实页面非 stub、可见非空",
+      "ok": true,
+      "detail": {
+        "title": "生产需求",
+        "textLen": 2153,
+        "stub": false
+      }
+    },
+    {
+      "name": "P13 无 console/page error、无 /api|/v1|/healthz、无横向溢出",
+      "ok": true,
+      "detail": {
+        "cErrs": [],
+        "logs": [],
+        "net": [],
+        "apiPaths": [],
+        "overflow": false
+      }
+    },
+    {
+      "name": "P14 /production/ledger?productLine=PL01 真实页面非 stub、可见非空",
+      "ok": true,
+      "detail": {
+        "title": "产能台账",
+        "textLen": 1949,
+        "stub": false
+      }
+    },
+    {
+      "name": "P14 无 console/page error、无 /api|/v1|/healthz、无横向溢出",
+      "ok": true,
+      "detail": {
+        "cErrs": [],
+        "logs": [],
+        "net": [],
+        "apiPaths": [],
+        "overflow": false
+      }
+    },
+    {
+      "name": "P15 /scheduling/gateway 真实页面非 stub、可见非空",
+      "ok": true,
+      "detail": {
+        "title": "推理网关",
+        "textLen": 1257,
+        "stub": false
+      }
+    },
+    {
+      "name": "P15 无 console/page error、无 /api|/v1|/healthz、无横向溢出",
+      "ok": true,
+      "detail": {
+        "cErrs": [],
+        "logs": [],
+        "net": [],
+        "apiPaths": [],
+        "overflow": false
+      }
+    },
+    {
+      "name": "P17 /scheduling/requests 真实页面非 stub、可见非空",
+      "ok": true,
+      "detail": {
+        "title": "请求记录",
+        "textLen": 2192,
+        "stub": false
+      }
+    },
+    {
+      "name": "P17 无 console/page error、无 /api|/v1|/healthz、无横向溢出",
+      "ok": true,
+      "detail": {
+        "cErrs": [],
+        "logs": [],
+        "net": [],
+        "apiPaths": [],
+        "overflow": false
+      }
+    },
+    {
+      "name": "P23 /monitoring/alerts 真实页面非 stub、可见非空",
+      "ok": true,
+      "detail": {
+        "title": "告警中心",
+        "textLen": 420,
+        "stub": false
+      }
+    },
+    {
+      "name": "P23 无 console/page error、无 /api|/v1|/healthz、无横向溢出",
+      "ok": true,
+      "detail": {
+        "cErrs": [],
+        "logs": [],
+        "net": [],
+        "apiPaths": [],
+        "overflow": false
+      }
+    },
+    {
+      "name": "P27 /analytics/cost 真实页面非 stub、可见非空",
+      "ok": true,
+      "detail": {
+        "title": "成本分析",
+        "textLen": 5772,
+        "stub": false
+      }
+    },
+    {
+      "name": "P27 无 console/page error、无 /api|/v1|/healthz、无横向溢出",
+      "ok": true,
+      "detail": {
+        "cErrs": [],
+        "logs": [],
+        "net": [],
+        "apiPaths": [],
+        "overflow": false
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "P01",
+      "path": "/overview",
+      "rootId": "overview-ops",
+      "pathname": "/overview",
+      "hasRoot": true,
+      "textLen": 886,
+      "title": "生产总览",
+      "stub": false,
+      "pageError": false,
+      "notFound": false,
+      "noPermission": false,
+      "overflow": false,
+      "apiPaths": [],
+      "consoleErrors": [],
+      "logs": [],
+      "network": []
+    },
+    {
+      "id": "P11",
+      "path": "/production/lines",
+      "rootId": "page-P11",
+      "pathname": "/production/lines",
+      "hasRoot": true,
+      "textLen": 604,
+      "title": "生产线",
+      "stub": false,
+      "pageError": false,
+      "notFound": false,
+      "noPermission": false,
+      "overflow": false,
+      "apiPaths": [],
+      "consoleErrors": [],
+      "logs": [],
+      "network": []
+    },
+    {
+      "id": "P13",
+      "path": "/production/demands?demand=D-C02",
+      "rootId": "page-P13",
+      "pathname": "/production/demands",
+      "hasRoot": true,
+      "textLen": 2153,
+      "title": "生产需求",
+      "stub": false,
+      "pageError": false,
+      "notFound": false,
+      "noPermission": false,
+      "overflow": false,
+      "apiPaths": [],
+      "consoleErrors": [],
+      "logs": [],
+      "network": []
+    },
+    {
+      "id": "P14",
+      "path": "/production/ledger?productLine=PL01",
+      "rootId": "page-P14",
+      "pathname": "/production/ledger",
+      "hasRoot": true,
+      "textLen": 1949,
+      "title": "产能台账",
+      "stub": false,
+      "pageError": false,
+      "notFound": false,
+      "noPermission": false,
+      "overflow": false,
+      "apiPaths": [],
+      "consoleErrors": [],
+      "logs": [],
+      "network": []
+    },
+    {
+      "id": "P15",
+      "path": "/scheduling/gateway",
+      "rootId": "page-P15",
+      "pathname": "/scheduling/gateway",
+      "hasRoot": true,
+      "textLen": 1257,
+      "title": "推理网关",
+      "stub": false,
+      "pageError": false,
+      "notFound": false,
+      "noPermission": false,
+      "overflow": false,
+      "apiPaths": [],
+      "consoleErrors": [],
+      "logs": [],
+      "network": []
+    },
+    {
+      "id": "P17",
+      "path": "/scheduling/requests",
+      "rootId": "page-P17",
+      "pathname": "/scheduling/requests",
+      "hasRoot": true,
+      "textLen": 2192,
+      "title": "请求记录",
+      "stub": false,
+      "pageError": false,
+      "notFound": false,
+      "noPermission": false,
+      "overflow": false,
+      "apiPaths": [],
+      "consoleErrors": [],
+      "logs": [],
+      "network": []
+    },
+    {
+      "id": "P23",
+      "path": "/monitoring/alerts",
+      "rootId": "page-P23",
+      "pathname": "/monitoring/alerts",
+      "hasRoot": true,
+      "textLen": 420,
+      "title": "告警中心",
+      "stub": false,
+      "pageError": false,
+      "notFound": false,
+      "noPermission": false,
+      "overflow": false,
+      "apiPaths": [],
+      "consoleErrors": [],
+      "logs": [],
+      "network": []
+    },
+    {
+      "id": "P27",
+      "path": "/analytics/cost",
+      "rootId": "page-P27",
+      "pathname": "/analytics/cost",
+      "hasRoot": true,
+      "textLen": 5772,
+      "title": "成本分析",
+      "stub": false,
+      "pageError": false,
+      "notFound": false,
+      "noPermission": false,
+      "overflow": false,
+      "apiPaths": [],
+      "consoleErrors": [],
+      "logs": [],
+      "network": []
+    }
+  ]
+}

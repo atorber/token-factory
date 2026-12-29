@@ -1,0 +1,294 @@
+{
+  "capturedAt": "2026-12-29T14:44:59.286Z",
+  "base": "http://127.0.0.1:18390",
+  "passed": 57,
+  "failed": 0,
+  "total": 57,
+  "results": [
+    {
+      "name": "__v4SelfCheck() 30/30",
+      "ok": true,
+      "detail": "30/30 failed=0"
+    },
+    {
+      "name": "A1 08:00 基线：8.00 亿 / 8 个已实现小时桶（00–08，不含 08–09）",
+      "ok": true,
+      "detail": "{\"processed\":800000000,\"slots\":8,\"uniqueX\":8,\"cov\":\"桶宽 1 小时（已结束时段）· 覆盖 8/8 小时\"}"
+    },
+    {
+      "name": "A1 08:00 基线：40 卡 / 已部署 32 / 空闲 8，生产 ¥2,080 / 总 ¥2,480，单位 2.60 / 3.10，小时费率 ¥260/时",
+      "ok": true,
+      "detail": "{\"cardCount\":40,\"idle\":8,\"metricCards\":\"加速卡总数40卡5台节点·空闲8卡\",\"donut\":\"80%资源部署率已部署32卡80%空闲8卡20%故障0卡0%维护0卡0%\",\"cost\":\"生产成本\\n¥2,080\\n总租 ¥2,480 · 费率 ¥260/时\",\"unit\":\"单位成本\\n¥2.60/ 百万 Token\\n工厂综合 ¥3.10\"}"
+    },
+    {
+      "name": "A1 08:00 缺口条仅未满足需求客户 1（青禾智能），待办 1 客户",
+      "ok": true,
+      "detail": "通用文本生成产品线：待满足需求缺口 20,000 / 4,000 Token/s（当前剩余 100,000 / 20,000 Token/s） · 未满足需求客户（1）：青禾智能 查看台账时间窗"
+    },
+    {
+      "name": "A2 P13 D-C02 需求 120k/24k；08:00 E=180k/36k、G=80k/16k、剩余 100k/20k、缺口 20k/4k",
+      "ok": true,
+      "detail": "{\"req\":{\"in\":120000,\"out\":24000},\"gap\":{\"in\":20000,\"out\":4000},\"w08\":{\"e\":{\"in\":180000,\"out\":36000},\"g\":{\"in\":80000,\"out\":16000},\"r\":{\"in\":100000,\"out\":20000}}}"
+    },
+    {
+      "name": "A2 缺口入口进 P11 自动选中 L02/AS03 并打开扩容预览",
+      "ok": true,
+      "detail": "/production/lines?line=L02 node=AS03"
+    },
+    {
+      "name": "A2 扩容预热：AS03 占用、有效产能不变 180k/36k 且显示预热提示",
+      "ok": true,
+      "detail": "{\"as03\":\"已占用\",\"pending\":1,\"status\":\"生产中\",\"cap\":{\"standard\":{\"in\":180000,\"out\":36000},\"effective\":{\"in\":180000,\"out\":36000},\"lines\":[{\"lineId\":\"L01\",\"code\":\"L01\",\"name\":\"H800 文本生产线\",\"nodeModel\":\"H800\",\"standard\":{\"in\":100000,\"out\":20000},\"effective\":{\"in\":100000,\"out\":20000},\"healthy\":true},{\"lineId\":\"L02\",\"code\":\"L02\",\"name\":\"昇腾910B 文本生产线\",\"nodeModel\":\"昇腾910B\",\"standard\":{\"in\":80000,\"out\":16000},\"effective\":{\"in\":80000,\"out\":16000},\"healthy\":true}]},\"warmText\":true}"
+    },
+    {
+      "name": "A2 联验通过：L02 120k/24k、全线 220k/44k，小时生产 310 / 闲置 0",
+      "ok": true,
+      "detail": "{\"l2\":{\"in\":120000,\"out\":24000},\"all\":{\"in\":220000,\"out\":44000},\"prod\":310,\"idle\":0}"
+    },
+    {
+      "name": "A2 确认弹窗含「已预留，网关未启用客户优先调度；基础网关不执行客户级抢占、优先调度或严格吞吐兜底」，未勾选不可提交",
+      "ok": true,
+      "detail": "disabledBefore=true"
+    },
+    {
+      "name": "A2 复评确认：08:00 G=80k/16k；09:00 G=200k/40k、剩余 20k/4k",
+      "ok": true,
+      "detail": "{\"st\":\"已确认\",\"g08\":{\"in\":80000,\"out\":16000},\"g09\":{\"in\":200000,\"out\":40000},\"r09\":{\"in\":20000,\"out\":4000},\"box\":true}"
+    },
+    {
+      "name": "A3 顶栏推进 09:00",
+      "ok": true,
+      "detail": "2026-12-29T09:00:00+08:00"
+    },
+    {
+      "name": "A3 09:00 P01：9.00 亿 / 9 槽，生产 ¥2,390 / 总 ¥2,790，单位 2.66 / 3.10，小时费率 ¥310/时",
+      "ok": true,
+      "detail": "{\"slots\":9,\"tok\":\"Token 处理量 9.00 亿 输入 5.40 亿 · 输出 3.60 亿\",\"cost\":\"生产成本 ¥2,390 总租 ¥2,790 · 费率 ¥310/时\",\"unit\":\"单位成本 ¥2.66/ 百万 Token 工厂综合 ¥3.10\"}"
+    },
+    {
+      "name": "A3 P14 09:00 窗：E=220k/44k、G=200k/40k、剩余 20k/4k",
+      "ok": true,
+      "detail": "{\"e\":{\"in\":220000,\"out\":44000},\"g\":{\"in\":200000,\"out\":40000},\"r\":{\"in\":20000,\"out\":4000},\"has\":true}"
+    },
+    {
+      "name": "A3 P27 09:00 小时成本：生产 310 / 闲置 0 / 总 310",
+      "ok": true,
+      "detail": "{\"prod\":310,\"idle\":0,\"total\":310,\"hasRate\":true}"
+    },
+    {
+      "name": "A4 L02 整线故障（09:00）：E=100k/20k、G=200k/40k、缺口 100k/20k、剩余 0",
+      "ok": true,
+      "detail": "{\"e\":{\"in\":100000,\"out\":20000},\"g\":{\"in\":200000,\"out\":40000},\"gap\":{\"in\":100000,\"out\":20000},\"r\":{\"in\":0,\"out\":0}}"
+    },
+    {
+      "name": "A4 故障产生 P23 告警待确认（严重），P15/P16 仅 L01 可选",
+      "ok": true,
+      "detail": "{\"id\":\"AL-202612290900-06\",\"level\":\"严重\",\"targets\":\"L01\"}"
+    },
+    {
+      "name": "A4 故障期五类成本 160+150=310",
+      "ok": true,
+      "detail": "160+150=310"
+    },
+    {
+      "name": "A4 P01 故障 banner 已保障客户 2（星河云科技、青禾智能）与待办 2 客户一致",
+      "ok": true,
+      "detail": "通用文本生成产品线：已保障 200,000 / 40,000 Token/s，当前有效 100,000 / 20,000 Token/s，保障缺口 100,000 / 20,000 Token/s · 已保障客户（2）：星河云科技、青禾智能 查看台账时间窗"
+    },
+    {
+      "name": "A4 P21/P14 有效台账缺口 100k/20k 与实时风险 R 待评估分列",
+      "ok": true,
+      "detail": "{\"hasGap\":true,\"hasR\":true,\"hasFaultText\":true}"
+    },
+    {
+      "name": "A4 P21 故障态：有效 100k/20k、保障 200k/40k、有效缺口与实时 R 待评估分列",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "A4 P23 告警中心显示 L02 整线故障（严重 · 待确认）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "A4 P15 仅 L01 可选（L02 已摘除，健康检查同步）",
+      "ok": true,
+      "detail": "{\"l02Removed\":true,\"checkRemoved\":true,\"l01Ok\":true}"
+    },
+    {
+      "name": "A4 P15 模拟调用走 L01：1,000/600/200 → 1,200/未命中 400，返回追踪号",
+      "ok": true,
+      "detail": "{\"trace\":\"TR-202612290900-0007\",\"line\":\"L01\",\"processed\":1200}"
+    },
+    {
+      "name": "A4 P17 追踪：实例/部署版本 v1/轮询调度依据/处理量 1,200/未命中 400",
+      "ok": true,
+      "detail": "{\"trace\":\"TR-202612290900-0007\",\"hasRound\":true,\"hasV1\":true,\"has1200\":true,\"hasMiss400\":true,\"hasInstance\":true,\"hasBasis\":true}"
+    },
+    {
+      "name": "A4 P16 生效策略中 L02 故障显示不可选原因",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "A4 P27 故障期：生产 160 + 故障 150 = 310",
+      "ok": true,
+      "detail": "{\"prod\":160,\"fault\":150,\"idle\":0,\"total\":310,\"hasText\":true}"
+    },
+    {
+      "name": "A5 恢复复验（10:00）：E=220k/44k、缺口 0、剩余 20k/4k，告警自动已恢复",
+      "ok": true,
+      "detail": "{\"clock\":\"2026-12-29T10:00:00+08:00\",\"e\":{\"in\":220000,\"out\":44000},\"gap\":{\"in\":0,\"out\":0},\"r\":{\"in\":20000,\"out\":4000},\"alertId\":\"AL-202612290900-06\",\"alertStatus\":\"已恢复\",\"targets\":\"L01,L02\"}"
+    },
+    {
+      "name": "A5 空原因关闭被阻（弹窗保留并提示必填原因，告警仍已恢复）",
+      "ok": true,
+      "detail": "关闭告警 · 生产线 L02 整线故障\n×\n告警已恢复（恢复时刻 12-29 10:00）。请填写处置结论/原因后关闭；关闭后进入历史标签，故障时段仍可查。\n处置结论 / 原因 *\n关闭告警必须填写处置结论/原因\n取消\n确认关闭"
+    },
+    {
+      "name": "A5 填原因关闭成功（记录处置结论，弹窗关闭）",
+      "ok": true,
+      "detail": "{\"status\":\"已关闭\",\"resolution\":\"L02 故障排除并完成复验，操作员记录原因后关闭\",\"modalOpen\":false}"
+    },
+    {
+      "name": "A5 P14 09:00–10:00 故障窗口可查（缺口 100k/20k，R 待评估）",
+      "ok": true,
+      "detail": "{\"hasFaultWin\":true,\"rows\":true,\"hasR\":true}"
+    },
+    {
+      "name": "A6 18:00：C02 到期 G=80k/16k、剩余 140k/28k，AS03 仍占用计租（生产 310 / 闲置 0），不自动缩容",
+      "ok": true,
+      "detail": "{\"clock\":\"2026-12-29T18:00:00+08:00\",\"g\":{\"in\":80000,\"out\":16000},\"r\":{\"in\":140000,\"out\":28000},\"prod\":310,\"idle\":0,\"as03\":\"已占用\",\"demand\":\"已到期\"}"
+    },
+    {
+      "name": "A7 08:00 时种子 08–09 不提前计入（08–09 窗 0，趋势仍 8 槽）",
+      "ok": true,
+      "detail": "{\"processed\":0,\"requests\":0,\"slots\":8}"
+    },
+    {
+      "name": "A7 09:00 独立对照 08:00–09:00：1 亿 Token（入 60,000,000 / 命中 36,000,000 / 出 40,000,000）",
+      "ok": true,
+      "detail": "{\"processed\":100000000,\"input\":60000000,\"hit\":36000000,\"output\":40000000}"
+    },
+    {
+      "name": "A7 独立对照：40 卡时 = 生产 32 + 闲置 8，生产 260 / 总 310，单位 2.60 / 3.10",
+      "ok": true,
+      "detail": "{\"processed\":100000000,\"input\":60000000,\"hit\":36000000,\"output\":40000000,\"requests\":6000,\"cardHoursTotal\":40,\"cardHoursProduction\":32,\"cardHoursIdle\":8,\"prod\":260,\"total\":310,\"unitProd\":2.6,\"unitTotal\":3.1,\"zero\":{\"processed\":0,\"prod\":260,\"total\":310,\"unitProd\":null,\"unitTotal\":null}}"
+    },
+    {
+      "name": "A7 零处理量窗口费用保留、单位成本 null",
+      "ok": true,
+      "detail": "{\"processed\":0,\"prod\":260,\"total\":310,\"unitProd\":null,\"unitTotal\":null}"
+    },
+    {
+      "name": "A8 切 fresh 并重置不影响 ops 进度",
+      "ok": true,
+      "detail": "{\"opsBefore\":{\"clock\":\"2026-12-29T09:00:00+08:00\",\"processed\":900000000},\"opsAfterFreshReset\":{\"clock\":\"2026-12-29T09:00:00+08:00\",\"processed\":900000000}}"
+    },
+    {
+      "name": "A8 ops 重置不影响 fresh；fresh 保留时钟与已建中心",
+      "ok": true,
+      "detail": "{\"opsResetState\":{\"clock\":\"2026-12-29T08:00:00+08:00\",\"processed\":800000000},\"freshKept\":{\"clock\":\"2026-12-29T09:00:00+08:00\",\"centers\":\"DC-QA\",\"hasDcQa\":true}}"
+    },
+    {
+      "name": "A8 刷新保留路由/场景/时钟/故障进度；旧 V3 存储键哨兵不变；V4 存储键完整",
+      "ok": true,
+      "detail": "{\"path\":\"/monitoring/alerts\",\"scenario\":\"ops\",\"clock\":\"2026-12-29T09:00:00+08:00\",\"faultActive\":true,\"alert\":true,\"v3Sentinel\":\"keep-me\",\"v4Keys\":true}"
+    },
+    {
+      "name": "A8 390 窄屏无横向溢出",
+      "ok": true,
+      "detail": "{\"overflow\":false,\"scrollW\":390,\"innerW\":390}"
+    },
+    {
+      "name": "B0 fresh 空厂：投建指引 9 步可见，时钟 08:00",
+      "ok": true,
+      "detail": "{\"clock\":\"2026-12-29T08:00:00+08:00\",\"steps\":9,\"hasGuide\":true}"
+    },
+    {
+      "name": "B1 步骤 1–5：中心/工厂/2×H800 节点/集群/资源组/文本模型/权重/镜像/配方 R01/QA 标准基线完成",
+      "ok": true,
+      "detail": "{\"mv\":\"MV01\",\"w\":\"W01\",\"recipe\":\"R01\",\"cluster\":\"K01\",\"group\":\"G01\"}"
+    },
+    {
+      "name": "B1 P11 打开五步建线向导",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B1 P11 五步建线 L01：自动选机/部署/预热/联验 → 1 台占用 1 台空闲，有效 50k/10k，未关联产品线",
+      "ok": true,
+      "detail": "{\"id\":\"L01\",\"status\":\"生产中\",\"occupied\":1,\"free\":1,\"eff\":{\"in\":50000,\"out\":10000},\"productLines\":0}"
+    },
+    {
+      "name": "B1 P10 建 PL01（待投产），未接入前不贡献产品线产能",
+      "ok": true,
+      "detail": "{\"id\":\"PL01\",\"status\":\"待投产\",\"effBeforeBind\":{\"in\":0,\"out\":0},\"activeBindings\":0}"
+    },
+    {
+      "name": "B1 P10 接入 L01 准入通过",
+      "ok": true,
+      "detail": "bound=1"
+    },
+    {
+      "name": "B1 P16 发布轮询策略 v1（目标 L01）",
+      "ok": true,
+      "detail": "{\"v\":1,\"strategy\":\"round_robin\",\"targets\":\"L01\"}"
+    },
+    {
+      "name": "B1 P10 启用 PL01 → 有效 50,000/10,000（启用前待投产）",
+      "ok": true,
+      "detail": "{\"beforeEnable\":{\"status\":\"待投产\",\"eff\":{\"in\":50000,\"out\":10000}},\"enabled\":{\"status\":\"已启用\",\"eff\":{\"in\":50000,\"out\":10000}}}"
+    },
+    {
+      "name": "B2 P12 建客户 C01（星河云科技）",
+      "ok": true,
+      "detail": "{\"id\":\"C01\",\"name\":\"星河云科技\"}"
+    },
+    {
+      "name": "B2 P15 选 C01/PL01 首笔模拟调用：1,000/600/200 → 1,200/未命中 400，返回追踪号",
+      "ok": true,
+      "detail": "{\"sel\":{\"customer\":\"C01\",\"pl\":\"PL01\"},\"trace\":\"TR-202612290800-0027\",\"p\":1200}"
+    },
+    {
+      "name": "B2 live 用量 08:00 即时可见：独立 live 桶，08–09 窗 1,200/1 请求，今日 1,200，种子前 0",
+      "ok": true,
+      "detail": "{\"beforeToday\":0,\"win\":{\"processed\":1200,\"requests\":1},\"today\":1200}"
+    },
+    {
+      "name": "B2 P17 追踪详情：实例/部署版本 v1/轮询调度依据/处理量 1,200/未命中 400",
+      "ok": true,
+      "detail": "{\"trace\":\"TR-202612290800-0027\",\"hasInstance\":true,\"hasV1\":true,\"hasRound\":true,\"has1200\":true,\"hasMiss400\":true,\"hasBasis\":true}"
+    },
+    {
+      "name": "B2 P17 客户交付视图仅确认交付 1,200",
+      "ok": true,
+      "detail": "{\"label\":true,\"has1200\":true}"
+    },
+    {
+      "name": "B2 重看 P17 详情不增加处理量（仍 1,200 / live 窗口 1,200）",
+      "ok": true,
+      "detail": "{\"procBefore\":1200,\"proc\":1200,\"win\":1200}"
+    },
+    {
+      "name": "B2 P24 生产分析核对：输入 1,000 / 命中 600 / 输出 200 / 处理量 1,200 / 命中率 60%",
+      "ok": true,
+      "detail": "{\"input\":1000,\"hit\":600,\"output\":200,\"processed\":1200,\"hitRate\":0.6}"
+    },
+    {
+      "name": "B2 P28 客户分析核对：C01 输入 1,000 / 命中 600 / 输出 200 / 处理量 1,200 / 命中率 60%",
+      "ok": true,
+      "detail": "{\"input\":1000,\"hit\":600,\"output\":200,\"processed\":1200,\"hitRate\":0.6,\"code\":\"C01\"}"
+    },
+    {
+      "name": "B2 推进 09:00 后 live 桶累计仍 1,200（不重复计入，请求 1）",
+      "ok": true,
+      "detail": "{\"winProcessed\":1200,\"winRequests\":1,\"today\":1200,\"p24Processed\":1200,\"reqs\":1}"
+    },
+    {
+      "name": "无 /api 后端请求、无 console/page error",
+      "ok": true,
+      "detail": "{\"api\":[],\"consoleErrors\":[],\"errLogs\":[]}"
+    }
+  ]
+}
