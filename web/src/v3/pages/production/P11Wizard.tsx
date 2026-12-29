@@ -5,7 +5,7 @@ import { useV3Store } from '../../mock/store';
 import { fmtInt, fmtPercentRaw, fmtRmbInt } from '../../format';
 import { AlertBar, Drawer, EmptyState, KeyValue, LoadingButton, Tag } from '../../shell/ui';
 import { Icon } from '../../components/Icon';
-import { chipLabelOfLine, modelVersionLabel, todayOf } from './shared';
+import { chipLabelOfLine, imageFrameworkText, imageRuntimeText, modelVersionLabel, recipeImageSnapshot, todayOf } from './shared';
 import { parseMs } from '../../mock/time';
 
 export interface CreateWizardProps {
@@ -145,7 +145,7 @@ function findSamplePlan(state: V3State): {
 }
 
 export function CreateLineWizard({ onClose, onCreated, notify, navigate, initialGroupId }: CreateWizardProps) {
-  const { state, actions, tx } = useV3Store();
+  const { state, actions, selectors, tx } = useV3Store();
   const today = todayOf(state);
   const initialGroup = initialGroupId ? state.groups.find((g) => g.id === initialGroupId) : null;
   const modelOpts = state.models.flatMap((m) => m.versions.map((v) => ({ modelId: m.id, versionId: v.id, label: `${m.name} ${v.version}（${m.id} ${v.id}）` })));
@@ -341,7 +341,7 @@ export function CreateLineWizard({ onClose, onCreated, notify, navigate, initial
           </button>
         ))}
       </div>
-      {stepError && <AlertBar tone="err" >{stepError}</AlertBar>}
+      {stepError && <div data-testid="wizard-error"><AlertBar tone="err" >{stepError}</AlertBar></div>}
       {initialGroup && step === 2 && (
         <AlertBar tone="info">来自资源组 <strong>{initialGroup.id}</strong>（集群 {initialGroup.clusterId}）；已优先定位该集群的可用节点。</AlertBar>
       )}
@@ -392,40 +392,54 @@ export function CreateLineWizard({ onClose, onCreated, notify, navigate, initial
             />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="wizard-recipes">
-              {recipeCandidates.map(({ recipe: r, baseline: b }) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  className="v3-card"
-                  style={{ marginBottom: 0, textAlign: 'left', cursor: 'pointer', borderColor: recipeId === r.id ? 'var(--v3-brand)' : undefined, background: recipeId === r.id ? '#f7faff' : '#fff' }}
-                  data-testid={`wizard-recipe-option-${r.id}`}
-                  onClick={() => {
-                    setRecipeId(r.id); setStepError(''); setSelected({});
-                    const c = state.clusters.find((x) => x.id === clusterId);
-                    if (c && (c.vendor !== r.vendor || c.model !== r.chipModel)) setClusterId('');
-                  }}
-                >
-                  <div className="v3-card-b">
-                    <div className="v3-flex-between">
-                      <div>
-                        <span className="v3-strong">{r.name}</span>{' '}
-                        <Tag tone={recipeId === r.id ? 'brand' : 'info'}>{r.id} · {r.source === 'preset' ? '预置' : '自定义'}</Tag>{' '}
-                        <Tag tone={r.topology === 'pd' ? 'warn' : 'ghost'}>{r.topology === 'pd' ? 'PD 分离' : '混合'}</Tag>
+              {recipeCandidates.map(({ recipe: r, baseline: b }) => {
+                const snap = recipeImageSnapshot(state, r);
+                const imgCheck = selectors.validateRecipeImage(state, r);
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className="v3-card"
+                    style={{ marginBottom: 0, textAlign: 'left', cursor: 'pointer', borderColor: recipeId === r.id ? 'var(--v3-brand)' : undefined, background: recipeId === r.id ? '#f7faff' : '#fff' }}
+                    data-testid={`wizard-recipe-option-${r.id}`}
+                    onClick={() => {
+                      setRecipeId(r.id); setStepError(''); setSelected({});
+                      const c = state.clusters.find((x) => x.id === clusterId);
+                      if (c && (c.vendor !== r.vendor || c.model !== r.chipModel)) setClusterId('');
+                    }}
+                  >
+                    <div className="v3-card-b">
+                      <div className="v3-flex-between">
+                        <div>
+                          <span className="v3-strong">{r.name}</span>{' '}
+                          <Tag tone={recipeId === r.id ? 'brand' : 'info'}>{r.id} · {r.source === 'preset' ? '预置' : '自定义'}</Tag>{' '}
+                          <Tag tone={r.topology === 'pd' ? 'warn' : 'ghost'}>{r.topology === 'pd' ? 'PD 分离' : '混合'}</Tag>
+                        </div>
+                        <span className="v3-muted v3-small">基线 {b!.code}（v{b!.recipeVersion}）</span>
                       </div>
-                      <span className="v3-muted v3-small">基线 {b!.code}（v{b!.recipeVersion}）</span>
+                      <div style={{ height: 8 }} />
+                      <div data-testid={`wizard-recipe-image-${r.id}`}>
+                        <KeyValue
+                          items={[
+                            { label: '机型', value: r.chipLabel },
+                            { label: '推理镜像版本 / tag', value: snap.image ? `${snap.imageId} · ${snap.image.name} · tag ${snap.imageTag}（镜像版本 ${snap.imageVersion}）` : `${snap.imageId} · ${snap.imageRef}` },
+                            { label: '推理框架（名称 + 版本）', value: imageFrameworkText(snap) },
+                            { label: '运行环境', value: imageRuntimeText(snap) },
+                            { label: 'QA 基线吞吐', value: `${fmtInt(b!.inputThroughput)} / ${fmtInt(b!.outputThroughput)} Token/s（命中率 ${fmtPercentRaw(b!.hitRatePct)}）` },
+                            { label: '单元规格', value: r.topology === 'mixed' ? `混合 ${r.roleSpec.mixed?.nodesPerUnit ?? 1} 台/单元` : `分离 ${r.roleSpec.pd?.prefill.nodesPerUnit ?? 1}P + ${r.roleSpec.pd?.decode.nodesPerUnit ?? 1}D / 单元，KV 上限 ${r.roleSpec.pd?.kvSupportedUnits ?? 1} 单元` },
+                            { label: '基线测试规模', value: `${b!.testScale.label}（${b!.testScale.nodes} 台 / ${b!.testScale.cards} 卡）` },
+                          ]}
+                        />
+                      </div>
+                      {!imgCheck.ok && (
+                        <div style={{ marginTop: 8 }} data-testid={`wizard-recipe-image-warning-${r.id}`}>
+                          <AlertBar tone="warn"><strong>镜像复核未通过：</strong>{imgCheck.reason}。选择该配方新建/部署将被底座拒绝并给出原因；请改选其他配方或先启用/改选镜像。</AlertBar>
+                        </div>
+                      )}
                     </div>
-                    <div style={{ height: 8 }} />
-                    <KeyValue
-                      items={[
-                        { label: '机型 / 引擎', value: `${r.chipLabel} · ${r.engine} ${r.engineVersion}` },
-                        { label: 'QA 基线吞吐', value: `${fmtInt(b!.inputThroughput)} / ${fmtInt(b!.outputThroughput)} Token/s（命中率 ${fmtPercentRaw(b!.hitRatePct)}）` },
-                        { label: '单元规格', value: r.topology === 'mixed' ? `混合 ${r.roleSpec.mixed?.nodesPerUnit ?? 1} 台/单元` : `分离 ${r.roleSpec.pd?.prefill.nodesPerUnit ?? 1}P + ${r.roleSpec.pd?.decode.nodesPerUnit ?? 1}D / 单元，KV 上限 ${r.roleSpec.pd?.kvSupportedUnits ?? 1} 单元` },
-                        { label: '基线测试规模', value: `${b!.testScale.label}（${b!.testScale.nodes} 台 / ${b!.testScale.cards} 卡）` },
-                      ]}
-                    />
-                  </div>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           )}
           <div className="v3-help" style={{ marginTop: 10 }}>仅列出当前模型版本下“已发布且有有效基线”的配方；显示基线 QA 编号以便追溯。</div>
@@ -549,12 +563,22 @@ export function CreateLineWizard({ onClose, onCreated, notify, navigate, initial
       )}
 
       {/* Step 4 确认部署 */}
-      {step === 3 && (
+      {step === 3 && (() => {
+        const snap = recipeImageSnapshot(state, recipe);
+        const imgCheck = selectors.validateRecipeImage(state, recipe);
+        return (
         <div data-testid="wizard-summary">
           {validation.errors.length > 0 && (
             <AlertBar tone="err">
               <strong>尚不能部署：</strong>{validation.errors.join('；')}
             </AlertBar>
+          )}
+          {!imgCheck.ok && (
+            <div data-testid="wizard-image-warning">
+              <AlertBar tone="err">
+                <strong>镜像复核未通过：</strong>{imgCheck.reason}。确认创建/部署将被底座拒绝并保持原供给不变；请改选其他配方，或先在 P22 推理镜像启用/改选匹配镜像。
+              </AlertBar>
+            </div>
           )}
           <div className="v3-section-title">部署前汇总</div>
           <KeyValue
@@ -562,6 +586,11 @@ export function CreateLineWizard({ onClose, onCreated, notify, navigate, initial
               { label: '产线名称', value: name.trim() || nextLineIdFor(state) },
               { label: '模型版本', value: modelVersionLabel(state, modelId, versionId) },
               { label: '配方 / 基线', value: recipe ? `${recipe.id} ${recipe.name} · 基线 ${baseline?.code || '—'}` : '—' },
+              { label: '机型', value: snap.chipLabel },
+              { label: '推理镜像版本 / tag', value: snap.image ? `${snap.imageId} · ${snap.image.name} · tag ${snap.imageTag}（镜像版本 ${snap.imageVersion}）` : `${snap.imageId} · ${snap.imageRef}` },
+              { label: '推理框架（名称 + 版本）', value: imageFrameworkText(snap) },
+              { label: '运行环境', value: imageRuntimeText(snap) },
+              { label: '镜像状态 / 复核', value: <Tag tone={imgCheck.ok ? 'ok' : 'err'}>{imgCheck.ok ? `${snap.statusLabel} · 匹配` : imgCheck.reason}</Tag> },
               { label: '集群 / 拓扑', value: cluster ? `${cluster.id} ${cluster.chipLabel} · ${recipe?.topology === 'pd' ? 'PD 分离' : '混合'}` : '—' },
               { label: '总节点 / 加速卡', value: `${validation.assignments.length} 台 / ${totalCards} 卡` },
               { label: '预计占用', value: `${fmtRmbInt(hourlyRate)}/h（卡时单价 ${cardHourRate.toFixed(2)} 元/卡时）` },
@@ -595,7 +624,8 @@ export function CreateLineWizard({ onClose, onCreated, notify, navigate, initial
             规划吞吐按有效基线双维吞吐 × 完整单元数 × 扩展效率（{state.config.extensionEfficiency}，模拟假设）计算。确认部署将占用所选整机并开始计费；失败时新增占用需清理后重试。
           </AlertBar>
         </div>
-      )}
+        );
+      })()}
     </Drawer>
   );
 }

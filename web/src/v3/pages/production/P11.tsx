@@ -9,8 +9,8 @@ import {
 } from '../../shell/ui';
 import { Icon } from '../../components/Icon';
 import {
-  StatusTag, capacityRatio, chipLabelOfLine, costText, lineModelLabel, modelVersionLabel,
-  serviceShort, todayOf,
+  StatusTag, capacityRatio, chipLabelOfLine, costText, guaranteeDept, imageFrameworkText, imageRuntimeText,
+  lineImageSnapshot, lineModelLabel, modelVersionLabel, recipeImageSnapshot, serviceShort, todayOf,
 } from './shared';
 import { CreateLineWizard } from './P11Wizard';
 import { ScaleLineDrawer, type ScaleContext, type ScaleRetryPlan } from './P11Scale';
@@ -66,7 +66,7 @@ function reconstructAssignments(state: V3State, line: LineRecord): LineRecord['a
 
 function LineDetailDrawer({
   lineId, navigate, notify, onClose, onOpenScale, onStop, onOffline, onStart, onRestart, onDeploy, onCleanup, onRetry,
-  actionBusy, retryPlan,
+  actionBusy, retryPlan, actionError,
 }: {
   lineId: string;
   navigate: PageProps['navigate'];
@@ -82,11 +82,14 @@ function LineDetailDrawer({
   onRetry: (lineId: string) => void;
   actionBusy: BusyKind;
   retryPlan: ScaleRetryPlan | null;
+  actionError: { kind: string; message: string } | null;
 }) {
   const { state, selectors } = useV3Store();
   const line = state.lines.find((l) => l.id === lineId) || null;
   if (!line) return null;
   const recipe = state.recipes.find((r) => r.id === line.recipeId) || null;
+  const imgSnap = lineImageSnapshot(state, line);
+  const imgCheck = selectors.validateRecipeImage(state, recipe);
   const model = state.models.find((m) => m.id === line.modelId);
   const cluster = state.clusters.find((c) => c.id === line.clusterId);
   const svc = line.serviceId ? state.services.find((s) => s.id === line.serviceId) || null : null;
@@ -120,7 +123,7 @@ function LineDetailDrawer({
     <Drawer
       open
       title={<span>{line.name} <StatusTag status={line.status} label={({ running: '运行中', stopped: '已停止', draft: '草稿', failed: '失败', offline: '已下线' } as Record<string, string>)[line.status] || line.status} /></span>}
-      subtitle={`${line.id} · ${modelVersionLabel(state, line.modelId, line.versionId)} · ${recipe?.chipLabel || chipLabelOfLine(state, line)} · ${line.topology === 'pd' ? 'PD 分离' : '混合'} · 集群 ${line.clusterId} · 配方 ${line.recipeId} · 基线 ${line.baselineSnapshot?.code || '—'}`}
+      subtitle={`${line.id} · ${modelVersionLabel(state, line.modelId, line.versionId)} · ${recipe?.chipLabel || chipLabelOfLine(state, line)} · ${line.topology === 'pd' ? 'PD 分离' : '混合'} · 集群 ${line.clusterId} · 配方 ${line.recipeId} v${line.recipeVersion} · 镜像 ${imgSnap.imageId}（${imageFrameworkText(imgSnap)} / ${imageRuntimeText(imgSnap)}） · 基线 ${line.baselineSnapshot?.code || '—'}`}
       onClose={onClose}
       width={760}
       testId="line-detail-drawer"
@@ -153,8 +156,14 @@ function LineDetailDrawer({
         </>
       )}
     >
+      {actionError && (
+        <div data-testid="line-action-error"><AlertBar tone="err"><strong>操作被拒绝：</strong>{actionError.message}</AlertBar></div>
+      )}
       {fault.faulted && line.status === 'running' && (
         <div data-testid="line-fault-alert"><AlertBar tone="err"><strong>产线故障/不可用：</strong>{fault.reason}。占用继续计费，可用吞吐为 0；当前服务缺口按台账实时计算。</AlertBar></div>
+      )}
+      {line.status === 'running' && !imgCheck.ok && (
+        <div data-testid="line-image-check"><AlertBar tone="warn"><strong>镜像复核未通过：</strong>{imgCheck.reason}。运行中产线继续运行、可服务、可计费；新部署与扩容新增节点会被底座拒绝并给出原因；缩容、停止、下线不受影响。</AlertBar></div>
       )}
       {line.status === 'running' && !endpointOk && <AlertBar tone="warn"><strong>端点异常：</strong>端点已从服务调度候选中排除；{line.id === 'L01' ? '演示开关：端点失效' : '请检查端点健康'}。</AlertBar>}
       {line.status === 'stopped' && (
@@ -207,6 +216,24 @@ function LineDetailDrawer({
           </div>
         </AlertBar>
       )}
+
+      <div className="v3-section-title">配方与镜像引用快照（投产时锁定）</div>
+      <div className="v3-card" style={{ marginBottom: 12 }}>
+        <div className="v3-card-b" data-testid="line-image-ref">
+          <KeyValue
+            items={[
+              { label: '配方 / 版本', value: `${line.recipeId} v${line.recipeVersion}${recipe ? ` · ${recipe.name}` : ''}` },
+              { label: '机型', value: imgSnap.chipLabel },
+              { label: '推理镜像版本', value: imgSnap.imageId === '—' ? '未选择' : imgSnap.imageId },
+              { label: '镜像名称 / tag', value: imgSnap.image ? `${imgSnap.image.name} · ${imgSnap.image.repoUrl}:${imgSnap.image.tag}（镜像版本 ${imgSnap.image.version}）` : imgSnap.imageRef },
+              { label: '推理框架（名称 + 版本）', value: imageFrameworkText(imgSnap) },
+              { label: '运行环境', value: imageRuntimeText(imgSnap) },
+              { label: '镜像当前状态', value: <StatusTag status={imgSnap.status === 'enabled' ? 'enabled' : imgSnap.status === 'disabled' ? 'disabled' : 'invalid'} label={imgSnap.statusLabel} /> },
+              { label: '快照说明', value: imgSnap.image && imgSnap.status === 'disabled' ? '镜像已停用不改变本产线快照；仅阻止新部署/扩容新增节点' : '历史引用锁定：不随配方改版或镜像停用变化' },
+            ]}
+          />
+        </div>
+      </div>
 
       <div className="v3-section-title">节点分配</div>
       {line.assignments.length === 0 ? (
@@ -376,6 +403,9 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
 
   const [actionBusy, setActionBusy] = useState<BusyKind>(null);
   const actionBusyRef = useRef(false);
+  const [actionError, setActionError] = useState<{ lineId: string; kind: string; message: string } | null>(null);
+  const showActionError = (lineId: string, kind: string, message: string) => setActionError({ lineId, kind, message });
+  const clearActionError = (lineId?: string) => setActionError((prev) => (!prev || !lineId || prev.lineId === lineId ? null : prev));
 
   const qstr = query.toString();
   const lastQ = useRef('');
@@ -446,7 +476,8 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
     const svc = line.serviceId ? state.services.find((s) => s.id === line.serviceId) || null : null;
     const svcCap = svc ? selectors.computeServiceCapacity(state, svc.id) as { availableInput: number; availableOutput: number } : null;
     const cards = line.assignments.reduce((s, a) => s + (state.nodes.find((n) => n.id === a.nodeId)?.cards || 0), 0);
-    return { line, cap, fault, endpointOk, svc, svcCap, cards };
+    const imgSnap = lineImageSnapshot(state, line);
+    return { line, cap, fault, endpointOk, svc, svcCap, cards, imgSnap };
   }), [filteredLines, state, selectors]);
 
   // ===== 生命周期 =====
@@ -469,9 +500,11 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
     setConfirmBusy(false);
     if (!res.ok) {
       setConfirmError(res.error || '操作失败');
+      showActionError(line.id, confirmAction.kind, res.error || '操作失败');
       notify(res.error || '操作失败', 'err');
       return;
     }
+    clearActionError(line.id);
     const hourly = line.assignments.reduce((s, a) => s + (state.nodes.find((n) => n.id === a.nodeId)?.hourlyRate || 0), 0);
     if (confirmAction.kind === 'stop') {
       notify(`已停止产线 ${line.id}：保留节点 ${line.assignments.map((a) => a.nodeId).join('、') || '—'} 与占用，继续计费 ${fmtRmbInt(hourly)}/h；端点已停用、可用吞吐为 0`, 'ok');
@@ -494,12 +527,15 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
     actionBusyRef.current = false;
     setActionBusy(null);
     if (!res.ok) {
+      showActionError(line.id, kind, res.error || '操作失败');
       notify(res.error || '操作失败', 'err');
       return;
     }
+    clearActionError(line.id);
     if (kind === 'deploy') {
       const data = res.data as { line: LineRecord; task: { status?: string } | null; warning?: string };
       if (data.warning || data.line?.status === 'failed') {
+        showActionError(line.id, 'deploy', data.warning || '预热失败');
         notify(`部署失败：${data.warning || '预热失败'}；新增节点占用中，请清理后重试`, 'err');
       } else {
         notify(`部署成功：${line.id} 已运行，端点已更新；请接入模型服务`, 'ok');
@@ -525,9 +561,11 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
     actionBusyRef.current = false;
     setActionBusy(null);
     if (!res.ok) {
+      showActionError(lineId, 'cleanup', res.error || '清理失败');
       notify(res.error || '清理失败', 'err');
       return;
     }
+    clearActionError(lineId);
     const data = res.data as { line: LineRecord; releasedNodes: string[] };
     if (plan) {
       setScaleRetry((prev) => ({ ...prev, [lineId]: plan }));
@@ -557,14 +595,17 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
       if (plan && line.status === 'running') {
         const res = actions.scaleLine({ lineId, addNodeIds: plan.nodeIds, roles: line.topology === 'pd' ? plan.roles : undefined });
         if (!res.ok) {
+          showActionError(lineId, 'retry', res.error || '重试扩容失败');
           notify(res.error || '重试扩容失败', 'err');
           return;
         }
         const data = res.data as { line: LineRecord; task: { id?: string; status?: string } | null; warning?: string; failed?: boolean };
         if (data.failed || data.warning || data.line.pendingScale) {
+          showActionError(lineId, 'retry', data.line.pendingScale?.error || data.warning || '重试仍失败');
           notify(`${data.warning || data.line.pendingScale?.error || '重试仍失败'}；原供给不变，请关闭演示开关并清理后重试`, 'err');
           return;
         }
+        clearActionError(lineId);
         setScaleRetry((prev) => { const n = { ...prev }; delete n[lineId]; return n; });
         const fresh = getState();
         const freshLine = fresh.lines.find((l) => l.id === lineId);
@@ -596,13 +637,16 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
         }
         const res = actions.retryDeployLine({ lineId });
         if (!res.ok) {
+          showActionError(lineId, 'retry', res.error || '重试部署失败');
           notify(res.error || '重试部署失败', 'err');
           return;
         }
         const data = res.data as { line: LineRecord; task: { status?: string } | null; warning?: string };
         if (data.warning || data.line?.status === 'failed') {
+          showActionError(lineId, 'retry', data.warning || '预热失败');
           notify(`重试部署失败：${data.warning || '预热失败'}；请清理后重试`, 'err');
         } else {
+          clearActionError(lineId);
           notify(`重试部署成功：${lineId} 已运行，端点已更新；请接入模型服务`, 'ok');
         }
         return;
@@ -635,7 +679,7 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
       nodes, hourly, svc: null,
       capBefore: 0, capBeforeOut: 0, capAfter: 0, capAfterOut: 0,
       gapBefore: 0, gapBeforeOut: 0, gapAfter: 0, gapAfterOut: 0,
-      guarantees: [] as Array<{ id: string; appId: string }>, L: 0, Lout: 0,
+      guarantees: [] as Array<{ id: string; dept: string }>, L: 0, Lout: 0,
     };
     const capSvc = selectors.computeServiceCapacity(state, svc.id);
     const ledger = selectors.computeLedger(state, { serviceId: svc.id });
@@ -645,7 +689,7 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
     const otherCap = capSvc.lines.filter((l) => l.lineId !== confirmLine.id && l.schedulable);
     const afterIn = otherCap.reduce((s, l) => s + l.availableInput, 0);
     const afterOut = otherCap.reduce((s, l) => s + l.availableOutput, 0);
-    const gs = state.guarantees.filter((g) => g.serviceId === svc.id && (g.status === 'active' || g.status === 'pending')).map((g) => ({ id: g.id, appId: g.appId }));
+    const gs = state.guarantees.filter((g) => g.serviceId === svc.id && (g.status === 'active' || g.status === 'pending')).map((g) => ({ id: g.id, dept: guaranteeDept(state, g) }));
     return {
       nodes, hourly, svc,
       capBefore: capSvc.availableInput, capBeforeOut: capSvc.availableOutput,
@@ -672,6 +716,15 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
           </>
         )}
       />
+
+      {actionError && (
+        <div data-testid="line-action-error">
+          <AlertBar tone="err">
+            <strong>操作被拒绝（{actionError.lineId} · {actionError.kind}）：</strong>{actionError.message}
+            <button className="v3-link" onClick={() => clearActionError()} style={{ marginLeft: 8 }}>关闭提示</button>
+          </AlertBar>
+        </div>
+      )}
 
       {!state.factory && (
         <AlertBar tone="warn">
@@ -723,6 +776,7 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
                   <tr>
                     <th>产线 / 模型</th>
                     <th>配方 / 基线</th>
+                    <th>镜像 / 推理框架 / 运行环境</th>
                     <th>集群 / 拓扑</th>
                     <th className="num">节点数</th>
                     <th className="num">卡数</th>
@@ -735,7 +789,7 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map(({ line, cap, fault, endpointOk, svc, svcCap, cards }) => {
+                  {rows.map(({ line, cap, fault, endpointOk, svc, svcCap, cards, imgSnap }) => {
                     const recipe = state.recipes.find((r) => r.id === line.recipeId);
                     const util = cap.standardInput > 0 ? cap.availableInput / cap.standardInput : null;
                     const pending = !!line.pendingScale;
@@ -750,7 +804,15 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
                         </td>
                         <td>
                           <div>{recipe?.name || line.recipeId}</div>
-                          <div className="v3-muted v3-small">{line.recipeId} · {line.baselineSnapshot?.code || '—'}</div>
+                          <div className="v3-muted v3-small">{line.recipeId} v{line.recipeVersion} · 基线 {line.baselineSnapshot?.code || '—'}</div>
+                        </td>
+                        <td data-testid="line-image-ref" data-line-id={line.id}>
+                          <div className="v3-strong">{imgSnap.imageId} · {imageFrameworkText(imgSnap)}</div>
+                          <div className="v3-muted v3-small">{line.recipeId} v{line.recipeVersion} · {imageRuntimeText(imgSnap)} · tag {imgSnap.imageTag}</div>
+                          <div className="v3-muted v3-small">{imgSnap.image ? `${imgSnap.image.name} · 镜像版本 ${imgSnap.imageVersion}` : '未选择推理镜像'}</div>
+                          <div style={{ marginTop: 2 }}>
+                            <Tag tone={imgSnap.status === 'enabled' ? 'ok' : imgSnap.status === 'disabled' ? 'warn' : 'err'}>{imgSnap.statusLabel}{imgSnap.status === 'disabled' ? '（运行中不受影响）' : ''}</Tag>
+                          </div>
                         </td>
                         <td>
                           <div>{line.clusterId}</div>
@@ -842,6 +904,7 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
           onRetry={(lid) => doRetry(lid)}
           actionBusy={actionBusy}
           retryPlan={scaleRetry[detailId] || null}
+          actionError={actionError && actionError.lineId === detailId ? { kind: actionError.kind, message: actionError.message } : null}
         />
       )}
 
@@ -901,7 +964,7 @@ export default function ProductionLinesPage({ navigate, notify, query }: PagePro
             />
             {confirmAction.kind === 'offline' && confirmLine.serviceId && (
               <AlertBar tone="warn">
-                下线前需先摘除服务绑定并释放/迁移受影响保障：本线仍绑定 <strong>{confirmLine.serviceId}</strong>{confirmImpact.guarantees.length ? `（关联保障 ${confirmImpact.guarantees.map((g) => `${g.id}·${g.appId}`).join('、')}）` : ''}。底座将拒绝下线并返回可处理原因；确认后错误会显示在此。
+                下线前需先摘除服务绑定并释放/迁移受影响保障：本线仍绑定 <strong>{confirmLine.serviceId}</strong>{confirmImpact.guarantees.length ? `（关联保障 ${confirmImpact.guarantees.map((g) => `${g.id}·${g.dept}`).join('、')}）` : ''}。底座将拒绝下线并返回可处理原因；确认后错误会显示在此。
                 <div className="v3-btn-row" style={{ marginTop: 6 }}>
                   <button className="v3-link" onClick={() => { setConfirmAction(null); navigate(`/services/bindings?service=${confirmLine.serviceId}&lineId=${confirmLine.id}`); }}>前往模型服务摘除绑定 →</button>
                   <button className="v3-link" onClick={() => { setConfirmAction(null); navigate(`/capacity/ledger?service=${confirmLine.serviceId}&lineId=${confirmLine.id}&tab=guarantees`); }}>前往产能台账释放/迁移保障 →</button>
