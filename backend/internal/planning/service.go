@@ -119,6 +119,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v2/capacity/ledgers/{ledgerId}/slices", s.handleListLedgerSlices)
 	mux.HandleFunc("GET /api/v2/capacity/supply", s.handleListSupply)
 	mux.HandleFunc("GET /api/v2/capacity/summary", s.handleCapacitySummary)
+	mux.HandleFunc("GET /api/v2/capacity/gaps", s.handleGapAudit)
+	mux.HandleFunc("POST /api/v2/capacity/gaps/preview", s.handleGapPreview)
 	mux.HandleFunc("POST /api/v2/reservations", s.handleReserve)
 	mux.HandleFunc("GET /api/v2/reservations", s.handleListReservations)
 	mux.HandleFunc("GET /api/v2/reservations/{id}", s.handleGetReservation)
