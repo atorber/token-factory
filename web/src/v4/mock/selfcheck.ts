@@ -543,26 +543,18 @@ export function runSelfCheck(): SelfCheckResult {
       assert(res.request.input === 1000 && res.request.hit === 600 && res.request.output === 200, '请求计量字段不符');
       assert(res.request.attempts.length === 1 && res.request.traceId.length > 0, '尝试或追踪号缺失');
 
-      // 现有 baseline 调度仍写非 live 当前小时桶：08:00 不提前计入（等 cc 写入独立 live 桶）
-      const nonLive08 = usageInWindow(getState(), T0800, T0900);
-      assert(nonLive08.processed === 0, `非 live 当前小时桶不应提前计入，实际 ${nonLive08.processed}`);
-
-      // 模拟 cc 新语义：将本次模拟调用写入的增量桶标记 live=true（不触碰种子 08–09 桶）
-      tx(
-        (draft) => {
-          const bucket = draft.usage.find(
-            (u) => u.bucketStart === T0800 && u.customerId === 'C02' && u.lineId === 'L01' && u.input === 1000,
-          );
-          if (!bucket) throw new Error('未找到模拟调用写入的 08–09 增量桶');
-          bucket.live = true;
-        },
-        { action: '自检：标记 live 用量桶', objectType: 'usage', objectId: 'live', permission: 'demo:control', skipAudit: true },
-      );
+      // 模拟调用直接写入独立 live:true 增量桶（不修改种子 08–09 两桶），08:00 即时可见
       const s08 = getState();
-      const liveBucket = s08.usage.find((u) => u.bucketStart === T0800 && u.customerId === 'C02' && u.lineId === 'L01');
+      const liveBucket = s08.usage.find(
+        (u) => u.live === true && u.bucketStart === T0800 && u.customerId === 'C02' && u.lineId === 'L01',
+      );
       if (!liveBucket) throw new Error('未找到 live 增量桶');
-      assert(liveBucket.live === true && liveBucket.input === 1000 && liveBucket.hit === 600 && liveBucket.output === 200, 'live 增量桶内容不符');
+      assert(liveBucket.input === 1000 && liveBucket.hit === 600 && liveBucket.output === 200, 'live 增量桶内容不符');
       assert(isUsageBucketRealized(s08, liveBucket), 'live 桶应立即可计入');
+      assert(
+        s08.usage.filter((u) => u.bucketStart === T0800 && u.customerId === 'C02' && u.lineId === 'L01').length === 1,
+        '模拟调用不应叠加多条 08–09 增量桶',
+      );
       const seedBucket = s08.usage.find((u) => u.id === 'USE-20261229-08-L01');
       assert(seedBucket && seedBucket.live !== true && !isUsageBucketRealized(s08, seedBucket), '种子 08–09 桶 08:00 时不应 realized');
 

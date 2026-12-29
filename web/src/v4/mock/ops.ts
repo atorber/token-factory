@@ -1680,11 +1680,18 @@ export function usageRecordsInWindow(state: V4State, startIso: string, endIso: s
   const end = parseTime(endIso);
   const clockMs = parseTime(state.clock);
   return state.usage.filter((u) => {
+    if (!u.bucketStart) return false;
     const bs = parseTime(u.bucketStart);
+    if (bs < start) return false;
+    // 与 shared core 的 live 口径对齐：live 增量桶（模拟调用）立即可计入，右端可等于 end；
+    // 非 live 种子整小时桶仅在 bucketEnd <= 时钟时计入（08:00 不提前计入 08–09）。
+    const live = u.live === true;
+    if (!(bs < end || (live && bs <= end))) return false;
+    if (live) return true;
+    if (!u.bucketEnd) return false;
     const be = parseTime(u.bucketEnd);
     if (be > clockMs) return false;
-    if (bs < start) return false;
-    return bs < end || (includeCurrentHour && bs <= end);
+    return true;
   });
 }
 

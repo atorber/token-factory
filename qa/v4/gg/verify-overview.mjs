@@ -153,6 +153,7 @@ try {
     window.__v4.resetScenario('ops');
     window.__v4.actions.expandLine('L02');
     window.__v4.actions.validateLine('L02');
+    window.__v4.actions.evaluateDemand('D-C02');
     window.__v4.actions.confirmDemand('D-C02');
     window.__v4.advanceClock('09:00');
   })()`);
