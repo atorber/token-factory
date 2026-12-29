@@ -1,0 +1,132 @@
+{
+  "capturedAt": "2026-12-29T14:30:43.930Z",
+  "previousHead": "8c2242468af08214d6ff704cc6b51ab0dc66cf4a",
+  "headBeforeEvidenceCommit": "d4184344b8199a27a40aebad0c4141e3d519cfbb",
+  "merges": [
+    {
+      "commit": "e3c7655",
+      "branch": "atorber/v4-compute-models",
+      "branchHead": "1d72d45c562841da78a750cb87f1885225eb4364",
+      "conflicts": false,
+      "files": 15
+    },
+    {
+      "commit": "d418434",
+      "branch": "atorber/v4-monitoring-analytics",
+      "branchHead": "1492fba9eca5ee6b94682eec4c1e1e1eb90e4",
+      "conflicts": false,
+      "files": 22
+    }
+  ],
+  "conflictResolution": "none (git ort clean merge for both branches)",
+  "build": {
+    "command": "cd web && npm run build:v4",
+    "ok": true,
+    "assets": [
+      "dist-v4/assets/v4-CZV7CuFM.css",
+      "dist-v4/assets/v4-g7hhobmv.js"
+    ]
+  },
+  "selfCheck": {
+    "passed": 30,
+    "total": 30,
+    "failed": 0
+  },
+  "smokeFoundation": {
+    "port": 18390,
+    "passed": 27,
+    "total": 27,
+    "reachablePages": "31/31",
+    "backendRequests": 0,
+    "consoleErrors": 0
+  },
+  "computeModelsQA": {
+    "port": 18396,
+    "script": "qa/v4/compute-models/browser.mjs",
+    "ok": true,
+    "selfCheck": "30/30",
+    "covered": "P02–P09, fresh steps 1–5, ops domain checks, no /api",
+    "assertionChanges": 0,
+    "tempPortStopped": true
+  },
+  "monitoringAnalyticsQA": {
+    "port": 18397,
+    "script": "qa/v4/monitoring-analytics/run.mjs",
+    "passed": 60,
+    "total": 60,
+    "failed": 0,
+    "assertionChanges": 0,
+    "tempPortStopped": true,
+    "notes": "all 60 pass on new main; screenshots in qa/v4/monitoring-analytics/screenshots regenerated against merged main"
+  },
+  "preview18390": {
+    "url": "http://127.0.0.1:18390/overview",
+    "httpStatus": 200,
+    "pid": 59146,
+    "servedAssets": [
+      "assets/v4-g7hhobmv.js",
+      "assets/v4-CZV7CuFM.css"
+    ],
+    "spotcheck": {
+      "passed": 12,
+      "total": 12,
+      "pages": [
+        {
+          "id": "P01",
+          "path": "/overview",
+          "screenshot": "qa/v4/integration/phase2b1-P01-overview.png",
+          "hasRoot": true,
+          "title": "生产总览",
+          "rootTextLen": 886
+        },
+        {
+          "id": "P03",
+          "path": "/compute/pool",
+          "screenshot": "qa/v4/integration/phase2b1-P03-compute-pool.png",
+          "hasRoot": true,
+          "title": "算力池",
+          "rootTextLen": 445
+        },
+        {
+          "id": "P11",
+          "path": "/production/lines",
+          "screenshot": "qa/v4/integration/phase2b1-P11-lines-stub.png",
+          "hasRoot": true,
+          "title": "生产线",
+          "rootTextLen": 166
+        },
+        {
+          "id": "P23",
+          "path": "/monitoring/alerts",
+          "screenshot": "qa/v4/integration/phase2b1-P23-alerts.png",
+          "hasRoot": true,
+          "title": "告警中心",
+          "rootTextLen": 420
+        },
+        {
+          "id": "P27",
+          "path": "/analytics/cost",
+          "screenshot": "qa/v4/integration/phase2b1-P27-cost.png",
+          "hasRoot": true,
+          "title": "成本分析",
+          "rootTextLen": 5772
+        }
+      ]
+    }
+  },
+  "spotcheckEvidence": "qa/v4/integration/phase2b1-spotcheck-evidence.json",
+  "redlines": {
+    "dataStateJson": {
+      "sha256": "27a185002208950c4e97835e0f98231e80f5d4fb209d9516f94668fba5085bcf",
+      "mtime": 1798384253,
+      "unchanged": true
+    },
+    "port18290Listening": true,
+    "port18290Pid": 38487,
+    "v3AndProtectedPathsChanged": 0,
+    "push": false,
+    "worktreesDeleted": false,
+    "prodSchedUntouched": true
+  },
+  "remaining": "Phase 2B2: merge feat/v4-prod-sched (cc, P10–P17) after cc finishes; P11 currently baseline stub; then final full integration + smoke."
+}
