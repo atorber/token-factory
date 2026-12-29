@@ -9,7 +9,7 @@ import {
 } from './selectors';
 import { addDays, parseMs, toShDay } from './time';
 import { deptForAppId, deptOfDemand, deptOfGrant, deptOfGuarantee, lenderDeptOf, resolveDept } from './depts';
-import { validateRecipeImage } from './selectors';
+import { validateRecipeImage, isRecipeEligibleModel, recipeScopeError } from './selectors';
 
 function recipeImageCode(state: V3State, recipe: { imageVersionId?: string | null }): string {
   if (!recipe.imageVersionId) return 'NO_IMAGE';
@@ -448,6 +448,10 @@ export function createLine(state: V3State, payload: {
   if (!recipe) return fail(`未找到配方 ${payload.recipeId}`, 'NOT_FOUND', { actionLabel: '创建生产线', objectType: 'line' });
   if (payload.modelId !== recipe.modelId || payload.versionId !== recipe.versionId) {
     return fail('模型版本与配方不一致', 'VERSION_MISMATCH', { actionLabel: '创建生产线', objectType: 'line', objectName: payload.name || '新产线' });
+  }
+  const lineModel = state.models.find((x) => x.id === recipe.modelId);
+  if (lineModel && !isRecipeEligibleModel(lineModel)) {
+    return fail(recipeScopeError(lineModel), 'MODEL_SCOPE', { actionLabel: '创建生产线', objectType: 'line', objectName: payload.name || '新产线' });
   }
   const imgCheck = validateRecipeImage(state, recipe);
   if (!imgCheck.ok) {

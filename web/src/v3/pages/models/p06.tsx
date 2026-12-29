@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { PageProps } from '../../contract';
-import { useV3Store } from '../../mock';
-import type { ModelRecord, ModelVersion } from '../../mock/types';
+import {
+  useV3Store, MODEL_CATEGORIES, MODEL_SCOPE_HINT, isRecipeEligibleModel, labelModelCategory, recipeScopeError,
+} from '../../mock';
+import type { ModelCategory, ModelRecord, ModelVersion } from '../../mock/types';
 import {
   AlertBar, Drawer, EmptyState, FilterBar, KeyValue, LoadingButton, Modal, PageHeader, Tag,
 } from '../../shell/ui';
@@ -14,6 +16,7 @@ import {
 
 interface ModelFormState {
   name: string;
+  category: ModelCategory | '';
   provider: string;
   params: string;
   maxContext: string;
@@ -39,7 +42,7 @@ const FORMAT_OPTIONS = ['safetensors', 'gguf', 'pytorch'];
 const PRECISION_OPTIONS = ['BF16', 'FP16', 'FP8', 'INT8'];
 
 function emptyModelForm(): ModelFormState {
-  return { name: '', provider: '', params: '', maxContext: '32768', description: '' };
+  return { name: '', category: '', provider: '', params: '', maxContext: '32768', description: '' };
 }
 
 function emptyVersionForm(): VersionFormState {
@@ -59,6 +62,7 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
 
   const [q, setQ] = useState('');
   const [providerFilter, setProviderFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
 
   const [addModelOpen, setAddModelOpen] = useState(false);
   const [modelForm, setModelForm] = useState<ModelFormState>(emptyModelForm());
@@ -93,11 +97,12 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
     const key = q.trim().toLowerCase();
     return state.models.filter((m) => {
       if (providerFilter && m.provider !== providerFilter) return false;
+      if (categoryFilter && labelModelCategory(m.category) !== categoryFilter) return false;
       if (!key) return true;
-      const hay = [m.id, m.name, m.provider, m.params, m.description || ''].join(' ').toLowerCase();
+      const hay = [m.id, m.name, m.provider, m.params, m.description || '', labelModelCategory(m.category)].join(' ').toLowerCase();
       return hay.includes(key);
     });
-  }, [state.models, q, providerFilter]);
+  }, [state.models, q, providerFilter, categoryFilter]);
 
   const selectedModel: ModelRecord | null = selectedModelId
     ? state.models.find((m) => m.id === selectedModelId) || null
@@ -130,6 +135,7 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
     const ex = state.formExamples.model as Record<string, unknown>;
     setModelForm({
       name: String(ex.name ?? ''),
+      category: 'text_generation',
       provider: String(ex.provider ?? ''),
       params: String(ex.params ?? ''),
       maxContext: String(ex.maxContext ?? 32768),
@@ -145,14 +151,17 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
       setModelError(`模型名称「${name}」已存在，请使用唯一名称`);
       return;
     }
-    const maxContext = parsePositiveInt(modelForm.maxContext);
-    if (maxContext === null) { setModelError('最大上下文须为正整数（Token）'); return; }
+    if (!modelForm.category) { setModelError('请选择模型类别'); return; }
+    const isText = modelForm.category === 'text_generation';
+    const maxContext = isText ? parsePositiveInt(modelForm.maxContext) : 0;
+    if (isText && maxContext === null) { setModelError('最大上下文须为正整数（Token）'); return; }
     setModelError('');
     const res = await run('create-model', () => actions.createModel({
       name,
+      category: modelForm.category,
       provider: modelForm.provider.trim(),
       params: modelForm.params.trim(),
-      maxContext,
+      maxContext: isText ? maxContext : 0,
       description: modelForm.description.trim(),
     }));
     if (!res) return;
@@ -240,7 +249,9 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
     if (data.status === 'valid') {
       setRowErrors((prev) => { const next = { ...prev }; delete next[v.id]; return next; });
       setDetailNote({ tone: 'ok', msg: `${v.version} ${data.message}` });
-      notify(`版本 ${v.version} 校验通过，可在 P07 创建配方`, 'ok');
+      notify(isRecipeEligibleModel(m)
+        ? `版本 ${v.version} 校验通过，可在生产配方中创建配方`
+        : `版本 ${v.version} 校验通过；${labelModelCategory(m.category)}类模型仅支持登记与权重版本管理`, 'ok');
     } else {
       setRowErrors((prev) => ({ ...prev, [v.id]: data.message }));
       setDetailNote({ tone: 'err', msg: `${v.version} ${data.message}` });
@@ -307,7 +318,9 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
   const modelLines = selectedModel ? state.lines.filter((l) => l.modelId === selectedModel.id) : [];
 
   const duplicateModelName = modelForm.name.trim() !== '' && state.models.some((m) => m.name === modelForm.name.trim());
-  const maxContextLiveError = modelForm.maxContext.trim() !== '' && parsePositiveInt(modelForm.maxContext) === null
+  const modelCategory = modelForm.category || '';
+  const isTextCategory = modelCategory === 'text_generation';
+  const maxContextLiveError = isTextCategory && modelForm.maxContext.trim() !== '' && parsePositiveInt(modelForm.maxContext) === null
     ? '最大上下文须为正整数'
     : '';
 
@@ -315,10 +328,10 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
     <div className="v3-page" data-testid="page-P06">
       <PageHeader
         title="模型仓库"
-        subtitle={<span>P06 · 登记文本模型与权重版本，模拟校验权重地址；校验通过后可在 P07 生产配方中选择。{state.scenario === 'fresh' ? ' 当前为从零建厂场景。' : ''}</span>}
+        subtitle={<span>登记模型（按模型类别区分）与权重版本，模拟校验权重地址；文本生成类模型校验通过后可在生产配方中选择。{state.scenario === 'fresh' ? ' 当前为从零建厂场景。' : ''}</span>}
         actions={(
           <button className="v3-btn primary" data-testid="btn-add-model" onClick={openAddModel}>
-            <Icon name="box" size={16} />新增文本模型
+            <Icon name="box" size={16} />新增模型
           </button>
         )}
       />
@@ -333,8 +346,8 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
             actions={(
               <button
                 className="v3-btn ghost sm"
-                onClick={() => { setQ(''); setProviderFilter(''); }}
-                disabled={!q && !providerFilter}
+                onClick={() => { setQ(''); setProviderFilter(''); setCategoryFilter(''); }}
+                disabled={!q && !providerFilter && !categoryFilter}
               >清除筛选</button>
             )}
           >
@@ -346,6 +359,16 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
               onChange={(e) => setQ(e.target.value)}
               aria-label="搜索模型"
             />
+            <select
+              className="v3-select"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              aria-label="按模型类别筛选"
+              data-testid="model-category-filter"
+            >
+              <option value="">全部类别</option>
+              {MODEL_CATEGORIES.map((c) => <option key={c.value} value={c.label}>{c.label}</option>)}
+            </select>
             <select
               className="v3-select"
               value={providerFilter}
@@ -361,15 +384,15 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
             <EmptyState
               icon="box"
               title="尚未登记模型"
-              desc={<span>先登记文本模型（如 Qwen3-32B），再录入权重版本并完成模拟校验。<br />校验通过后可在 P07 生产配方中选择该版本。</span>}
+              desc={<span>先登记模型（如 Qwen3-32B 等），再录入权重版本并完成模拟校验。<br />文本生成类模型校验通过后可在生产配方中选择该版本；其他类别仅支持登记与权重版本管理。</span>}
               action={<button className="v3-btn primary" onClick={openAddModel}>登记第一个模型</button>}
             />
           ) : filteredModels.length === 0 ? (
             <EmptyState
               icon="search"
               title="没有符合筛选的模型"
-              desc="可清除搜索关键词或切换提供方筛选。"
-              action={<button className="v3-btn" onClick={() => { setQ(''); setProviderFilter(''); }}>清除筛选</button>}
+              desc="可清除搜索关键词或切换模型类别/提供方筛选。"
+              action={<button className="v3-btn" onClick={() => { setQ(''); setProviderFilter(''); setCategoryFilter(''); }}>清除筛选</button>}
             />
           ) : (
             <div className="v3-table-wrap">
@@ -377,6 +400,7 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
                 <thead>
                   <tr>
                     <th>模型</th>
+                    <th>模型类别</th>
                     <th>提供方</th>
                     <th>参数量</th>
                     <th className="num">最大上下文</th>
@@ -395,15 +419,22 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
                         key={m.id}
                         className="m-row-click"
                         data-testid={`model-row-${m.id}`}
+                        data-category={m.category}
                         onClick={() => openDetail(m.id)}
                       >
                         <td>
                           <div className="v3-strong">{m.name} <span className="m-tag-muted">· {m.id}</span></div>
                           {m.description && <div className="v3-small v3-text-2">{m.description}</div>}
                         </td>
+                        <td>
+                          <Tag tone={m.category === 'text_generation' ? 'info' : 'ghost'}>{labelModelCategory(m.category)}</Tag>
+                          {m.category !== 'text_generation' && (
+                            <div className="v3-small v3-text-2" data-testid="model-scope-note">仅登记与权重版本管理</div>
+                          )}
+                        </td>
                         <td>{m.provider || '—'}</td>
                         <td>{m.params || '—'}</td>
-                        <td className="num">{fmtInt(m.maxContext)}</td>
+                        <td className="num">{m.category === 'text_generation' ? fmtInt(m.maxContext) : '—'}</td>
                         <td className="num">
                           <span className="v3-strong">{validCount}</span>
                           <span className="v3-muted"> / {m.versions.length}</span>
@@ -427,7 +458,7 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
 
       <Modal
         open={addModelOpen}
-        title="新增文本模型"
+        title="新增模型"
         onClose={() => setAddModelOpen(false)}
         width={560}
         testId="model-form"
@@ -439,7 +470,7 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
         )}
       >
         <div className="m-row-between mb-2" style={{ marginBottom: 10 }}>
-          <div className="v3-help">名称唯一；通过提供方、参数量与最大上下文描述模型。</div>
+          <div className="v3-help">名称唯一；模型类别必选；文本生成类模型需填写上下文长度，其他类别仅需登记通用字段与权重版本。</div>
           <button className="v3-btn ghost sm" data-testid="btn-fill-model-sample" onClick={fillModelSample}>一键填入样例</button>
         </div>
         {modelError && <AlertBar tone="err"><span data-testid="model-form-error">{modelError}</span></AlertBar>}
@@ -454,6 +485,20 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
               onChange={(e) => setModelForm((f) => ({ ...f, name: e.target.value }))}
             />
             {duplicateModelName && <div className="v3-error-text">名称「{modelForm.name.trim()}」已存在，请更换唯一名称</div>}
+          </div>
+          <div className="v3-field">
+            <label className="v3-label">模型类别<span className="req">*</span></label>
+            <select
+              className="v3-select"
+              name="category"
+              data-testid="model-category-select"
+              value={modelForm.category}
+              onChange={(e) => setModelForm((f) => ({ ...f, category: e.target.value as ModelCategory | '' }))}
+            >
+              <option value="">请选择模型类别</option>
+              {MODEL_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+            <div className="v3-help">类别决定后续可进入的流程：仅文本生成类支持生产配方、QA 与在线推理投产。</div>
           </div>
           <div className="v3-field">
             <label className="v3-label">提供方</label>
@@ -475,20 +520,22 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
               onChange={(e) => setModelForm((f) => ({ ...f, params: e.target.value }))}
             />
           </div>
-          <div className="v3-field">
-            <label className="v3-label">最大上下文（Token）<span className="req">*</span></label>
-            <input
-              className="v3-input"
-              name="maxContext"
-              type="number"
-              min={1}
-              step={1}
-              placeholder="32768"
-              value={modelForm.maxContext}
-              onChange={(e) => setModelForm((f) => ({ ...f, maxContext: e.target.value }))}
-            />
-            {maxContextLiveError && <div className="v3-error-text">{maxContextLiveError}</div>}
-          </div>
+          {isTextCategory && (
+            <div className="v3-field" data-testid="model-max-context-field">
+              <label className="v3-label">最大上下文（Token）<span className="req">*</span></label>
+              <input
+                className="v3-input"
+                name="maxContext"
+                type="number"
+                min={1}
+                step={1}
+                placeholder="32768"
+                value={modelForm.maxContext}
+                onChange={(e) => setModelForm((f) => ({ ...f, maxContext: e.target.value }))}
+              />
+              {maxContextLiveError && <div className="v3-error-text">{maxContextLiveError}</div>}
+            </div>
+          )}
           <div className="v3-field full">
             <label className="v3-label">说明</label>
             <textarea
@@ -505,7 +552,9 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
       <Drawer
         open={!!selectedModel}
         title={selectedModel ? (<span>{selectedModel.name} <Tag tone="info">{selectedModel.id}</Tag></span>) : ''}
-        subtitle={selectedModel ? `${selectedModel.provider || '未填提供方'} · ${selectedModel.params || '参数未知'} · 上下文上限 ${fmtInt(selectedModel.maxContext)} Token` : ''}
+        subtitle={selectedModel
+          ? `${selectedModel.provider || '未填提供方'} · ${selectedModel.params || '参数未知'} · ${labelModelCategory(selectedModel.category)}${isRecipeEligibleModel(selectedModel) ? ` · 上下文上限 ${fmtInt(selectedModel.maxContext)} Token` : ' · 上下文不适用'}`
+          : ''}
         onClose={closeDetail}
         width={660}
         testId="model-detail"
@@ -519,17 +568,26 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
               items={[
                 { label: '模型 ID', value: <span className="m-mono">{selectedModel.id}</span> },
                 { label: '名称', value: selectedModel.name },
+                { label: '模型类别', value: <Tag tone={selectedModel.category === 'text_generation' ? 'info' : 'ghost'}>{labelModelCategory(selectedModel.category)}</Tag> },
                 { label: '提供方', value: selectedModel.provider || '—' },
                 { label: '参数量', value: selectedModel.params || '—' },
-                { label: '最大上下文', value: `${fmtInt(selectedModel.maxContext)} Token` },
+                { label: '最大上下文', value: isRecipeEligibleModel(selectedModel) ? `${fmtInt(selectedModel.maxContext)} Token` : '不适用' },
                 { label: '可用版本数', value: `${selectedModel.versions.filter((v) => v.status === 'valid').length} / ${selectedModel.versions.length}` },
                 { label: '说明', value: <span className="m-wrap">{selectedModel.description || '—'}</span> },
               ]}
             />
 
+            {!isRecipeEligibleModel(selectedModel) && (
+              <AlertBar tone="warn">
+                <span data-testid="model-scope-hint">
+                  {MODEL_SCOPE_HINT}。当前类别「{labelModelCategory(selectedModel.category)}」。
+                </span>
+              </AlertBar>
+            )}
+
             <DrawerSection
               title="权重版本"
-              desc="手工录入版本号、权重地址、格式、大小与精度；模拟校验通过（可用）后才能在 P07 被配方选用。"
+              desc="手工录入版本号、权重地址、格式、大小与精度；模拟校验通过（可用）后，文本生成类模型才能在生产配方中被选用。"
               actions={(
                 <button className="v3-btn primary sm" data-testid="btn-add-version" onClick={openAddVersion}>
                   <Icon name="plus" size={14} />录入权重版本
@@ -581,9 +639,17 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
                           <button
                             className="v3-btn ghost sm"
                             data-testid="btn-create-recipe-from-version"
-                            disabled={v.status !== 'valid'}
-                            title={v.status !== 'valid' ? `版本${modelVersionStatusLabel(v.status)}，校验通过后可创建配方` : '携带模型与版本跳转 P07 新建配方'}
-                            onClick={() => navigate(`/models/recipes?modelId=${encodeURIComponent(selectedModel.id)}&versionId=${encodeURIComponent(v.id)}&action=new`)}
+                            disabled={!isRecipeEligibleModel(selectedModel) || v.status !== 'valid'}
+                            title={!isRecipeEligibleModel(selectedModel)
+                              ? recipeScopeError(selectedModel)
+                              : (v.status !== 'valid' ? `版本${modelVersionStatusLabel(v.status)}，校验通过后可创建配方` : '携带模型与版本前往生产配方新建配方')}
+                            onClick={() => {
+                              if (!isRecipeEligibleModel(selectedModel)) {
+                                notify(recipeScopeError(selectedModel), 'warn');
+                                return;
+                              }
+                              navigate(`/models/recipes?modelId=${encodeURIComponent(selectedModel.id)}&versionId=${encodeURIComponent(v.id)}&action=new`);
+                            }}
                           >创建配方 <Icon name="arrow-right" size={13} /></button>
                         </div>
                       </div>
@@ -610,8 +676,16 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
                           被运行中产线 {runningLines.map((l) => l.id).join('、')} 引用，禁止停用；需先停止或下线相关产线。
                         </div>
                       )}
-                      {v.status !== 'valid' && (
-                        <div className="v3-help">校验通过后可点击“创建配方”，携带 {selectedModel.id} / {v.version} 跳转 P07 新建配方。</div>
+                      {!isRecipeEligibleModel(selectedModel) && (
+                        <div className="m-msg warn" data-testid="version-scope-hint">
+                          {recipeScopeError(selectedModel)}；该类别不可创建配方、不跳转生产配方。
+                        </div>
+                      )}
+                      {isRecipeEligibleModel(selectedModel) && v.status !== 'valid' && (
+                        <div className="v3-help">校验通过后可点击“创建配方”，携带 {selectedModel.id} / {v.version} 前往生产配方新建配方。</div>
+                      )}
+                      {isRecipeEligibleModel(selectedModel) && v.status === 'valid' && (
+                        <div className="v3-help">校验通过后可点击“创建配方”，携带 {selectedModel.id} / {v.version} 前往生产配方新建配方。</div>
                       )}
                     </div>
                   );
@@ -619,9 +693,13 @@ export default function ModelsRepositoryPage({ navigate, notify, query }: PagePr
               )}
             </DrawerSection>
 
-            <DrawerSection title="关联配方" desc="引用本模型（任意版本）的生产配方。">
+            <DrawerSection title="关联配方" desc="引用本模型（任意版本）的生产配方；仅文本生成类模型可进入配方与 QA。">
               {modelRecipes.length === 0 ? (
-                <div className="m-card dim v3-muted">暂无配方。可对已校验通过的版本点击“创建配方”跳转 P07。</div>
+                <div className="m-card dim v3-muted">
+                  {isRecipeEligibleModel(selectedModel)
+                    ? '暂无配方。可对已校验通过的版本点击“创建配方”前往生产配方。'
+                    : `暂无配方；${MODEL_SCOPE_HINT}。`}
+                </div>
               ) : (
                 <div className="v3-table-wrap">
                   <table className="v3-table">

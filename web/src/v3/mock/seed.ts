@@ -96,7 +96,7 @@ export const FORM_EXAMPLES: FormExamples = {
   center: { name: '杭州算力中心', code: 'DC01', region: '华东 · 杭州', room: '滨江机房 A', operator: '杭州算力运营有限公司' },
   factory: { name: '杭州一厂', code: 'F01', centerId: 'DC01', owner: '张明', timezone: 'Asia/Shanghai', gatewayUrl: 'mock://gateway/hangzhou-f01' },
   node: { name: 'NV-01', ip: '10.0.1.101', vendor: 'NVIDIA', model: 'H800', cards: 8, hourlyRate: 80, leaseStart: '2026-12-01', leaseEnd: '2027-12-31' },
-  model: { name: 'Qwen3-32B', provider: '阿里云通义', params: '32B', maxContext: 32768, description: '通用中文推理模型' },
+  model: { name: 'Qwen3-32B', category: 'text_generation', provider: '阿里云通义', params: '32B', maxContext: 32768, description: '通用中文推理模型' },
   modelVersion: { version: 'V1', weightUri: 'mock://weights/M01/V1', format: 'safetensors', sizeGb: 64, precision: 'BF16' },
   recipe: { name: 'Qwen3-32B H800 混合 v1', templateId: 'TPL-R01', engine: 'vLLM', precision: 'BF16', maxConcurrency: 256, maxContext: 32768 },
   baseline: { testScale: '1 台 8 卡', inputThroughput: 50000, hitRatePct: 70, outputThroughput: 10000, concurrency: 64, cacheCondition: '前缀缓存命中 70%', reportRef: 'mock://reports/QA-新.pdf' },
@@ -180,17 +180,17 @@ function buildOpsSeed(): V3State {
 
   const models: ModelRecord[] = [
     {
-      id: 'M01', name: 'Qwen3-32B', provider: '阿里云通义', params: '32B', maxContext: 32768,
+      id: 'M01', name: 'Qwen3-32B', category: 'text_generation', provider: '阿里云通义', params: '32B', maxContext: 32768,
       description: '通用中文大语言模型（演示）', createdAt: '2026-12-10T09:00:00+08:00',
       versions: [{ id: 'V1', version: 'V1', weightUri: 'mock://weights/M01/V1', format: 'safetensors', sizeGb: 64, precision: 'BF16', status: 'valid', validatedAt: '2026-12-10T10:00:00+08:00', validateNote: '模拟校验通过：权重地址可读', createdAt: '2026-12-10T09:00:00+08:00' }],
     },
     {
-      id: 'M02', name: 'DeepSeek-V3', provider: '深度求索', params: '671B (MoE 37B 激活)', maxContext: 65536,
+      id: 'M02', name: 'DeepSeek-V3', category: 'text_generation', provider: '深度求索', params: '671B (MoE 37B 激活)', maxContext: 65536,
       description: 'MoE 推理模型（演示）', createdAt: '2026-12-10T09:10:00+08:00',
       versions: [{ id: 'V1', version: 'V1', weightUri: 'mock://weights/M02/V1', format: 'safetensors', sizeGb: 1024, precision: 'FP8', status: 'valid', validatedAt: '2026-12-10T10:10:00+08:00', validateNote: '模拟校验通过：权重地址可读', createdAt: '2026-12-10T09:10:00+08:00' }],
     },
     {
-      id: 'M03', name: 'Qwen3-8B', provider: '阿里云通义', params: '8B', maxContext: 32768,
+      id: 'M03', name: 'Qwen3-8B', category: 'text_generation', provider: '阿里云通义', params: '8B', maxContext: 32768,
       description: '轻量中文推理模型（演示）', createdAt: '2026-12-10T09:20:00+08:00',
       versions: [{ id: 'V1', version: 'V1', weightUri: 'mock://weights/M03/V1', format: 'safetensors', sizeGb: 16, precision: 'BF16', status: 'valid', validatedAt: '2026-12-10T10:20:00+08:00', validateNote: '模拟校验通过：权重地址可读', createdAt: '2026-12-10T09:20:00+08:00' }],
     },
@@ -409,7 +409,7 @@ function buildOpsSeed(): V3State {
 
   const imageVersions = deepClone(IMAGE_PRESETS);
   return {
-    version: 2,
+    version: 3,
     scenario: 'ops',
     clock: CLOCK_START,
     factory,
@@ -477,7 +477,7 @@ function buildOpsSeed(): V3State {
 function buildFreshSeed(): V3State {
   const imageVersions = deepClone(IMAGE_PRESETS);
   return {
-    version: 2,
+    version: 3,
     scenario: 'fresh',
     clock: CLOCK_START,
     factory: null,

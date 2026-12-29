@@ -1,11 +1,13 @@
-import type { ImageVersion, V3State } from './types';
+import type { ImageVersion, ModelCategory, V3State } from './types';
 import { IMAGE_PRESETS } from './seed';
 import { deptForAppId } from './depts';
 import { deriveFromImage, findMatchingImage } from './image-utils';
 import { syncSeq } from './actions-utils';
+import { MODEL_CATEGORY_VALUES } from './selectors';
 
 /**
- * 纯函数：将本地旧 v1 Mock 状态迁移为 v2（去应用 + 推理镜像底座），不读写 localStorage、不重置用户数据。
+ * 纯函数：将本地旧 v1/v2 Mock 状态迁移为 v3（模型类别 + 去应用 + 推理镜像底座），不读写 localStorage、不重置用户数据。
+ * - 模型缺 category 或取值非法时归一为 text_generation（含 M01/M02/M03 与用户自定义旧模型），保留全部用户数据；
  * - 补齐预置推理镜像（imageVersions/images）并按机型/推理框架回填旧配方 imageVersionId 与派生字段；
  * - 为缺 dept 的 grants/guarantees/demands/requests/borrows/usageDays 按 appId 映射补齐部门（保留旧 appId）；
  * - 保留时钟、既有对象、请求、需求、保障、开关、审计、告警不变；仅保证后续新 ID 不冲突（syncSeq）。
@@ -15,6 +17,16 @@ export function migrateState<T extends V3State>(raw: T): T {
   if (!raw || typeof raw !== 'object') return raw;
   const s = JSON.parse(JSON.stringify(raw)) as T & V3State;
   const apps = Array.isArray(s.apps) ? s.apps : [];
+
+  // 0) 模型类别：旧模型缺 category（或非法值）时归一为 text_generation，保留其它字段与用户数据。
+  if (Array.isArray(s.models)) {
+    for (const m of s.models) {
+      const cat = (m as { category?: unknown }).category;
+      if (cat === undefined || cat === null || cat === '' || !(MODEL_CATEGORY_VALUES as string[]).includes(String(cat))) {
+        (m as { category: ModelCategory }).category = 'text_generation';
+      }
+    }
+  }
 
   // 1) 推理镜像：缺 images/imageVersions 时补齐预置镜像（全部已启用）。
   const existing = Array.isArray(s.imageVersions)
@@ -142,8 +154,8 @@ export function migrateState<T extends V3State>(raw: T): T {
     }
   }
 
-  // 6) version 升级为 2，对齐 seq（只增不减、不破坏旧重复 ID）。
-  s.version = 2;
+  // 6) version 升级为 3（兼容读取 v1/v2），对齐 seq（只增不减、不破坏旧重复 ID）。
+  s.version = 3;
   if (!s.seq || typeof s.seq !== 'object') s.seq = {};
   try { syncSeq(s); } catch { /* noop */ }
   return s;

@@ -96,7 +96,7 @@ function fillBaselineSample(prev: BaselineFormState, recipe: RecipeRecord | unde
 function validateBaselineForm(form: BaselineFormState, recipe: RecipeRecord | null): string[] {
   const errs: string[] = [];
   if (!recipe) {
-    errs.push('请先选择配方；若暂无配方，请先到 P07 生产配方创建');
+    errs.push('请先选择配方；若暂无配方，请先到生产配方创建');
     return errs;
   }
   if (recipe.status === 'disabled') errs.push('配方已停用，不能录入基线；请先改版或复制为新配方');
@@ -146,7 +146,7 @@ function publishBlockFor(state: V3State, b: BaselineRecord, recipe: RecipeRecord
   if (b.hitRatePct < 0 || b.hitRatePct > 100) return '命中率必须在 0–100% 之间';
   const model = state.models.find((m) => m.id === recipe.modelId);
   const version = model?.versions.find((v) => v.id === recipe.versionId);
-  if (!version || version.status !== 'valid') return '配方模型版本未通过校验，不能发布；请先在 P06 完成模拟校验';
+  if (!version || version.status !== 'valid') return '配方模型版本未通过校验，不能发布；请先在模型仓库完成模拟校验';
   const spec = state.deviceCatalog.find((d) => d.vendor === recipe.vendor && d.model === recipe.chipModel);
   if (!spec || !spec.engines.includes(recipe.engine)) return '配方机型与推理框架不兼容，不能发布；请改版重选兼容环境';
   const imgCheck = validateRecipeImage(state, recipe);
@@ -508,13 +508,13 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
               desc={(
                 <span>
                   人工录入测试规模、输入吞吐、命中率、输出吞吐、质量结论与报告引用，保存为草稿后发布。
-                  <br />发布基线会自动发布对应配方；若暂无配方，请先到 P07 生产配方创建。
+                  <br />发布基线会自动发布对应配方；若暂无配方，请先到生产配方创建。
                 </span>
               )}
               action={(
                 <div className="m-actions">
                   {state.recipes.length > 0 && <button className="v3-btn primary" onClick={() => openBaselineForm()}>新建 QA 基线</button>}
-                  <button className="v3-btn" onClick={() => navigate('/models/recipes')}>去 P07 生产配方</button>
+                  <button className="v3-btn" onClick={() => navigate('/models/recipes')}>去生产配方</button>
                 </div>
               )}
             />
@@ -632,9 +632,9 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
 
         {formRecipeOptions.length === 0 && (
           <AlertBar tone="err">
-            暂无可录入基线的配方。请先在 P07 生产配方新建或复制配方。
+            暂无可录入基线的配方。请先在生产配方新建或复制配方。
             <div style={{ marginTop: 6 }}>
-              <button className="v3-btn sm" onClick={() => { closeBaselineForm(); navigate('/models/recipes'); }}>去 P07 生产配方</button>
+              <button className="v3-btn sm" onClick={() => { closeBaselineForm(); navigate('/models/recipes'); }}>去生产配方</button>
             </div>
           </AlertBar>
         )}
@@ -695,7 +695,7 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
           )}
           {formRecipe && formVersion && formVersion.status !== 'valid' && (
             <AlertBar tone="warn">
-              配方模型版本当前不可用：可保存基线草稿，但发布前需先在 P06 完成模型版本校验并确保推理框架兼容。
+              配方模型版本当前不可用：可保存基线草稿，但发布前需先在模型仓库完成模型版本校验并确保推理框架兼容。
             </AlertBar>
           )}
           {formRecipe && !formImageCheck.ok && (

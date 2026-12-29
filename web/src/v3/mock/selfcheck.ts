@@ -1,7 +1,12 @@
 import type { V3State } from './types';
 import { createSeed } from './seed';
 import { parseMs } from './time';
-import { computeLineCapacity, computeServiceCapacity, computeLedger, computeBorrowCap, capacitySampleSequence, computeOverview, computeAlertImpact, guideSteps, previewPolicy, evaluateDemand, computeUtilization, compatibleImages, filterImageVersions, validateRecipeImage, imageVersionRelatedRecipes, imageVersionUsageLines } from './selectors';
+import {
+  computeLineCapacity, computeServiceCapacity, computeLedger, computeBorrowCap, capacitySampleSequence, computeOverview, computeAlertImpact,
+  guideSteps, previewPolicy, evaluateDemand, computeUtilization, compatibleImages, filterImageVersions, validateRecipeImage,
+  imageVersionRelatedRecipes, imageVersionUsageLines, searchObjects,
+  MODEL_CATEGORIES, MODEL_SCOPE_HINT, labelModelCategory, isTextGenerationModel, isRecipeEligibleModel, recipeScopeError,
+} from './selectors';
 import { computeCostBreakdown } from './costing';
 import { computeUsageForRange, computeHourlyUsage, computeRequestStats, computeDayUsage, filterRequests as filterRequestsLocal } from './usage';
 import {
@@ -405,7 +410,7 @@ export function runSelfCheck(): { pass: boolean; total: number; failed: number; 
 
   // 配方与镜像/框架联动（fresh：模型 + 版本）
   s = createSeed('fresh');
-  const modelRes = createModel(s, { name: 'Qwen3-32B', provider: '通义', maxContext: 32768 }, ctx);
+  const modelRes = createModel(s, { name: 'Qwen3-32B', category: 'text_generation', provider: '通义', maxContext: 32768 }, ctx);
   add('fresh 新建模型供配方联动测试', modelRes.ok, modelRes.error || '');
   const mid = modelRes.data!.id;
   addModelVersion(s, { modelId: mid, version: 'V1', weightUri: 'mock://weights/M01/V1' }, ctx);
@@ -548,6 +553,8 @@ export function runSelfCheck(): { pass: boolean; total: number; failed: number; 
     old.version = 1;
     delete old.images;
     delete old.imageVersions;
+    for (const m of old.models) delete m.category;
+    old.models.push({ id: 'M98', name: '旧版自定义模型（保留）', provider: '手工录入', params: '7B', maxContext: 4096, createdAt: old.clock, versions: [] });
     for (const r of old.recipes) {
       delete r.imageVersionId; delete r.runtime; delete r.runtimeVersion;
       r.engineVersion = (r.id === 'R01' || r.id === 'R03' || r.id === 'R04') ? '0.6.3' : '1.0.0';
@@ -586,7 +593,13 @@ export function runSelfCheck(): { pass: boolean; total: number; failed: number; 
     });
     old.requests.push({ ...JSON.parse(JSON.stringify(old.requests[old.requests.length - 1])), requestNo: 'OLD-REQ-DUP', id: 'REQ-00001' });
     const migrated = migrateState(old as V3State);
-    eq('迁移后 version=2', migrated.version, 2);
+    eq('迁移后 version=3', migrated.version, 3);
+    add('迁移旧模型缺 category 一律归一为 text_generation（含 M01/M02/M03 与旧自定义模型）',
+      migrated.models.map((m) => m.id).join(',').includes('M98')
+      && migrated.models.every((m) => m.category === 'text_generation')
+      && migrated.models.find((m) => m.id === 'M98')?.name === '旧版自定义模型（保留）'
+      && migrated.models.find((m) => m.id === 'M98')?.maxContext === 4096,
+      migrated.models.map((m) => `${m.id}:${m.category}`).join(','));
     add('迁移自动补齐预置镜像 IV-01/IV-02（已启用）', migrated.imageVersions.length === 2 && migrated.imageVersions.every((x) => x.status === 'enabled'), migrated.imageVersions.map((x) => `${x.id}:${x.status}`).join(','));
     add('迁移回填旧配方镜像：R01/R03/R04→IV-01、R02/R05→IV-02 并补齐派生字段',
       ['R01', 'R03', 'R04'].every((id) => migrated.recipes.find((r) => r.id === id)?.imageVersionId === 'IV-01' && migrated.recipes.find((r) => r.id === id)?.engineVersion === '0.7.2' && migrated.recipes.find((r) => r.id === id)?.runtime === 'CUDA')
@@ -623,7 +636,7 @@ export function runSelfCheck(): { pass: boolean; total: number; failed: number; 
     oldFresh.clock = '2027-01-02T08:30:00+08:00';
     const migFresh = migrateState(oldFresh as V3State);
     add('旧 fresh 场景迁移：补齐预置镜像/模板映射且仍为从零状态、保留时钟',
-      migFresh.version === 2 && migFresh.scenario === 'fresh' && migFresh.imageVersions.length === 2
+      migFresh.version === 3 && migFresh.scenario === 'fresh' && migFresh.imageVersions.length === 2
       && migFresh.imageVersions.every((x) => x.status === 'enabled')
       && migFresh.recipeTemplates.every((t) => t.imageVersionId === 'IV-01' && t.runtime === 'CUDA')
       && migFresh.centers.length === 0 && migFresh.lines.length === 0 && migFresh.clock === '2027-01-02T08:30:00+08:00',
@@ -637,7 +650,93 @@ export function runSelfCheck(): { pass: boolean; total: number; failed: number; 
       migrated.requests.find((r) => r.requestNo === 'MIG-NEW-REQ')?.id || '');
   }
 
-  // ===== 16. 权限与路由（部门负责人 / 旧应用入口）=====
+  // ===== 16. 模型类别（新增模型）与范围准入 =====
+  {
+    add('MODEL_CATEGORIES 8 类白名单/顺序/中文 label 固定',
+      MODEL_CATEGORIES.length === 8
+      && MODEL_CATEGORIES.map((c) => `${c.value}:${c.label}`).join(',') === 'text_generation:文本生成,image_generation:图像生成,video_generation:视频生成,speech_synthesis:语音合成,speech_recognition:语音识别,embedding:向量嵌入,rerank:重排序,other:其他',
+      MODEL_CATEGORIES.map((c) => `${c.value}:${c.label}`).join(','));
+    eq('labelModelCategory(video_generation) = 视频生成', labelModelCategory('video_generation'), '视频生成');
+    eq('labelModelCategory(缺省) 兼容为 文本生成', labelModelCategory(undefined), '文本生成');
+    const seedCat = createSeed('ops');
+    add('seed 模型（M01/M02/M03）均为文本生成且具备配方资格',
+      seedCat.models.every((m) => m.category === 'text_generation' && isTextGenerationModel(m) && isRecipeEligibleModel(m)),
+      seedCat.models.map((m) => `${m.id}:${m.category}`).join(','));
+
+    const ms = createSeed('fresh');
+    const noCat = createModel(ms, { name: '无类别模型', maxContext: 32768 }, ctx);
+    add('新增模型必填模型类别', !noCat.ok && /请选择模型类别/.test(noCat.error || ''), noCat.error || '');
+    const badCat = createModel(ms, { name: '非法类别模型', category: 'audio', maxContext: 32768 }, ctx);
+    add('新增模型类别白名单校验（拒绝未知类别）', !badCat.ok && /模型类别不合法/.test(badCat.error || ''), badCat.error || '');
+    const badCtx = createModel(ms, { name: '坏上下文文本模型', category: 'text_generation', maxContext: 0 }, ctx);
+    add('文本生成类上下文非法（0）拒绝', !badCtx.ok && /最大上下文须为正整数/.test(badCtx.error || ''), badCtx.error || '');
+    const badCtx2 = createModel(ms, { name: '坏上下文文本模型2', category: 'text_generation', maxContext: 1.5 }, ctx);
+    add('文本生成类上下文非整数拒绝', !badCtx2.ok && /最大上下文须为正整数/.test(badCtx2.error || ''), badCtx2.error || '');
+    const txt = createModel(ms, { name: '文本模型甲', category: 'text_generation', provider: '通义' }, ctx);
+    add('文本生成类未填上下文默认 32768 且可配方',
+      !!txt.ok && txt.data?.category === 'text_generation' && txt.data?.maxContext === 32768 && isRecipeEligibleModel(txt.data),
+      txt.error || JSON.stringify({ cat: txt.data?.category, ctx: txt.data?.maxContext }));
+    const vidModel = createModel(ms, { name: '视频模型甲', category: 'video_generation', maxContext: -5 }, ctx);
+    add('非文本类别忽略上下文、存 0 且不因缺少 context 失败',
+      !!vidModel.ok && vidModel.data?.category === 'video_generation' && vidModel.data?.maxContext === 0
+      && !isTextGenerationModel(vidModel.data) && !isRecipeEligibleModel(vidModel.data),
+      vidModel.error || JSON.stringify({ cat: vidModel.data?.category, ctx: vidModel.data?.maxContext }));
+    addModelVersion(ms, { modelId: vidModel.data!.id, version: 'V1', weightUri: `mock://weights/${vidModel.data!.id}/V1` }, ctx);
+    const vidValid = validateModelVersion(ms, { modelId: vidModel.data!.id, versionId: 'V1' }, ctx);
+    add('非文本模型仍可录入并模拟校验权重版本', !!vidValid.ok && vidValid.data?.status === 'valid', vidValid.error || vidValid.data?.message || '');
+    addModelVersion(ms, { modelId: txt.data!.id, version: 'V1', weightUri: `mock://weights/${txt.data!.id}/V1` }, ctx);
+    validateModelVersion(ms, { modelId: txt.data!.id, versionId: 'V1' }, ctx);
+
+    const rVid = createRecipe(ms, { name: '视频配方', modelId: vidModel.data!.id, versionId: 'V1', vendor: 'NVIDIA', chipModel: 'H800', imageVersionId: 'IV-01' }, ctx);
+    add('非文本模型 createRecipe 被拒且原因可读',
+      !rVid.ok && rVid.code === 'MODEL_SCOPE' && /仅文本生成类模型支持生产配方、QA 与在线推理投产/.test(rVid.error || '') && /当前类别「视频生成」/.test(rVid.error || ''),
+      rVid.error || '');
+    const rVidTpl = createRecipeFromTemplate(ms, { templateId: 'TPL-R01', modelId: vidModel.data!.id, versionId: 'V1' }, ctx);
+    add('非文本模型 createRecipeFromTemplate 被拒',
+      !rVidTpl.ok && rVidTpl.code === 'MODEL_SCOPE' && /当前类别「视频生成」/.test(rVidTpl.error || ''),
+      rVidTpl.error || '');
+    add('非文本 createRecipe 被拒后不产生配方', !ms.recipes.some((r) => r.modelId === vidModel.data!.id), ms.recipes.map((r) => r.id).join(','));
+
+    const rTextBadCtx = createRecipe(ms, { name: '上下文超限配方', modelId: txt.data!.id, versionId: 'V1', vendor: 'NVIDIA', chipModel: 'H800', imageVersionId: 'IV-01', inference: { maxContext: 65536 } }, ctx);
+    add('文本生成类配方仍校验 context ≤ model.maxContext', !rTextBadCtx.ok && /超出模型上限/.test(rTextBadCtx.error || ''), rTextBadCtx.error || '');
+    const rText = createRecipe(ms, { name: '文本配方甲', modelId: txt.data!.id, versionId: 'V1', vendor: 'NVIDIA', chipModel: 'H800', imageVersionId: 'IV-01' }, ctx);
+    add('文本生成类 createRecipe 成功（派生镜像字段）', !!rText.ok && rText.data?.imageVersionId === 'IV-01', rText.error || '');
+    const cpVid = copyRecipe(ms, { recipeId: rText.data!.id, modelId: vidModel.data!.id, versionId: 'V1' }, ctx);
+    add('copyRecipe 目标为非文本模型被拒', !cpVid.ok && cpVid.code === 'MODEL_SCOPE' && /当前类别「视频生成」/.test(cpVid.error || ''), cpVid.error || '');
+    const updVid = updateRecipe(ms, { recipeId: rText.data!.id, patch: { modelId: vidModel.data!.id, versionId: 'V1' } }, ctx);
+    add('updateRecipe 切换为非文本模型被拒', !updVid.ok && updVid.code === 'MODEL_SCOPE', updVid.error || '');
+    ms.recipes.push({
+      ...JSON.parse(JSON.stringify(rText.data!)), id: 'R99V', name: '遗留非文本配方', modelId: vidModel.data!.id, versionId: 'V1',
+    });
+    const revVid = reviseRecipe(ms, { recipeId: 'R99V' }, ctx);
+    add('reviseRecipe 遇到非文本模型被拒', !revVid.ok && revVid.code === 'MODEL_SCOPE' && /当前类别「视频生成」/.test(revVid.error || ''), revVid.error || '');
+    const hits = searchObjects(ms, '视频模型甲');
+    add('searchObjects 模型展示类别 label', hits.some((h) => h.type === '模型' && h.sub.includes('视频生成')), hits.map((h) => h.sub).join('|'));
+    add('统一范围提示文案', MODEL_SCOPE_HINT === '当前仅支持登记与权重版本管理；生产配方、QA 与在线推理投产仅支持文本生成类模型'
+      && /仅文本生成类模型支持生产配方、QA 与在线推理投产；当前类别「视频生成」仅支持登记与权重版本管理/.test(recipeScopeError(vidModel.data)),
+      recipeScopeError(vidModel.data));
+
+    // 旧 v2 localStorage（无 category）迁移：自动补 text_generation，保留已有模型/配方/请求，写回 v3
+    const v2Raw = JSON.parse(JSON.stringify(createSeed('ops'))) as any;
+    v2Raw.version = 2;
+    for (const m of v2Raw.models) delete m.category;
+    v2Raw.models.push({ id: 'M97', name: '旧 v2 用户模型', provider: '用户', params: '3B', maxContext: 8192, createdAt: v2Raw.clock, versions: [] });
+    v2Raw.requests.push({
+      id: 'REQ-V2-1', requestNo: 'V2-REQ', traceId: 'TRC-V2', appId: '', dept: '客服部', serviceId: 'S01', lineId: 'L01', endpointId: 'EP-L01',
+      endpointUrl: 'mock://endpoint/L01', timestamp: v2Raw.clock, status: 'success', inputTokens: 1000, hitTokens: 700, outputTokens: 200, usageKnown: true,
+      firstTokenLatencyMs: 120, durationMs: 500, policyVersion: 1, policyType: 'capacity', routeBasis: '旧 v2 请求保留',
+    });
+    const migV2 = migrateState(v2Raw as V3State);
+    add('旧 v2 无 category 模型迁移为 text_generation 且保留用户数据（模型/配方/请求不重置）',
+      migV2.version === 3 && migV2.models.every((m) => m.category === 'text_generation')
+      && migV2.models.find((m) => m.id === 'M97')?.name === '旧 v2 用户模型' && migV2.models.find((m) => m.id === 'M97')?.maxContext === 8192
+      && migV2.recipes.length === v2Raw.recipes.length && migV2.recipes.some((r) => r.id === 'R01')
+      && migV2.requests.some((r) => r.requestNo === 'V2-REQ') && migV2.lines.length === 3,
+      JSON.stringify({ v: migV2.version, models: migV2.models.map((m) => `${m.id}:${m.category}`), recipes: migV2.recipes.length, reqs: migV2.requests.length }));
+    add('旧 v2 迁移幂等', JSON.stringify(migrateState(JSON.parse(JSON.stringify(migV2)) as V3State)) === JSON.stringify(migV2), '');
+  }
+
+  // ===== 17. 权限与路由（部门负责人 / 旧应用入口）=====
   {
     const ps = createSeed('ops');
     eq('部门负责人默认落地模型服务', permissions.IDENTITY_META.appowner.defaultPath, '/services/bindings');

@@ -49,7 +49,7 @@ let persistWarning: string | null = null;
 function isValidState(x: unknown, scenario: ScenarioKey): x is V3State {
   if (!x || typeof x !== 'object') return false;
   const o = x as Record<string, unknown>;
-  if (o.version !== 1 && o.version !== 2) return false;
+  if (o.version !== 1 && o.version !== 2 && o.version !== 3) return false;
   if (o.scenario !== scenario) return false;
   for (const k of ['centers', 'nodes', 'clusters', 'groups', 'models', 'recipes', 'baselines', 'lines', 'services', 'apps', 'grants', 'guarantees', 'demands', 'requests', 'occupancy', 'lineBindings', 'alerts', 'users', 'audit', 'tasks']) {
     if (!Array.isArray(o[k])) return false;
