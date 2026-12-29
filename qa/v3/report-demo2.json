@@ -1,0 +1,387 @@
+{
+  "suite": "demo2",
+  "at": "2026-12-29T09:24:03.807Z",
+  "total": 60,
+  "passed": 60,
+  "failed": [],
+  "results": [
+    {
+      "suite": "demo2",
+      "name": "根路径进入 /overview",
+      "ok": true,
+      "detail": "/overview"
+    },
+    {
+      "suite": "demo2",
+      "name": "无登录/无白屏（页面已渲染）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 运营昨日 8 台 / 64 卡",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 昨日 3 条产线 / 2 个服务",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 昨日产量 86.4 亿 / 成本 ¥12,480 / 成功率 99.98%",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 昨日部署 ¥10,080 / 闲置 ¥2,400",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 算力分布 H800 32/0、910B 16/16",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 告警卡无告警空态",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 无缺口横幅（干净场景）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 今日切换（数据期间今日、累计租金 4,160）",
+      "ok": true,
+      "detail": "算力成本 \n¥4,160"
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 近7天切换可用",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 近30天切换可用",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "KPI 节点下钻 → /compute/pool?period=yesterday",
+      "ok": true,
+      "detail": "/compute/pool?period=yesterday"
+    },
+    {
+      "suite": "demo2",
+      "name": "KPI 成本下钻 → /analytics/cost?period=yesterday",
+      "ok": true,
+      "detail": "/analytics/cost?period=yesterday"
+    },
+    {
+      "suite": "demo2",
+      "name": "KPI 产量下钻 → /analytics/usage?period=yesterday",
+      "ok": true,
+      "detail": "/analytics/usage?period=yesterday"
+    },
+    {
+      "suite": "demo2",
+      "name": "新建需求样例填入 A03/S01/09:00–18:00/120000/70/24000",
+      "ok": true,
+      "detail": "{\"app\":\"A03\",\"svc\":\"S01\",\"start\":\"09:00\",\"end\":\"18:00\",\"input\":\"120000\",\"hit\":\"70\",\"output\":\"24000\",\"mode\":\"guarantee\"}"
+    },
+    {
+      "suite": "demo2",
+      "name": "需求创建为 D-01（已有最大编号递增）",
+      "ok": true,
+      "detail": "actual=\"D-01\" expected=\"D-01\""
+    },
+    {
+      "suite": "demo2",
+      "name": "评估缺口 20,000 / 4,000",
+      "ok": true,
+      "detail": "{\"g\":[20000,4000],\"status\":\"gap\"}"
+    },
+    {
+      "suite": "demo2",
+      "name": "评估为只读不占用资源（occupancy 不变）",
+      "ok": true,
+      "detail": "actual=6 expected=6"
+    },
+    {
+      "suite": "demo2",
+      "name": "评估不新增保障记录",
+      "ok": true,
+      "detail": "actual=2 expected=2"
+    },
+    {
+      "suite": "demo2",
+      "name": "P09 列表显示缺口 20,000 / 4,000 与有缺口状态",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "去扩产定位 L02 扩容抽屉并带入需求上下文",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "候选 AS-03 在 G-D 可选",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "扩容预览 AS-03：节点 2→3，可用 220,000/44,000，比例 5:6，闲置 8 卡",
+      "ok": true,
+      "detail": "可用：180,000 / 36,000 → 220,000 / 44,000 Token/s。 受影响保障：G-01（A01）、G-02（A02）；当日最大已保障 L = 80,000 / 16,000，缺口 0 / 0 → 0 / 0。 按产能"
+    },
+    {
+      "suite": "demo2",
+      "name": "扩容成功：L02 3 台，S01 可用 220,000/44,000，调度比例 5:6",
+      "ok": true,
+      "detail": "扩容成功：L02 现有 3 台 / 24 卡 · 标准吞吐 120,000 / 24,000 Token/s · 可用吞吐 120,000 / 24,000 Token/s Qwen3-32B 推理服务（S01 / qwen3-32b） 当前可用 220,000 / 44,000 Token/s · 调度比例 5:6（L01 45.45% / L02 54.55%）"
+    },
+    {
+      "suite": "demo2",
+      "name": "扩产后工厂闲置 8 卡",
+      "ok": true,
+      "detail": "actual=8 expected=8"
+    },
+    {
+      "suite": "demo2",
+      "name": "L02 节点数 3（含 AS-03）",
+      "ok": true,
+      "detail": "actual=3 expected=3"
+    },
+    {
+      "suite": "demo2",
+      "name": "回 P09 重新评估无缺口（可交付）",
+      "ok": true,
+      "detail": "{\"status\":\"deliverable\",\"g\":[0,0]}"
+    },
+    {
+      "suite": "demo2",
+      "name": "开通成功：需求 active，唯一保障记录 G-03（或新 ID）",
+      "ok": true,
+      "detail": "{\"gid\":\"G-03\",\"gr\":\"GR-A03-S01\"}"
+    },
+    {
+      "suite": "demo2",
+      "name": "每个需求仅一份保障记录",
+      "ok": true,
+      "detail": "actual=1 expected=1"
+    },
+    {
+      "suite": "demo2",
+      "name": "A03 原共享授权保留供窗口外（fallbackMode=shared）",
+      "ok": true,
+      "detail": "{\"mode\":\"guarantee\",\"fallback\":\"shared\"}"
+    },
+    {
+      "suite": "demo2",
+      "name": "重复开通幂等不重复增加保障",
+      "ok": true,
+      "detail": "{\"idempotent\":true}"
+    },
+    {
+      "suite": "demo2",
+      "name": "P10 保障记录/需求关联显示",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "09:00 S01 台账 L=200,000/40,000",
+      "ok": true,
+      "detail": "{\"c\":[220000,44000],\"l\":[200000,40000],\"s\":[20000,4000],\"g\":[0,0],\"totalL\":[200000,40000]}"
+    },
+    {
+      "suite": "demo2",
+      "name": "09:00 S01 台账 S=20,000/4,000",
+      "ok": true,
+      "detail": "[20000,4000]"
+    },
+    {
+      "suite": "demo2",
+      "name": "09:00 S01 台账 C=220,000/44,000",
+      "ok": true,
+      "detail": "[220000,44000]"
+    },
+    {
+      "suite": "demo2",
+      "name": "A03 应用页可在线体验（授权服务可选 S01）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "A03 在线体验返回输入 1,000 / 命中 700 / 输出 200 与实际产线",
+      "ok": true,
+      "detail": "实际产线 L02 · L02 · 昇腾 910B 端点 mock://endpoint/L02 输入 Tok"
+    },
+    {
+      "suite": "demo2",
+      "name": "调用进入保障窗口路由（S01/L01/L02）",
+      "ok": true,
+      "detail": "实际产线 L02 · L02 · 昇腾 910B 端点 mock://endpoint/L02 输入 Token 1,000 命中 Token（含在输入内） 700 ·"
+    },
+    {
+      "suite": "demo2",
+      "name": "P14 追踪详情含追踪号/实际产线/用量 1,200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P14 详情隐藏 Key 与原文",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P16 今日用量新增 1,200 Token 与命中率 70%",
+      "ok": true,
+      "detail": "1,200"
+    },
+    {
+      "suite": "demo2",
+      "name": "P17 09:00 累计租金 4,680 = 部署 3,830 + 闲置 850",
+      "ok": true,
+      "detail": "{\"t\":4680,\"d\":3830,\"i\":850}"
+    },
+    {
+      "suite": "demo2",
+      "name": "P17 UI 显示 4,680 / 3,830 / 850",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "09:00 最后一小时 S01 成本 310（扩产前 260）",
+      "ok": true,
+      "detail": "{\"total\":520,\"s01\":310,\"lines\":[{\"l\":\"L01\",\"cost\":160},{\"l\":\"L03\",\"cost\":160},{\"l\":\"L02\",\"cost\":150},{\"l\":null,\"cost\":50}]}"
+    },
+    {
+      "suite": "demo2",
+      "name": "P01 同步显示 L02 故障告警与缺口横幅",
+      "ok": true,
+      "detail": "保障缺口 受影响服务 S01 Qwen3-32B 推理服务 · 受影响应用：A01 智能客服、A02 知识问答、A03 智能办公 · 输入缺口 100,000 Token/s · 输出缺口 20,000 To"
+    },
+    {
+      "suite": "demo2",
+      "name": "P10 S01 C=100,000/20,000，缺口 G=100,000/20,000",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "故障后服务可用 100,000/20,000、已保障 200,000/40,000、缺口 100,000/20,000",
+      "ok": true,
+      "detail": "{\"c\":[100000,20000],\"l\":[200000,40000],\"g\":[100000,20000]}"
+    },
+    {
+      "suite": "demo2",
+      "name": "P20 L02 故障告警含受影响服务/缺口/关联任务",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "P20 告警详情展示受影响服务 S01、保障缺口 100,000/20,000、受影响应用",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "确认告警不清除故障（风险仍在提示）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "故障占用继续计费（15 分钟增加 37.5 元）",
+      "ok": true,
+      "detail": "150 -> 187.5"
+    },
+    {
+      "suite": "demo2",
+      "name": "未恢复复检提示仍需处理且不可关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "恢复 L02 后告警已恢复",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "恢复后可关闭告警",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo2",
+      "name": "告警关闭后状态 closed",
+      "ok": true,
+      "detail": "actual=\"closed\" expected=\"closed\""
+    },
+    {
+      "suite": "demo2",
+      "name": "18:00 S01 保障 L=80,000/16,000、S=140,000/28,000",
+      "ok": true,
+      "detail": "{\"l\":[80000,16000],\"s\":[140000,28000],\"gNew\":{\"st\":\"expired\"},\"grant\":{\"mode\":\"shared\",\"fb\":null}}"
+    },
+    {
+      "suite": "demo2",
+      "name": "18:00 时段保障到期释放，A03 恢复共享",
+      "ok": true,
+      "detail": "{\"g\":{\"st\":\"expired\"},\"grant\":{\"mode\":\"shared\",\"fb\":null}}"
+    },
+    {
+      "suite": "demo2",
+      "name": "全程无 console error / page log error",
+      "ok": true,
+      "detail": "{\"consoleErrs\":[],\"logs\":[]}"
+    },
+    {
+      "suite": "demo2",
+      "name": "全程无 /api /v1 /healthz 请求",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "shots": [
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/01-overview-yesterday.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/02-overview-today.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/03-P09-demand-gap.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/04-P11-scale-as03-preview.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/05-P11-scale-success.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/06-P09-demand-active.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/07-P10-ledger-0900.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/08-P13-trial-A03.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/09-P14-request-detail.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/10-P16-usage-today.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/11-P17-cost-0900.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/12-P01-gap-fault-banner.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/13-P10-ledger-gap-fault.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/14-P20-alert-detail.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/15-P20-alert-closed.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/16-P10-ledger-1800.png"
+  ]
+}

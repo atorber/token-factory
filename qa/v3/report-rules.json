@@ -1,0 +1,540 @@
+{
+  "suite": "rules",
+  "at": "2026-12-29T09:40:16.377Z",
+  "total": 85,
+  "passed": 85,
+  "failed": [],
+  "results": [
+    {
+      "suite": "rules",
+      "name": "M08 按产能 9 次 = 5:4",
+      "ok": true,
+      "detail": "模拟发送 9 次：L01 5 次（55.56%） / L02 4 次（44.44%）。"
+    },
+    {
+      "suite": "rules",
+      "name": "M08 轮询 4 次 = 2:2",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M08 加权归一 3:1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M08 加权 3:1 完整周期 = 3:1",
+      "ok": true,
+      "detail": "模拟发送 4 次：L01 3 次（75.00%） / L02 1 次（25.00%）。"
+    },
+    {
+      "suite": "rules",
+      "name": "M08 指定产线 L02 离线预览警告",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M08 指定产线离线明确失败（PINNED_LINE_UNAVAILABLE）",
+      "ok": true,
+      "detail": "模拟发送 2 次：未路由 2 次，其中 2 次被拒绝。"
+    },
+    {
+      "suite": "rules",
+      "name": "M11 在线体验 1,000/700/200 → 1,200 Token / 70%",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M10 正常请求返回实际产线 L01/L02 与追踪号",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M10 重复同请求号不重复统计（已去重）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M10 去重后仅新增 1 条体验请求",
+      "ok": true,
+      "detail": "actual=1 expected=1"
+    },
+    {
+      "suite": "rules",
+      "name": "M11/P14 详情含追踪号、实际产线、鉴权/路由依据，隐藏 Key 与原文",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M11 应用页只展示用量与质量、无成本（体验结果 1,200/70% 已单独验证；策略演练样例调用计入用量）",
+      "ok": true,
+      "detail": "{\"hasUsage\":true,\"cost\":false,\"fee\":false,\"rmb\":false,\"len\":812}"
+    },
+    {
+      "suite": "rules",
+      "name": "M11 应用页在线体验可用（已授权）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M10 应用未授权给出可读原因 NOT_AUTHORIZED",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M10 Key 禁用给出可读原因 KEY_DISABLED",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M10 RPM 限流给出可读原因 RATE_LIMIT",
+      "ok": true,
+      "detail": "触发 RPM 限流：18/1 次/分钟"
+    },
+    {
+      "suite": "rules",
+      "name": "M09 A01 可借上限 30,000 / 6,000",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M09 A02 禁借且上限 0 / 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M09 保障回升停止新增借用并显示回收中",
+      "ok": true,
+      "detail": "保障流量回升（演示开关）：A01 实时用量已升至 42,000 / 8,400 Token/s，已停止新增借用（可借上限置 0），相关借用显示“回收中”，推进模拟时间 ≥15 分钟后归还。 Qwen3-32B 推理服务 S01 · qwen3-32b "
+    },
+    {
+      "suite": "rules",
+      "name": "M09/P10 借用记录显示回收中与保障记录不重复增加",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M09 推进 15 分钟后借用归还",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M09 借用不新增保障记录",
+      "ok": true,
+      "detail": "actual=2 expected=2"
+    },
+    {
+      "suite": "rules",
+      "name": "M09 关闭保障回升恢复原借用/可借上限",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M12 昨日 1,536 卡时 / 部署 10,080 / 闲置 2,400",
+      "ok": true,
+      "detail": "{\"ch\":1536,\"d\":10080,\"i\":2400,\"t\":12480}"
+    },
+    {
+      "suite": "rules",
+      "name": "M12 服务合计 L01 3,840 + L02 2,400 = 6,240；L03 3,840",
+      "ok": true,
+      "detail": "{\"s01\":6240,\"s02\":3840}"
+    },
+    {
+      "suite": "rules",
+      "name": "P17 UI 昨日显示 1,536 卡时/¥10,080/¥2,400/¥6,240/¥3,840/单位成本 1.44",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M07 停止产线保留节点与状态 stopped（继续计费）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M13 服务未绑定期间成本单列待归属（L03 1 小时 160 元）",
+      "ok": true,
+      "detail": "{\"pending\":160,\"bySvc\":[{\"id\":\"S01\",\"cost\":260}],\"byLine\":[{\"l\":\"L01\",\"cost\":160},{\"l\":\"L03\",\"cost\":160},{\"l\":\"L02\",\"cost\":100},{\"l\":null,\"cost\":100}]}"
+    },
+    {
+      "suite": "rules",
+      "name": "P17 UI 今日显示待归属部署成本与未绑定明细",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M12/M13 零产量保留成本、单位成本为空",
+      "ok": true,
+      "detail": "{\"cost\":160,\"prod\":0,\"unit\":null}"
+    },
+    {
+      "suite": "rules",
+      "name": "M13 应用页无成本分摊字段",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M18 评估可交付（无缺口）",
+      "ok": true,
+      "detail": "{\"s\":\"deliverable\"}"
+    },
+    {
+      "suite": "rules",
+      "name": "M18 预览后故障不超额承诺（开通失败保留原保障）",
+      "ok": true,
+      "detail": "存在保障缺口 70,000 / 14,000 Token/s，无法开通。请先扩产或调整需求"
+    },
+    {
+      "suite": "rules",
+      "name": "新服务 ID 按最大编号递增（S03）",
+      "ok": true,
+      "detail": "S03"
+    },
+    {
+      "suite": "rules",
+      "name": "M18 同一供给不可重复绑定（L02 已被 S01 占用）",
+      "ok": true,
+      "detail": "产线 L02 已绑定服务 S01，同一时刻一条产线至多归属一个服务"
+    },
+    {
+      "suite": "rules",
+      "name": "M05 变更失败保留原保障（缺口拒绝，原保障 80,000/16,000 不变）",
+      "ok": true,
+      "detail": "{\"code\":\"GAP\",\"g\":[80000,16000,\"active\"]}"
+    },
+    {
+      "suite": "rules",
+      "name": "M05 窗口边界非法（18:00–09:00）拒绝",
+      "ok": true,
+      "detail": "每日时段需满足 开始 < 结束 且位于 00:00–24:00"
+    },
+    {
+      "suite": "rules",
+      "name": "M05 每日时段跨午夜明确拒绝（边界校验）",
+      "ok": true,
+      "detail": "每日时段需满足 开始 < 结束 且位于 00:00–24:00"
+    },
+    {
+      "suite": "rules",
+      "name": "M05 跨日/跨天时区窗口可评估且逐窗（Jan2–Jan4 三个自然日）",
+      "ok": true,
+      "detail": "[\"2027-01-02\",\"2027-01-03\",\"2027-01-04\"]"
+    },
+    {
+      "suite": "rules",
+      "name": "M05 结束日期早于开始日期拒绝",
+      "ok": true,
+      "detail": "保障周期结束日期须不早于开始日期"
+    },
+    {
+      "suite": "rules",
+      "name": "M14 工厂负责人修改保存",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M14/P21 操作日志可追溯工厂变更（前后值）",
+      "ok": true,
+      "detail": "Token 工厂 生产总览 算力管理 模型管理 生产管理 服务管理 运营分析 系统管理 工厂设置 用户与权限 告警中心 操作日志 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 演示控制 综合操作员 操作日志 查询模拟时钟下的操作记录。变更详情按脱敏口径展示。 只读 全部操作人 综合操作员 系统初始化 "
+    },
+    {
+      "suite": "rules",
+      "name": "M14 应用负责人仅见 A01 本应用",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M14 应用负责人深链 A02 被拦截回列表+提示",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M14 应用负责人访问 P17 成本被拒绝（无权限页）",
+      "ok": true,
+      "detail": "no-permission"
+    },
+    {
+      "suite": "rules",
+      "name": "M14 应用负责人导航不出现成本分析",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M16 搜索与菜单权限一致（应用负责人搜不到成本分析）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M14 撤权后刷新/深链受限（P12 无可见服务）",
+      "ok": true,
+      "detail": "Token 工厂 服务管理 模型服务 业务应用 请求记录 用量分析 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 演示控制 林晓 模型服务 一个模型服务固定一个模型版本，可绑多条产线；统一网关按策略调度、限流并记录请求。模拟数据。 应用负责人"
+    },
+    {
+      "suite": "rules",
+      "name": "M14 撤权后深链服务被拦截",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M14 撤权后应用页体验给出受限说明",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M16 7 个一级入口（overview 直达 + 6 分组）",
+      "ok": true,
+      "detail": "{\"top\":7,\"groups\":6,\"direct\":1}"
+    },
+    {
+      "suite": "rules",
+      "name": "M16 20 个二级菜单（6 组展开累计）",
+      "ok": true,
+      "detail": "secondary=20"
+    },
+    {
+      "suite": "rules",
+      "name": "M16 二级菜单点击直达 /services/apps",
+      "ok": true,
+      "detail": "actual=\"/services/apps\" expected=\"/services/apps\""
+    },
+    {
+      "suite": "rules",
+      "name": "M16 应用负责人空组隐藏、仅允许项（成本/算力等不出现）",
+      "ok": true,
+      "detail": "Token 工厂 服务管理 模型服务 业务应用 请求记录 用量分析 收起侧边栏"
+    },
+    {
+      "suite": "rules",
+      "name": "M16 21 页均可直接访问且无建设中残留",
+      "ok": true,
+      "detail": "ok=21 missing="
+    },
+    {
+      "suite": "rules",
+      "name": "深链刷新可恢复（/system/alerts）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "带丢失对象 ID 深链回列表并 toast 说明",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "带对象 ID 深链定位详情（A01）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "旧入口 /settlement 映射至 /analytics/usage",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "已退出批量入口 /dispatch/batch-tasks 转请求记录并说明",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "已退出销售入口转规范页并提示（不跳旧版）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "搜索无销售/结算/合同/批量入口",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M16 390px 窄屏无横向溢出（P01）",
+      "ok": true,
+      "detail": "{\"sw\":390,\"cw\":390}"
+    },
+    {
+      "suite": "rules",
+      "name": "M16 390px 显示移动菜单按钮",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M16 390px 抽屉菜单可打开",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "M16 390px 可从菜单到达业务应用",
+      "ok": true,
+      "detail": "actual=\"/services/apps\" expected=\"/services/apps\""
+    },
+    {
+      "suite": "rules",
+      "name": "M16 390px P13 无横向溢出",
+      "ok": true,
+      "detail": "{\"sw\":390,\"cw\":390}"
+    },
+    {
+      "suite": "rules",
+      "name": "M16 390px 应用详情/在线体验按钮可达",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "P18 工厂设置可用且投产后保护编码/归属/时区",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "P19 用户列表与角色菜单预览可用",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "P19 新增用户表单打开",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "P19 保护最后一位有效管理员",
+      "ok": true,
+      "detail": "必须保留至少一位有效管理员，不能撤销最后一位管理员"
+    },
+    {
+      "suite": "rules",
+      "name": "P20 初始空态合理（无告警提示）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "P21 审计数据不含完整 API Key",
+      "ok": true,
+      "detail": "secret=tf-demo-a01-…"
+    },
+    {
+      "suite": "rules",
+      "name": "P21 审计数据不含提示词原文",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "P21 审计数据权重地址脱敏（不含完整 mock://weights 路径）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "P21 操作日志可打开详情并显示脱敏",
+      "ok": true,
+      "detail": "rows=6"
+    },
+    {
+      "suite": "rules",
+      "name": "P21 审计详情抽屉展示对象/动作/结果与脱敏口径",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "P21 只读（无编辑/删除按钮）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "重置二次确认面板列出将清除内容",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "rules",
+      "name": "重置仅清当前场景（fresh）：时钟回 08:00、对象清除",
+      "ok": true,
+      "detail": "{\"clock\":\"2027-01-02T08:00:00+08:00\",\"reqs\":0,\"faults\":false,\"demands\":0}"
+    },
+    {
+      "suite": "rules",
+      "name": "切换场景/重置 fresh 不影响 ops 进度（需求/开关/时钟保留）",
+      "ok": true,
+      "detail": "{\"clock\":\"2027-01-02T09:00:00+08:00\",\"demands\":1,\"endpointFail\":true}"
+    },
+    {
+      "suite": "rules",
+      "name": "重置 ops 清除新增需求/开关/时钟/告警/体验请求（仅保留昨日 4 条汇总样本）",
+      "ok": true,
+      "detail": "{\"clock\":\"2027-01-02T08:00:00+08:00\",\"demands\":0,\"endpointFail\":false,\"alerts\":0,\"reqs\":4,\"uiReqs\":0}"
+    },
+    {
+      "suite": "rules",
+      "name": "全程无 console error / page log error",
+      "ok": true,
+      "detail": "{\"consoleErrs\":[],\"logs\":[]}"
+    },
+    {
+      "suite": "rules",
+      "name": "全程无 /api /v1 /healthz 请求",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "shots": [
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/40-P12-policy-roundrobin.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/41-P12-policy-pinned-offline.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/42-P14-request-trace.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/43-P13-trial-not-authorized.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/44-P13-trial-rate-limit.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/45-P13-borrow-recovering.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/46-P17-cost-yesterday.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/47-P17-cost-unbound.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/48-P09-overcommit-blocked.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/49-P12-bind-occupied-rejected.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/50-appowner-apps.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/51-appowner-search.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/52-nav-services.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/53-narrow-390-menu.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/54-narrow-390-apps.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/55-narrow-390-app-drawer.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/56-P19-users.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/57-P21-audit.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/58-reset-confirm.png"
+  ]
+}

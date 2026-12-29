@@ -1,0 +1,285 @@
+{
+  "suite": "demo1",
+  "at": "2026-12-29T09:39:06.214Z",
+  "total": 43,
+  "passed": 43,
+  "failed": [],
+  "results": [
+    {
+      "suite": "demo1",
+      "name": "切换 fresh 场景",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "fresh P01 无厂状态显示开始建设与缺项清单",
+      "ok": true,
+      "detail": "Token 工厂 生产总览 算力管理 模型管理 生产管理 服务管理 运营分析 系统管理 收起侧边栏 未建厂 模拟数据 搜索 ⌘K 演示控制 综合操作员 生产总览 当前场景：从零建厂 · 全部数据为浏览器本地模拟，不调用后端或登录 尚未建设工"
+    },
+    {
+      "suite": "demo1",
+      "name": "P01 fresh 无厂引导列出建设步骤（中心/工厂/节点/模型/配方/基线）",
+      "ok": true,
+      "detail": "Token 工厂 生产总览 算力管理 模型管理 生产管理 服务管理 运营分析 系统管理 收起侧边栏 未建厂 模拟数据 搜索 ⌘K 演示控制 综合操作员 生产总览 当前场景：从零建厂 · 全部数据为浏览器本地模拟，不调用后端或登录 尚未建设工厂 当前场景没有算力中心与工厂。从零完成建设后，生产总览会自动展示节点、产线、产量、成本与质量；也可以随时在顶栏「演示控制」切换到日常运营场景。 开始建设 1 "
+    },
+    {
+      "suite": "demo1",
+      "name": "开始建设跳转 /compute/centers",
+      "ok": true,
+      "detail": "actual=\"/compute/centers\" expected=\"/compute/centers\""
+    },
+    {
+      "suite": "demo1",
+      "name": "登记算力中心 DC01 成功",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "建厂 F01 成功且唯一空池 0 节点",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "P01 fresh 有厂无线显示缺项检查清单（节点/模型/配方/基线）",
+      "ok": true,
+      "detail": "setup-check-nodes,setup-check-model,setup-check-recipe,setup-check-baseline,setup-check-line,setup-check-service"
+    },
+    {
+      "suite": "demo1",
+      "name": "P02 建厂后显示唯一空池 0 节点提示",
+      "ok": true,
+      "detail": "Token 工厂 生产总览 算力管理 算力中心 算力池 计算集群 资源组 模型管理 生产管理 服务管理 运营分析 系统管理 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 演示控制 综合操作员 算力中心 登记算力中心、建厂、登记节点并分配给工厂；中心已分配数与 P03 工厂池按节点 ID 对账 · 模拟数据 登记中心 建厂"
+    },
+    {
+      "suite": "demo1",
+      "name": "登记 3 台节点成功（NV-01/NV-02/AS-01）",
+      "ok": true,
+      "detail": "[[\"NV-01\",\"H800\",null],[\"NV-02\",\"H800\",null],[\"AS-01\",\"910B\",null]]"
+    },
+    {
+      "suite": "demo1",
+      "name": "已选 3 台 / 24 卡汇总",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "分配确认框含分配预览（机型统计）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "3 台节点分配至 F01",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "P03 显示 3 台 24 卡",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "建集群时 910B 异构节点禁选并说明原因",
+      "ok": true,
+      "detail": "异构：昇腾 910B 与 NVIDIA H800 不同，同集群须同厂同型号"
+    },
+    {
+      "suite": "demo1",
+      "name": "K-NV 集群创建并初始化就绪（NV-01/NV-02）",
+      "ok": true,
+      "detail": "[{\"id\":\"K-NV\",\"name\":\"NVIDIA H800 推理集群\",\"vendor\":\"NVIDIA\",\"model\":\"H800\",\"chipLabel\":\"NVIDIA H800\",\"factoryId\":\"F01\",\"status\":\"ready\",\"envTemplate\":\"CUDA 12.4 · vLLM 0.6 模拟环境\",\"createdAt\":\"2027-01-02T08:00:00+08:00\",\"initializedAt\":\"2027-01-02T08:00:00+08:00\",\"initSteps\":[{\"name\":\"环境准备\",\"status\":\"success\",\"note\":\"CUDA 12.4 · vLLM 0.6 模拟环境\"},{\"name\":\"加入节点\",\"status\":\"success\",\"note\":\"2 台节点\"},{\"name\":\"健康检查\",\"status\":\"success\",\"note\":\"全部节点健康\"}],\"initError\":null}]"
+    },
+    {
+      "suite": "demo1",
+      "name": "AS-01 未进入 K-NV 集群且仍在池",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "跳转 P05 资源组",
+      "ok": true,
+      "detail": "actual=\"/compute/groups\" expected=\"/compute/groups\""
+    },
+    {
+      "suite": "demo1",
+      "name": "建 G-A 含 NV-01 成功",
+      "ok": true,
+      "detail": "{\"g\":[[\"G-A\",\"K-NV\"]],\"n\":[[\"NV-01\",\"G-A\"],[\"NV-02\",null],[\"AS-01\",null]]}"
+    },
+    {
+      "suite": "demo1",
+      "name": "新增模型 M01 Qwen3-32B",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "录入 M01 V1（待校验）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "权重地址失败校验提示",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "改地址后重校验通过（valid）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "复制 R01 模板生成新配方（无基线/待评测，不可直接投产）",
+      "ok": true,
+      "detail": "{\"id\":\"R01\",\"status\":\"pending_eval\"}"
+    },
+    {
+      "suite": "demo1",
+      "name": "复制差异弹窗展示待评测不可投产说明",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "保存 QA-01 草稿（1 台 8 卡 50,000/70%/10,000）",
+      "ok": true,
+      "detail": "{\"code\":\"QA-01\",\"i\":50000,\"h\":70,\"o\":10000,\"st\":\"draft\",\"scale\":{\"label\":\"1 台 8 卡\",\"nodes\":1,\"cards\":8}}"
+    },
+    {
+      "suite": "demo1",
+      "name": "发布基线后有效且配方 R01 已发布",
+      "ok": true,
+      "detail": "{\"b\":\"published\",\"r\":\"published\"}"
+    },
+    {
+      "suite": "demo1",
+      "name": "部署向导确认页汇总 R01/K-NV/NV-01，预计 80 元/时",
+      "ok": true,
+      "detail": "预计占用 ¥80/h（卡时单价 10.00 元/卡时） 规划输入 Token/s 50,000 规划输出 Token/s 10,000 角色\t资源组\t节点\t型号\t加速卡\t小时租金 混合\tG-A\tNV-01"
+    },
+    {
+      "suite": "demo1",
+      "name": "部署成功 L01 运行中 8 卡 NV-01",
+      "ok": true,
+      "detail": "{\"id\":\"L01\",\"st\":\"running\",\"a\":[{\"nodeId\":\"NV-01\",\"role\":\"mixed\",\"groupId\":\"G-A\"}]}"
+    },
+    {
+      "suite": "demo1",
+      "name": "运行后占用 8 卡、80 元/时",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "创建 S01 并绑定 L01",
+      "ok": true,
+      "detail": "{\"id\":\"S01\",\"lines\":[\"L01\"],\"st\":\"draft\"}"
+    },
+    {
+      "suite": "demo1",
+      "name": "S01 启用（enabled）",
+      "ok": true,
+      "detail": "[{\"id\":\"S01\",\"name\":\"qwen3-32b\",\"displayName\":\"Qwen3-32B 推理服务\",\"callId\":\"qwen3-32b\",\"modelId\":\"M01\",\"versionId\":\"V1\",\"lineIds\":[\"L01\"],\"status\":\"enabled\",\"polic"
+    },
+    {
+      "suite": "demo1",
+      "name": "创建应用 A01",
+      "ok": true,
+      "detail": "{\"id\":\"A01\",\"name\":\"演示应用\"}"
+    },
+    {
+      "suite": "demo1",
+      "name": "授权应用访问 S01（共享）",
+      "ok": true,
+      "detail": "[{\"id\":\"GR-A01-S01\",\"appId\":\"A01\",\"serviceId\":\"S01\",\"mode\":\"shared\",\"allowBorrow\":false,\"limits\":{\"rpm\":300,\"tpm\":3000000,\"maxConcurrency\":32},\"status\":\"active\",\"validFrom\":\"2027-01-02T08:00:00+08:00\",\"validTo\":null,\"createdAt\":\"2027-01-02T08:00:00+08:00\",\"updatedAt\":\"2027-01-02T08:00:00+08:00\"}]"
+    },
+    {
+      "suite": "demo1",
+      "name": "发放演示 Key 并首次展示完整值",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "应用页在线体验可发送（授权+服务启用后）",
+      "ok": true,
+      "detail": "前服务：S01 Qwen3-32B 推理服务 · Qwen3-32B V1 在线体验（模拟） 选择应用与已授权服务，输入提示词并发送。响应将逐段模拟流式出现，结束后展示实际产线、输入/命中/输出用量与追踪号，并写入请求记录。发送中锁定按钮，可“重放同请求号”验证去重不重复计量。 已为 A01 授权 qwen3-32b（共享模式） API Key 已发放（尾号 x713）；完整值仅在本次弹窗展示一次"
+    },
+    {
+      "suite": "demo1",
+      "name": "在线体验返回 L01 与追踪号、1,000/700/200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "P14 查到产线 L01 与追踪号",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "P16 新增 1,200 Token、命中率 70%",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "demo1",
+      "name": "P17 08:00 部署刚完成，00:00–08:00 累计租金为 0（随后按占用时长累计）",
+      "ok": true,
+      "detail": "{\"total\":0,\"d\":0,\"i\":0}"
+    },
+    {
+      "suite": "demo1",
+      "name": "刷新后保持当前页与场景进度",
+      "ok": true,
+      "detail": "{\"l\":1,\"a\":1,\"sv\":1,\"b\":1}"
+    },
+    {
+      "suite": "demo1",
+      "name": "推进 1 小时：租金 210 = 服务 80 + 闲置 130",
+      "ok": true,
+      "detail": "{\"total\":210,\"d\":80,\"i\":130,\"bySvc\":[{\"id\":\"S01\",\"cost\":80}],\"byLine\":[{\"l\":null,\"cost\":130},{\"l\":\"L01\",\"cost\":80}]}"
+    },
+    {
+      "suite": "demo1",
+      "name": "全程无 console error / page log error",
+      "ok": true,
+      "detail": "{\"consoleErrs\":[],\"logs\":[]}"
+    },
+    {
+      "suite": "demo1",
+      "name": "全程无 /api /v1 /healthz 请求",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "shots": [
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/20-P01-fresh-setup.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/20b-P01-fresh-checklist.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/21-P02-nodes-registered.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/22-P03-pool-3nodes.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/23-P04-cluster-KNV.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/24-P05-group-GA.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/25-P06-version-invalid.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/26-P06-model-valid.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/27-P07-recipe-copied.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/28-P08-baseline-published.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/29-P11-wizard-confirm.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/30-P11-line-deployed.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/31-P13-app-key-granted.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/32-P14-fresh-request.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/33-P16-fresh-usage.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/34-P17-fresh-1h-cost.png"
+  ]
+}

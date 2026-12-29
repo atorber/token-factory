@@ -1,0 +1,183 @@
+{
+  "suite": "extras",
+  "at": "2026-12-29T09:37:29.895Z",
+  "total": 24,
+  "passed": 24,
+  "failed": [],
+  "results": [
+    {
+      "suite": "extras",
+      "name": "M04 自定义配方一键样例保存草稿（R06，无基线）",
+      "ok": true,
+      "detail": "{\"id\":\"R06\",\"source\":\"custom\",\"status\":\"draft\"}"
+    },
+    {
+      "suite": "extras",
+      "name": "M04 新基线草稿 QA-05 已保存",
+      "ok": true,
+      "detail": "{\"code\":\"QA-05\",\"i\":55000}"
+    },
+    {
+      "suite": "extras",
+      "name": "M04 替换确认列出引用产线 L01 以及旧基线 QA-01",
+      "ok": true,
+      "detail": "替换有效基线 · QA-01 → QA-05 将发布基线 QA-05（配方 R01 v1，1 台 8 卡， 输入 55,000 / 命中 70% / 输出 10,000，质量通过）。 该配方版本已有有效基线 QA-01（输入 50,000 "
+    },
+    {
+      "suite": "extras",
+      "name": "M04 同一配方版本仅一组有效基线（QA-05 生效、QA-01 被替换）",
+      "ok": true,
+      "detail": "{\"q1\":\"replaced\",\"q5\":\"published\",\"e\":[\"QA-05\"]}"
+    },
+    {
+      "suite": "extras",
+      "name": "M04 替换后旧产线 L01 保留原快照（50,000 输入 / QA-01）",
+      "ok": true,
+      "detail": "{\"code\":\"QA-01\",\"version\":1,\"inputThroughput\":50000,\"hitRatePct\":70,\"outputThroughput\":10000}"
+    },
+    {
+      "suite": "extras",
+      "name": "M04 旧基线详情保留历史对照（被替换 + 引用产线 L01）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "extras",
+      "name": "M07 预热失败保留原供给（S01 仍 180,000/36,000，L02 仍 2 台）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "suite": "extras",
+      "name": "M07 失败后新增 AS-03 占用保留待清理（未纳入 L02）",
+      "ok": true,
+      "detail": "{\"ps\":{\"nodeIds\":[\"AS-03\"],\"startedAt\":\"2027-01-02T08:00:00+08:00\",\"taskId\":\"TASK-001\",\"error\":\"预热失败：模拟预热阶段未通过（演示开关）\"},\"assign\":2,\"as03Occ\":true}"
+    },
+    {
+      "suite": "extras",
+      "name": "M07 清理失败占用释放 AS-03（占用结束、L02 仍 2 台）",
+      "ok": true,
+      "detail": "{\"ps\":null,\"as03Occ\":false,\"assign\":2}"
+    },
+    {
+      "suite": "extras",
+      "name": "M07 关闭开关后重试扩容成功（L02 3 台，S01 可用 220,000，端点更新）",
+      "ok": true,
+      "detail": "{\"assign\":3,\"cap\":220000,\"ratio\":true}"
+    },
+    {
+      "suite": "extras",
+      "name": "M07 下线释放节点转闲置（L01 offline、NV-01 释放、L01 段成本 0）",
+      "ok": true,
+      "detail": "{\"st\":\"offline\",\"assign\":0,\"occNV\":false,\"idleMin\":0}"
+    },
+    {
+      "suite": "extras",
+      "name": "fresh 基础搭建（DC01/F01/6 节点已分配）",
+      "ok": true,
+      "detail": "{\"ok\":true,\"nodes\":[\"NV-01\",\"NV-02\",\"NV-03\",\"NV-04\",\"NV-05\",\"AS-01\"]}"
+    },
+    {
+      "suite": "extras",
+      "name": "M02 重复节点被识别（重号 + 定位原记录按钮）",
+      "ok": true,
+      "detail": "节点重号：NV-01 已登记（原记录：IP 10.0.1.101 · 中心 DC01 · 已分配 F01）"
+    },
+    {
+      "suite": "extras",
+      "name": "M02 分配后中心与池数对账相符（6 台 / 48 卡）",
+      "ok": true,
+      "detail": "{\"centerAssigned\":6,\"pool\":6}"
+    },
+    {
+      "suite": "extras",
+      "name": "fresh 建集群/组/模型/基线/产线（含 M03/M06 负例）",
+      "ok": true,
+      "detail": "{\"ok\":true,\"dupGroup\":\"节点 NV-01 已在资源组 G-A，同一节点不能同时入两个组\",\"l2dup\":\"节点 NV-01 已被产线 L01 占用\",\"crossCluster\":\"节点 AS-01 属于集群 —，与产线集群 K-NV 不一致\",\"occupiedScale\":\"节点 NV-01 已被产线 L01 占用\",\"pdId\":\"L03\",\"pdCapBefore\":{\"lineId\":\"L03\",\"eligible\":true,\"schedulable\":true,\"status\":\"ok\",\"reason\":\"\",\"baselineInput\":60000,"
+    },
+    {
+      "suite": "extras",
+      "name": "M03 同一节点不能同时入两个组",
+      "ok": true,
+      "detail": "节点 NV-01 已在资源组 G-A，同一节点不能同时入两个组"
+    },
+    {
+      "suite": "extras",
+      "name": "M03 同一节点不能同时被两条产线占用（同组不同线各占不同节点）",
+      "ok": true,
+      "detail": "节点 NV-01 已被产线 L01 占用"
+    },
+    {
+      "suite": "extras",
+      "name": "M06 拒绝跨集群/型号不匹配节点（AS-01 不在 K-NV）",
+      "ok": true,
+      "detail": "节点 AS-01 属于集群 —，与产线集群 K-NV 不一致"
+    },
+    {
+      "suite": "extras",
+      "name": "M06 拒绝已占用节点扩容",
+      "ok": true,
+      "detail": "节点 NV-01 已被产线 L01 占用"
+    },
+    {
+      "suite": "extras",
+      "name": "M06 分离线只加 D（1P+2D，KV 上限 1）可用产能保持原值 60,000/12,000",
+      "ok": true,
+      "detail": "{\"ok\":true,\"before\":[60000,12000],\"after\":[60000,12000],\"assign\":[\"NV-03:prefill\",\"NV-04:decode\",\"NV-05:decode\"]}"
+    },
+    {
+      "suite": "extras",
+      "name": "M02 退出集群仍在池（factoryId 保留），回收后才离池",
+      "ok": true,
+      "detail": "{\"reclaimInCluster\":\"节点 NV-06 仍在集群 K-NV，请先退出集群\",\"exit\":true,\"poolStill\":\"F01\",\"reclaim\":true,\"poolAfter\":null}"
+    },
+    {
+      "suite": "extras",
+      "name": "21 页关键截图全部生成",
+      "ok": true,
+      "detail": "shots=21"
+    },
+    {
+      "suite": "extras",
+      "name": "全程无 console error / page log error",
+      "ok": true,
+      "detail": "{\"consoleErrs\":[],\"logs\":[]}"
+    },
+    {
+      "suite": "extras",
+      "name": "全程无 /api /v1 /healthz 请求",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "shots": [
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/60-P07-custom-recipe.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/61-P08-baseline-replaced.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/62-P11-scale-warmup-failed.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/63-P11-line-offline.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/64-P02-duplicate-node.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/65-P11-pd-lines.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/66-P03-pool-after-reclaim.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P01.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P02.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P03.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P04.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P05.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P06.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P07.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P08.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P09.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P10.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P11.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P12.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P13.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P14.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P15.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P16.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P17.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P18.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P19.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P20.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots/page-P21.png"
+  ]
+}
