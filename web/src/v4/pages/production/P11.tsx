@@ -582,7 +582,7 @@ function LineActionModal({
     try {
       let msg = '操作成功';
       if (modal.kind === 'expand') {
-        const l = productionActions.expandLine(modal.lineId, { nodeId: modal.nodeId || undefined, units: modal.units || 1 });
+        const l = productionActions.expandLine(modal.lineId, { nodeId: modal.nodeId || undefined, units: modal.units || 1, role: modal.role });
         msg = `${l.code} 已扩容占用节点并进入预热（有效产能暂不变，等待联验）`;
       } else if (modal.kind === 'shrink') {
         const l = productionActions.shrinkLine(modal.lineId, { units: modal.units || 1, reason: modal.reason });

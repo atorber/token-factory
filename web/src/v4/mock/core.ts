@@ -170,38 +170,89 @@ export interface LineCapacityDetail {
   affectedNodes: string[];
 }
 
-/** 某条生产线的标准/有效产能（按时刻 t 的故障、占用、验收状态计算）。 */
+/**
+ * 按时刻 t 解析生产线配方的生效标准基线（时间窗取值：effectiveFrom <= t 且点位未过期，取最新生效）。
+ * - 与目标规模一致的实测点整组直接采用（整组值不再乘副本数）；
+ * - 否则以单节点点位（或按节点数折算）线性外推；
+ * - 无可用基线时回退到生产线建线时记录的 unitCapacity。
+ */
+export function lineBaselineAt(state: V4State, line: ProductionLine, atMs: number): { unit: Vec; exact: Vec | null; baselineId: string | null } {
+  const candidates = state.qaBaselines
+    .filter((b) => b.recipeVersionId === line.recipeVersionId && b.kind === 'standard' && parseTime(b.effectiveFrom) <= atMs)
+    .filter((b) => b.points.some((p) => p.method !== '待评测' && parseTime(p.effectiveFrom) <= atMs && (!p.effectiveTo || parseTime(p.effectiveTo) > atMs)))
+    .sort((a, b) => parseTime(b.effectiveFrom) - parseTime(a.effectiveFrom));
+  const baseline = candidates[0];
+  if (!baseline) return { unit: cloneVec(line.unitCapacity), exact: null, baselineId: null };
+  const usable = baseline.points.filter(
+    (p) => p.method !== '待评测' && parseTime(p.effectiveFrom) <= atMs && (!p.effectiveTo || parseTime(p.effectiveTo) > atMs),
+  );
+  const single = usable.find((p) => p.scaleNodes === 1);
+  const exactPoint = line.scale > 1 ? usable.find((p) => p.scaleNodes === line.scale && p.method === '实测') : undefined;
+  const base = single || usable[0];
+  const unit = single ? cloneVec(single.throughput) : vScale(base.throughput, 1 / Math.max(1, base.scaleNodes));
+  return { unit, exact: exactPoint ? cloneVec(exactPoint.throughput) : null, baselineId: baseline.id };
+}
+
+/** 节点上某生产线配方的最小完整单元：返回因卡故障损失的节点折算量（0=无损失，1=整机不可用）。 */
+function nodeLossFraction(state: V4State, line: ProductionLine, nodeId: string, atMs: number, activeFaults: FaultRecord[]): number {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node) return 0;
+  const deadCards = new Set<string>();
+  activeFaults.forEach((f) => {
+    if (f.targetType === 'card') {
+      const card = state.cards.find((c) => c.id === f.targetId);
+      if (card && card.nodeId === nodeId) deadCards.add(card.id);
+    }
+  });
+  if (deadCards.size === 0) return 0;
+  const recipe = state.recipes.find((r) => r.id === line.recipeVersionId);
+  const cardsPerInstance = recipe ? recipe.instanceSpec.cardsPerNode : node.cards;
+  const nodesPerInstance = recipe ? recipe.instanceSpec.nodesPerInstance : 1;
+  // 多节点实例或整机实例：任一卡不可用则该整机不可用
+  if (nodesPerInstance > 1 || cardsPerInstance >= node.cards || cardsPerInstance <= 0) return 1;
+  const slots = Math.floor(node.cards / cardsPerInstance);
+  const healthyCards = node.cards - deadCards.size;
+  const alive = Math.min(slots, Math.floor(healthyCards / cardsPerInstance));
+  return 1 - alive / slots;
+}
+
+/** 某条生产线的标准/有效产能（按时刻 t 的基线时间窗、故障、占用、验收状态计算）。 */
 export function lineCapacityDetailAt(state: V4State, line: ProductionLine, atIso: TimeInput): LineCapacityDetail {
   const at = parseTime(atIso);
-  const unit = cloneVec(line.unitCapacity);
+  const baseline = lineBaselineAt(state, line, at);
+  const unit = baseline.unit;
   const scale = line.scale;
   const inactive = line.status === '已停产' || line.status === '已归档';
-  const standard = inactive ? ZERO_VEC : vScale(unit, scale);
+  const fullStandard = baseline.exact ?? vScale(unit, scale);
+  const standard = inactive ? ZERO_VEC : fullStandard;
   const paused = line.status === '已暂停' || inactive;
 
   const activeFaults = activeFaultsAt(state, at);
   const lineActiveOccupants = new Set<string>(line.nodeIds);
 
-  const affected = new Set<string>();
+  const loss = new Map<string, number>();
+  const addLoss = (nodeId: string, v: number) => {
+    if (v > (loss.get(nodeId) ?? 0)) loss.set(nodeId, v);
+  };
   let lineFaulted = line.health === '故障';
   activeFaults.forEach((f) => {
     if (f.targetType === 'line' && f.targetId === line.id) {
       lineFaulted = true;
-      lineActiveOccupants.forEach((n) => affected.add(n));
+      lineActiveOccupants.forEach((n) => addLoss(n, 1));
     } else if (f.targetType === 'node') {
-      if (line.nodeIds.includes(f.targetId)) affected.add(f.targetId);
+      if (line.nodeIds.includes(f.targetId)) addLoss(f.targetId, 1);
     } else if (f.targetType === 'card') {
       const card = state.cards.find((c) => c.id === f.targetId);
-      if (card && line.nodeIds.includes(card.nodeId)) affected.add(card.nodeId);
+      if (card && line.nodeIds.includes(card.nodeId)) addLoss(card.nodeId, nodeLossFraction(state, line, card.nodeId, at, activeFaults));
     }
   });
+  const totalLoss = Array.from(loss.values()).reduce((a, b) => a + b, 0);
 
   let effective = ZERO_VEC;
-  if (line.status === '生产中' && !paused && !lineFaulted && affected.size === 0) {
-    effective = vScale(unit, scale);
+  if (line.status === '生产中' && !paused && !lineFaulted && loss.size === 0) {
+    effective = fullStandard;
   } else if (line.status === '生产中' && !paused) {
-    const usable = Math.max(scale - affected.size, 0);
-    effective = vScale(unit, usable);
+    effective = vScale(unit, Math.max(scale - totalLoss, 0));
   }
 
   return {
@@ -210,9 +261,9 @@ export function lineCapacityDetailAt(state: V4State, line: ProductionLine, atIso
     effective,
     unit,
     scale,
-    faulted: lineFaulted || affected.size > 0,
+    faulted: lineFaulted || loss.size > 0,
     paused,
-    affectedNodes: Array.from(affected),
+    affectedNodes: Array.from(loss.keys()),
   };
 }
 
@@ -313,6 +364,26 @@ export function activeReservationsAt(state: V4State, productLineId: string, atIs
   });
 }
 
+/** 需求每日生效窗口（多日需求按每日时段拆分；与 production.demandWindowList 同口径）。 */
+function dailyDemandWindows(state: V4State, d: { id: string; date: string; startTime: string; endTime: string; startIso: string; endIso: string }): Array<{ s: number; e: number }> {
+  const prod = (state.ext?.production || {}) as { demandExt?: Record<string, { endDate?: string; startTime?: string; endTime?: string }> };
+  const ext = prod.demandExt?.[d.id];
+  if (!ext?.endDate || !(ext.endDate > d.date)) return [{ s: parseTime(d.startIso), e: parseTime(d.endIso) }];
+  const st = ext.startTime || d.startTime;
+  const et = ext.endTime || d.endTime;
+  const out: Array<{ s: number; e: number }> = [];
+  let day = dateStrToDayStartMs(d.date);
+  const last = dateStrToDayStartMs(ext.endDate);
+  for (let guard = 0; day <= last && guard < 400; guard += 1, day += 24 * HOUR_MS) {
+    const clock = (t: string) => (t === '24:00' ? day + 24 * HOUR_MS : day + (Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))) * 60000);
+    const s0 = clock(st);
+    let e0 = clock(et);
+    if (et !== '24:00' && et < st) e0 += 24 * HOUR_MS;
+    if (e0 > s0) out.push({ s: s0, e: e0 });
+  }
+  return out.length > 0 ? out : [{ s: parseTime(d.startIso), e: parseTime(d.endIso) }];
+}
+
 export function pendingGuaranteedDemandsAt(state: V4State, productLineId: string, atIso: TimeInput): Array<{ demandId: string; customerId: string; evaluated: Vec; status: string }> {
   const at = parseTime(atIso);
   const out: Array<{ demandId: string; customerId: string; evaluated: Vec; status: string }> = [];
@@ -320,7 +391,7 @@ export function pendingGuaranteedDemandsAt(state: V4State, productLineId: string
     if (d.productLineId !== productLineId) return;
     if (d.mode !== 'guaranteed') return;
     if (!['待评估', '待满足', '可确认'].includes(d.status)) return;
-    if (parseTime(d.startIso) > at || parseTime(d.endIso) <= at) return;
+    if (!dailyDemandWindows(state, d).some((w) => w.s <= at && at < w.e)) return;
     out.push({ demandId: d.id, customerId: d.customerId, evaluated: cloneVec(d.evaluated ?? d.requested), status: d.status });
   });
   return out;
@@ -379,6 +450,23 @@ export function ledgerAt(state: V4State, productLineId: string, atIso: TimeInput
 /**
  * 逐窗台账：按保障起止、需求起止、故障起止、占用起止、关联生效起止切窗（左闭右开）。
  */
+/** 指定生产线配方的标准基线生效/过期时点（用于逐窗切分）。 */
+export function baselineMarkTimes(state: V4State, lineIds: string[]): string[] {
+  const recipes = new Set(
+    state.productionLines.filter((l) => lineIds.includes(l.id) || lineIds.includes(l.code)).map((l) => l.recipeVersionId),
+  );
+  const out = new Set<string>();
+  state.qaBaselines.forEach((b) => {
+    if (b.kind !== 'standard' || !recipes.has(b.recipeVersionId)) return;
+    out.add(b.effectiveFrom);
+    b.points.forEach((p) => {
+      out.add(p.effectiveFrom);
+      if (p.effectiveTo) out.add(p.effectiveTo);
+    });
+  });
+  return Array.from(out);
+}
+
 export function productLineLedger(state: V4State, productLineId: string, startIso: string, endIso: string): LedgerWindow[] {
   const pl = state.productLines.find((p) => p.id === productLineId || p.code === productLineId);
   const plId = pl ? pl.id : productLineId;
@@ -401,6 +489,10 @@ export function productLineLedger(state: V4State, productLineId: string, startIs
     if (d.productLineId !== plId) return;
     addMark(d.startIso);
     addMark(d.endIso);
+    dailyDemandWindows(state, d).forEach((w) => {
+      addMark(toBeijingIso(w.s));
+      addMark(toBeijingIso(w.e));
+    });
   });
   state.faults.forEach((f) => {
     addMark(f.startedAt);
@@ -417,6 +509,7 @@ export function productLineLedger(state: V4State, productLineId: string, startIs
     addMark(b.effectiveFrom);
     addMark(b.effectiveTo || undefined);
   });
+  baselineMarkTimes(state, Array.from(myLines)).forEach((t) => addMark(t));
   const sorted = Array.from(marks).sort((a, b) => a - b);
   const windows: LedgerWindow[] = [];
   for (let i = 0; i < sorted.length - 1; i += 1) {
@@ -429,6 +522,31 @@ export function productLineLedger(state: V4State, productLineId: string, startIs
     windows.push(row);
   }
   return windows;
+}
+
+/** 节点租价变更计划（ext.compute.priceChanges）：初始价取首条变更前价，历史段不被改写。 */
+interface PriceChangeEntry {
+  from: string;
+  price: number;
+  before: number;
+  reason?: string;
+  changedAt: string;
+}
+export function nodePriceChanges(state: V4State, nodeId: string): PriceChangeEntry[] {
+  const ext = (state.ext?.compute || {}) as { priceChanges?: Record<string, PriceChangeEntry[]> };
+  return [...(ext.priceChanges?.[nodeId] || [])].sort((a, b) => parseTime(a.from) - parseTime(b.from));
+}
+/** 指定时刻节点小时租价（含已登记的租价变更；未变更则为当前 hourlyPrice）。 */
+export function hourlyPriceAt(state: V4State, node: { id: string; hourlyPrice: number }, atIso: TimeInput): number {
+  const changes = nodePriceChanges(state, node.id);
+  if (changes.length === 0) return node.hourlyPrice;
+  const at = parseTime(atIso);
+  let price = changes[0].before;
+  for (const c of changes) {
+    if (parseTime(c.from) <= at) price = c.price;
+    else break;
+  }
+  return price;
 }
 
 /* ------------------------------------------------------------------ */
@@ -521,6 +639,7 @@ export function costForWindow(state: V4State, startIso: string, endIso: string):
     addMark(n.leaseEnd);
     addMark(n.maintenanceFrom);
     addMark(n.maintenanceTo);
+    nodePriceChanges(state, n.id).forEach((c) => addMark(c.from));
   });
   const sorted = Array.from(marks).sort((a, b) => a - b);
   const catKey: Record<CostCategory, 'production' | 'idle' | 'fault' | 'maintenance' | 'qa' | 'unverified'> = {
@@ -540,7 +659,7 @@ export function costForWindow(state: V4State, startIso: string, endIso: string):
     state.nodes.forEach((node) => {
       const cat = classifyNodeAt(state, node, atIso);
       if (!cat) return;
-      const amount = node.hourlyPrice * hours;
+      const amount = hourlyPriceAt(state, node, atIso) * hours;
       const cardHours = node.cards * hours;
       const key = catKey[cat];
       out.total += amount;

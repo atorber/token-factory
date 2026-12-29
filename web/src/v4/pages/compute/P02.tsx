@@ -58,11 +58,17 @@ export default function P02Page() {
     </Panel>
     {n && <Detail title={n.code + ' · 交付与归属'} close={() => setId('')}>
       <Details entries={[[ '中心', n.centerId ], ['工厂', n.factoryId], ['CPU', n.cpu], ['内存 GB', n.memoryGb], ['磁盘 GB', n.diskGb],
-        ['网络', n.network], ['互联', n.interconnect], ['驱动', n.driver]]} />
+        ['网络', n.network], ['互联', n.interconnect], ['驱动', n.driver],
+        ['当前租价', '¥' + n.hourlyPrice + '/时'], ['租期', time(n.leaseStart) + ' 至 ' + time(n.leaseEnd)]]} />
+      <div className="cm-buttons">
+        {action.button('修改租价', { fields: [input('price', '新租价（元/小时）', n.hourlyPrice, true, 'number'),
+          input('effectiveFrom', '生效时间（北京时间，不得早于当前模拟时间）', s.clock.slice(0, 16), true, 'datetime-local'),
+          input('reason', '变更原因')], submit: (v) => a.changeNodePrice(n.id, +v.price, beijing(v.effectiveFrom) as string, v.reason) })}
+      </div>
       <NodeHistory state={s} node={n} />
       <h3>租金分段（截至模拟时刻）</h3>
-      <Grid headers={['开始', '结束', '工厂归属', '计租小时', '金额']} empty="租赁尚未产生可计租的时段"
-        rows={x.nodeLeaseSegments(s, n).map((segment) => [time(segment.from), time(segment.to), segment.factoryId || '未分配',
+      <Grid headers={['开始', '结束', '工厂归属', '单价', '计租小时', '金额']} empty="租赁尚未产生可计租的时段"
+        rows={x.nodeLeaseSegments(s, n).map((segment) => [time(segment.from), time(segment.to), segment.factoryId || '未分配', '¥' + segment.price + '/时',
           segment.hours.toFixed(2), '¥' + segment.amount.toFixed(2)])} />
     </Detail>}
     {action.modal}

@@ -1,5 +1,5 @@
 import type { Center, Cluster, ComputeNode, Factory, Group, Pool, V4State } from './types';
-import { currentActor, plantCapacityAt } from './core';
+import { currentActor, hourlyPriceAt, nodePriceChanges, plantCapacityAt } from './core';
 import { getRole, tx } from './store';
 import { toBeijingIso } from './time';
 
@@ -297,6 +297,7 @@ interface Handoff {
 interface ComputeExtension {
   deliveries: Record<string, Delivery>;
   history: Handoff[];
+  priceChanges?: Record<string, Array<{ from: string; price: number; before: number; reason?: string; changedAt: string }>>;
 }
 function extension(state: V4State, persist = false): ComputeExtension {
   const value = (state.ext.compute as ComputeExtension | undefined) ?? { deliveries: {}, history: [] };
@@ -489,6 +490,24 @@ function extraActions() {
       updateOrg(n);
       history(s, n, '移出 ' + previousFactory + '，租赁继续', previousFactory);
     }),
+    /** 租价变更：历史时段不改写；生效时刻不得早于当前模拟时钟。 */
+    changeNodePrice: (id: string, price: number, effectiveFrom: string, reason: string) => runCompute('修改租价', id, (s) => {
+      const n = requireNode(s, id);
+      if (!Number.isFinite(price) || price <= 0) throw new Error('租价必须为正数（零租金需另行提供依据）');
+      if (!reason?.trim()) throw new Error('修改租价必须填写变更原因');
+      const from = Date.parse(effectiveFrom);
+      if (!Number.isFinite(from)) throw new Error('生效时间格式错误');
+      if (from < Date.parse(s.clock)) throw new Error('租价变更不能回溯，历史时段保持原价');
+      if (n.leaseStart && from < Date.parse(n.leaseStart)) throw new Error('生效时间早于租期开始');
+      if (n.leaseEnd && from >= Date.parse(n.leaseEnd)) throw new Error('生效时间晚于租期结束');
+      const ext = extension(s, true);
+      const list = ext.priceChanges?.[n.id] || [];
+      const before = hourlyPriceAt(s, n, toBeijingIso(from));
+      if (before === price) throw new Error('新租价与生效时刻原价相同');
+      ext.priceChanges = { ...(ext.priceChanges || {}), [n.id]: [...list, { from: toBeijingIso(from), price, before: list[0]?.before ?? n.hourlyPrice, reason, changedAt: s.clock }] };
+      if (from <= Date.parse(s.clock)) n.hourlyPrice = price;
+      history(s, n, `租价 ¥${before} → ¥${price}/时（${toBeijingIso(from).slice(5, 16).replace('T', ' ')} 起）`);
+    }),
     setMaintenance: (id: string, enabled: boolean) => runCompute(enabled ? '开始维护' : '结束维护', id, (s) => {
       const n = requireNode(s, id);
       if (!n.poolId || n.takeoverStatus !== '已接管') throw new Error('节点尚未入池接管');
@@ -611,12 +630,17 @@ function leaseSegments(s: V4State, n: ComputeNode, until = s.clock) {
     events.find((h) => h.factoryId || h.previousFactoryId)?.factoryId ?? handoffs[0]?.previousFactoryId ?? n.factoryId;
   let factory = startFactory;
   let from = start;
-  const rows: { from: string; to: string; hours: number; amount: number; factoryId?: string }[] = [];
+  const rows: { from: string; to: string; hours: number; amount: number; price: number; factoryId?: string }[] = [];
+  const priceCuts = nodePriceChanges(s, n.id).map((c) => Date.parse(c.from)).filter((t) => t > start && t < end);
   function add(to: number) {
     if (to <= from) return;
-    const hours = (to - from) / 3_600_000;
-    rows.push({ from: toBeijingIso(from), to: toBeijingIso(to), hours, amount: n.hourlyPrice * hours, factoryId: factory });
-    from = to;
+    const cuts = priceCuts.filter((t) => t > from && t < to).sort((a, b) => a - b);
+    for (const stop of [...cuts, to]) {
+      const hours = (stop - from) / 3_600_000;
+      const price = hourlyPriceAt(s, n, toBeijingIso(from));
+      rows.push({ from: toBeijingIso(from), to: toBeijingIso(stop), hours, amount: price * hours, price, factoryId: factory });
+      from = stop;
+    }
   }
   for (const h of handoffs) {
     const at = Date.parse(h.at);

@@ -12,7 +12,7 @@ import type { AuditLog, FaultRecord, Scenario, V4State } from './types';
 import { STATE_VERSION } from './types';
 import { buildSeed, emptyStateShell } from './seed';
 import { addHours, atBeijingTime, beijingParts, parseTime, toBeijingIso } from './time';
-import { currentActor, findActiveAccount } from './core';
+import { bindingsAt, currentActor, findActiveAccount, productLineCapacityAt } from './core';
 
 /* ------------------------------------------------------------------ */
 /* 审计文本脱敏（写入前统一处理，确保 auditLogs/持久化不含明文凭据）      */
@@ -350,6 +350,60 @@ export function setRole(next: Role): void {
 }
 
 /* ------------------------------------------------------------------ */
+/* 产品线可用性告警：已启用产品线的关联生产线全部失效 → 紧急告警，恢复后自动恢复      */
+/* ------------------------------------------------------------------ */
+
+const AUTO_AVAIL_NOTE = 'auto:product-line-availability';
+
+export function syncProductLineAvailabilityAlerts(draft: V4State): void {
+  draft.productLines.forEach((pl) => {
+    if (pl.status !== '已启用' && pl.status !== '降级') return;
+    const bound = bindingsAt(draft, pl.id, draft.clock);
+    const lines = productLineCapacityAt(draft, pl.id, draft.clock).lines;
+    const unavailable = bound.length > 0 && lines.length > 0 && lines.every((l) => !l.healthy);
+    const open = draft.alerts.find(
+      (a) => a.ruleId === 'R-GW-NO-TARGET' && a.productLineId === pl.id && a.status !== '已恢复' && a.status !== '已关闭',
+    );
+    if (unavailable) {
+      if (open) return;
+      const gw = draft.gateways[0];
+      const custIds = Array.from(
+        new Set(
+          draft.reservations
+            .filter((r) => r.productLineId === pl.id && r.status !== '已释放' && r.status !== '已取消' && parseTime(r.startIso) <= parseTime(draft.clock) && parseTime(draft.clock) < parseTime(r.endIso))
+            .map((r) => r.customerId),
+        ),
+      );
+      const seq = draft.seq + 1;
+      draft.alerts.unshift({
+        id: `AL-${draft.clock.replace(/[^0-9]/g, '').slice(0, 12)}-${String(seq).padStart(2, '0')}-${pl.code}-U`,
+        ruleId: 'R-GW-NO-TARGET',
+        level: '紧急',
+        status: '待确认',
+        title: `产品线不可用（${pl.code} 关联生产线全部失效）`,
+        objectType: 'productLine',
+        objectId: pl.id,
+        objectName: pl.name,
+        productLineId: pl.id,
+        startedAt: draft.clock,
+        recoveredAt: null,
+        closedAt: null,
+        count: 1,
+        assignee: null,
+        impactCustomers: custIds,
+        impact: `${pl.code} 无健康可接流生产线；已预留不等于运行时保供`,
+        timeline: [{ at: draft.clock, action: '触发', note: '关联生产线全部不可用' }],
+        note: AUTO_AVAIL_NOTE,
+      });
+    } else if (open && open.note === AUTO_AVAIL_NOTE) {
+      open.status = '已恢复';
+      open.recoveredAt = draft.clock;
+      open.timeline.push({ at: draft.clock, action: '恢复', note: '至少一条关联生产线恢复健康，自动恢复' });
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* 写入口 tx                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -463,6 +517,7 @@ export function tx<T>(fn: (draft: V4State) => T, meta?: TxMeta): T {
   const draft = deepClone(current);
   try {
     const result = fn(draft);
+    syncProductLineAvailabilityAlerts(draft);
     draft.seq = current.seq + 1;
     if (!effectiveMeta.skipAudit) appendAudit(draft, effectiveMeta, '成功', actorAtEntry, roleAtEntry);
     commitState(scenario, draft);
@@ -725,7 +780,7 @@ export function recoverFault(targetOrFaultId?: string): FaultRecord[] {
           const match = actives.some((f) => {
             if (f.targetType === 'line') {
               const line = draft.productionLines.find((l) => l.id === f.targetId);
-              return a.objectId === f.targetId || (line && a.productLineId === line.productLineId && a.ruleId !== 'R-CARD-FAULT');
+              return a.objectId === f.targetId || (line && a.productLineId === line.productLineId && a.ruleId !== 'R-CARD-FAULT' && a.ruleId !== 'R-GW-NO-TARGET');
             }
             return a.objectId === f.targetId && a.ruleId === (f.targetType === 'card' ? 'R-CARD-FAULT' : 'R-NODE-OFFLINE');
           });

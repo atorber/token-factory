@@ -386,6 +386,12 @@ export default function P13Page() {
       if (r) setSelectedId(r.id);
       return;
     }
+    if (e.kind === 'confirm') {
+      if (e.demandId) setSelectedId(e.demandId);
+      setAck(false);
+      setConfirmOpen(true);
+      return;
+    }
     if (e.path) navigate(e.path);
   };
 

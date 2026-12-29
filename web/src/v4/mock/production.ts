@@ -40,6 +40,7 @@ import {
   vSubClampZero,
   ZERO_VEC,
 } from './core';
+import { computeSelectors } from './compute';
 import {
   addHours,
   atBeijingTime,
@@ -769,8 +770,14 @@ function occupiedNow(state: V4State, nodeId: string): boolean {
   return state.occupancies.some((o) => o.nodeId === nodeId && (!o.endedAt || parseTime(o.endedAt) > parseTime(state.clock)));
 }
 
-function freeNodesForLine(state: V4State, line: ProductionLine): ComputeNode[] {
+/** 域准入：心跳失联、租期、健康卡数/显存、集群初始化、资源组角色（compute.eligibility）。 */
+function domainAdmissible(state: V4State, n: ComputeNode, recipeId: string | undefined, role?: Instance['role']): boolean {
+  return computeSelectors.eligibility(state, n, recipeId, role).length === 0;
+}
+
+function freeNodesForLine(state: V4State, line: ProductionLine, role?: Instance['role']): ComputeNode[] {
   return state.nodes.filter((n) => {
+    if (!domainAdmissible(state, n, line.recipeVersionId, role)) return false;
     if (n.factoryId && line.factoryId && n.factoryId !== line.factoryId) return false;
     if (n.clusterId !== line.clusterId) return false;
     if (n.nodeModel !== line.nodeModel) return false;
@@ -784,8 +791,9 @@ function freeNodesForLine(state: V4State, line: ProductionLine): ComputeNode[] {
   });
 }
 
-function idleCandidateNodesForBuild(state: V4State, clusterId: string, nodeModel: string, groupIds: string[], factoryId?: string): ComputeNode[] {
+function idleCandidateNodesForBuild(state: V4State, clusterId: string, nodeModel: string, groupIds: string[], factoryId?: string, recipeId?: string, role?: Instance['role']): ComputeNode[] {
   return state.nodes.filter((n) => {
+    if (!domainAdmissible(state, n, recipeId, role)) return false;
     if (factoryId && n.factoryId && n.factoryId !== factoryId) return false;
     if (n.clusterId !== clusterId) return false;
     if (n.nodeModel !== nodeModel) return false;
@@ -889,7 +897,7 @@ export function buildLinePreview(
         else selected.push(n);
       }
     } else {
-      const free = idleCandidateNodesForBuild(state, cluster.id, cluster.nodeModel, params.groupIds, state.factory?.id);
+      const free = idleCandidateNodesForBuild(state, cluster.id, cluster.nodeModel, params.groupIds, state.factory?.id, recipe?.id, role);
       if (free.length < target) {
         const already = state.productionLines.flatMap((l) => l.nodeIds);
         const others = state.nodes.filter((n) => n.clusterId === cluster.id && n.nodeModel === cluster.nodeModel && !free.some((f) => f.id === n.id) && !already.includes(n.id));
@@ -1352,7 +1360,7 @@ function pendingDemandsOverlapping(state: V4State, plId: string, startIso: strin
     if (d.productLineId !== plId) return false;
     if (d.mode !== 'guaranteed') return false;
     if (!['待评估', '待满足', '可确认'].includes(d.status)) return false;
-    return parseTime(d.startIso) < eMs && parseTime(d.endIso) > sMs;
+    return demandWindowList(state, d).some((w) => parseTime(w.startIso) < eMs && parseTime(w.endIso) > sMs);
   });
 }
 
@@ -1364,7 +1372,7 @@ function sharedDemandsOverlapping(state: V4State, plId: string, startIso: string
     if (d.mode !== 'shared') return false;
     if (d.status === '已取消' || d.status === '已失效') return false;
     if (!d.evaluated && d.status === '草稿') return false;
-    return parseTime(d.startIso) < eMs && parseTime(d.endIso) > sMs;
+    return demandWindowList(state, d).some((w) => parseTime(w.startIso) < eMs && parseTime(w.endIso) > sMs);
   });
 }
 
@@ -3277,11 +3285,13 @@ export const productionActions = {
             if (node.usage !== '空闲' || node.health !== '健康' || node.takeoverStatus !== '已接管' || occupiedNow(draft, node.id) || line.nodeIds.includes(node.id)) {
               throw new Error(`节点 ${node.code} 非空闲健康整机，不能占用`);
             }
+            const reasons = computeSelectors.eligibility(draft, node, line.recipeVersionId, opts?.role || '混合');
+            if (reasons.length > 0) throw new Error(`节点 ${node.code} 未通过域准入：${reasons.join('、')}`);
             targetNodes.push(node);
           }
         } else {
-          const free = freeNodesForLine(draft, line);
-          if (free.length < units) throw new Error(`无可用空闲节点：需要 ${units} 台 ${line.nodeModel}（同集群整机空闲且已分组）`);
+          const free = freeNodesForLine(draft, line, opts?.role || '混合');
+          if (free.length < units) throw new Error(`无可用空闲节点：需要 ${units} 台 ${line.nodeModel}（同集群整机空闲、已分组且通过域准入）`);
           targetNodes = free.slice(0, units);
         }
         const role: Instance['role'] = opts?.role || '混合';
