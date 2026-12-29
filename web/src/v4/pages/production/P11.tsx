@@ -54,6 +54,10 @@ export default function P11Page() {
   }, [paramLine]);
 
   useEffect(() => {
+    if (paramDeployment) setTab('deployments');
+  }, [paramDeployment]);
+
+  useEffect(() => {
     if (query.get('new') === '1' && writable) {
       setWizardPL(paramProductLine);
       setWizardOpen(true);

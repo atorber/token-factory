@@ -280,7 +280,8 @@ export default function P15Page() {
           </Panel>
 
           {result ? (
-            <Panel title="模拟调用结果" description="返回追踪号并直达请求追踪（P17）；拒绝/不可用记录同样可追踪。" data-testid="p15-result">
+            <Panel title="模拟调用结果" description="返回追踪号并直达请求追踪（P17）；拒绝/不可用记录同样可追踪。">
+              <div data-testid="p15-result">
               <KVGrid cols={4}>
                 <KV label="追踪号"><span className="v4-trace-box" data-testid="p15-result-trace">{result.traceId}</span></KV>
                 <KV label="请求号">{result.requestId}</KV>
@@ -307,6 +308,7 @@ export default function P15Page() {
                 </Btn>
                 <Btn onClick={() => navigate(withQuery('/production/ledger', { productLine: result.request.productLineId }))}>查看产能台账</Btn>
                 {result.unavailable || result.request.status === '拒绝' ? <Btn onClick={() => navigate('/monitoring/alerts')}>查看告警中心（P23）</Btn> : null}
+              </div>
               </div>
             </Panel>
           ) : null}

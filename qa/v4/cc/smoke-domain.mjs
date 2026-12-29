@@ -198,8 +198,8 @@ try {
     return 'G=80k/16k rem=140k/28k AS03=已占用 prod=310 idle=0 demand=已到期';
   `);
 
-  await run('独立成本对照（重置 ops）：08:00–09:00 1 亿 Token、40 卡时(32/8)、260/310、单位成本 2.60/3.10；零处理量单位成本空', `
-    const v = window.__v4; v.switchScenario('ops'); v.resetScenario('ops'); const s = v.getState();
+  await run('独立成本对照（重置 ops，推进 09:00 使 08–09 种子桶已实现）：08:00–09:00 1 亿 Token、40 卡时(32/8)、260/310、单位成本 2.60/3.10；零处理量单位成本空', `
+    const v = window.__v4; v.switchScenario('ops'); v.resetScenario('ops'); v.advanceClock('09:00'); const s = v.getState();
     const cost = v.selectors.costForWindow(s, '2026-12-29T08:00:00+08:00', '2026-12-29T09:00:00+08:00');
     if (Math.abs(cost.total - 310) > 1e-6 || Math.abs(cost.production - 260) > 1e-6 || Math.abs(cost.idle - 50) > 1e-6) throw new Error('cost=' + cost.production + '/' + cost.idle + '/' + cost.total);
     if (Math.abs(cost.cardHours.total - 40) > 1e-6 || Math.abs(cost.cardHours.production - 32) > 1e-6 || Math.abs(cost.cardHours.idle - 8) > 1e-6) throw new Error('cardHours=' + JSON.stringify(cost.cardHours));
@@ -208,6 +208,33 @@ try {
     const zero = v.selectors.unitCostsForWindow(s, '2026-12-29T10:00:00+08:00', '2026-12-29T11:00:00+08:00');
     if (zero.productionUnitCost !== null || zero.totalUnitCost !== null || Math.abs(zero.productionCost - 260) > 1e-6) throw new Error('zero cost unit not null');
     return 'cost 260/50/310 cardHours 32/8/40 unit 2.60/3.10 zero null';
+  `);
+
+  await run('live 用量：模拟调用增量写入独立 live 桶，08:00 即时可见/种子 08–09 不提前；09:00 合并 100,001,200；不改种子桶', `
+    const v = window.__v4; const A = v.actions;
+    v.switchScenario('ops'); v.resetScenario('ops');
+    const s0 = v.getState();
+    const today0 = v.selectors.overview(s0, 'today');
+    if (today0.processed !== 800000000 || today0.requests !== 48000) throw new Error('08:00 今日基线=' + today0.processed + '/' + today0.requests);
+    if (v.selectors.usageInWindow(s0, '2026-12-29T08:00:00+08:00', '2026-12-29T09:00:00+08:00').processed !== 0) throw new Error('seed 08-09 counted early');
+    const seed0 = s0.usage.find(u => u.id === 'USE-20261229-08-L01');
+    if (!seed0 || seed0.live === true) throw new Error('seed bucket missing or marked live');
+    const r = A.call('C02', 'PL01');
+    if (!r.ok || r.processed !== 1200 || r.missInput !== 400) throw new Error('call failed: ' + r.error);
+    const s1 = v.getState();
+    const live = s1.usage.find(u => u.live === true && u.bucketStart === '2026-12-29T08:00:00+08:00' && u.customerId === 'C02' && u.lineId === 'L01');
+    if (!live || live.input !== 1000 || live.hit !== 600 || live.output !== 200) throw new Error('live bucket wrong: ' + JSON.stringify(live));
+    const seed1 = s1.usage.find(u => u.id === 'USE-20261229-08-L01');
+    if (!seed1 || seed1.live === true || seed1.input !== 33000000 || seed1.hit !== 19800000 || seed1.output !== 22000000) throw new Error('seed bucket mutated: ' + JSON.stringify({ i: seed1 && seed1.input, h: seed1 && seed1.hit, o: seed1 && seed1.output, live: seed1 && seed1.live }));
+    const win08 = v.selectors.usageInWindow(s1, '2026-12-29T08:00:00+08:00', '2026-12-29T09:00:00+08:00');
+    if (win08.processed !== 1200 || win08.requests !== 1) throw new Error('08-09 window=' + win08.processed + '/' + win08.requests);
+    const today = v.selectors.overview(s1, 'today');
+    if (today.processed !== 800001200 || today.requests !== 48001) throw new Error('today=' + today.processed + '/' + today.requests);
+    if (today.currentHour.processedTokens !== 1200) throw new Error('currentHour=' + today.currentHour.processedTokens);
+    v.advanceClock('09:00');
+    const win9 = v.selectors.usageInWindow(v.getState(), '2026-12-29T08:00:00+08:00', '2026-12-29T09:00:00+08:00');
+    if (win9.processed !== 100001200 || win9.requests !== 6001) throw new Error('09:00 window=' + win9.processed + '/' + win9.requests);
+    return 'seed 08-09 untouched(1亿,非live); live 1200 即时(今日 800,001,200/48,001; currentHour 1200); 09:00 窗口 100,001,200/6,001';
   `);
 
   await run('五组等价需求折算 = 50,000/10,000；命中率 60% → 命中 30,000/未命中 20,000；非法参数拒绝', `
@@ -654,10 +681,14 @@ try {
     const k = A.createCluster({ code:'K01', name:'H800-集群-01', nodeModel:'H800', nodeIds:['NV01','NV02'] });
     const g = A.createGroup({ code:'G01', name:'H800-资源组', clusterId:k.id, nodeIds:['NV01','NV02'] });
     const m = A.addModel({ name:'Qwen3-32B', category:'文本生成', vendor:'阿里云', paramScale:'32B', version:'v1.2.0', precision:'BF16', maxContext:32768, maxOutput:8192 });
-    const img = A.addImage({ repo:'registry.factory.local/inference/vllm-h800', tag:'0.7.2', models:['H800'], framework:'vLLM', frameworkVersion:'0.7.2', runtime:'CUDA 12.4', status:'已启用' });
-    const mv = v.getState().modelVersions[0]; const w = v.getState().weights[0];
+    const img = A.addImage({ repo:'registry.factory.local/inference/vllm-h800', tag:'0.7.2', models:['H800'], framework:'vLLM', frameworkVersion:'0.7.2', runtime:'CUDA 12.4', digest:'sha256:abc123def456' });
+    A.validateImage(img.id); A.setImageEnabled(img.id, true);
+    const mv = v.getState().modelVersions.find(x => x.modelId === m.id);
+    const w = v.getState().weights.find(x => x.modelVersionId === mv.id);
+    A.validateWeight(w.id);
     const rec = A.addRecipe({ code:'R01', name:'H800 混合配方', modelVersionId: mv.id, weightId: w.id, imageId: img.id, nodeModel:'H800', maxContext:32768 });
-    A.addQaRecord({ recipeVersionId: rec.id, throughput:{ in:50000, out:10000 }, hitRate:60, conclusion:'通过' });
+    A.validateRecipe(rec.id); A.submitRecipe(rec.id);
+    A.addQaRecord({ recipeVersionId: rec.id, throughput:{ in:50000, out:10000 }, hitRate:60, conclusion:'通过', quality:'效果评测通过（一致性 99%）', stability:'24 小时稳定性通过' });
     A.publishStandardBaseline({ recipeVersionId: rec.id, name:'QA-01 标准基线', throughput:{ in:50000, out:10000 }, hitRate:60 });
     // 建线预览 → 部署并自动验收
     const prev = S.linePreview(v.getState(), { clusterId: k.id, recipeVersionId: rec.id, groupIds: [g.id], target: 1 });

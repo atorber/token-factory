@@ -298,7 +298,23 @@ export default function P16Page() {
           <>
             <div className="v4-form-grid cols-3">
               <Field label="策略类型" required>
-                <select className="v4-select" value={editor.strategy} onChange={(e) => setEditor({ ...editor, strategy: e.target.value as PolicyStrategy })} data-testid="p16-strategy">
+                <select
+                  className="v4-select"
+                  value={editor.strategy}
+                  onChange={(e) => {
+                    const nextStrategy = e.target.value as PolicyStrategy;
+                    let rows = editor.rows;
+                    if (nextStrategy === 'pinned') {
+                      const selected = Object.keys(rows).filter((k) => rows[k]?.selected);
+                      const keep = selected[0] || editorCandidates[0]?.lineId;
+                      const normalized: EditorState['rows'] = {};
+                      Object.keys(rows).forEach((k) => { normalized[k] = { ...rows[k], selected: k === keep }; });
+                      rows = normalized;
+                    }
+                    setEditor({ ...editor, strategy: nextStrategy, rows });
+                  }}
+                  data-testid="p16-strategy"
+                >
                   <option value="round_robin">轮询（同一产品线可接流健康目标间轮转）</option>
                   <option value="weighted">加权轮询（仅可选产线按正权重分配）</option>
                   <option value="pinned">指定生产线（只选指定合格目标，失效明确失败）</option>
