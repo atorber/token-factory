@@ -1,0 +1,1062 @@
+/**
+ * V4 核心选择器（契约冻结）：
+ * - 产能 / 有效产能 / 逐窗台账（04）
+ * - 五类成本归集 / 小时成本速率 / 统一单位成本（05、06）
+ * - 总览聚合（今日 / 昨日 / 近 7 日 / 近 30 日 / 自定义）
+ * - 请求统计、风险与待办、全局搜索
+ * 所有函数均为纯函数：(state, ...args) => result。
+ */
+import type {
+  CostBreakdown,
+  CostCategory,
+  DailyHistoryStat,
+  FaultRecord,
+  LedgerCustomerRow,
+  LedgerLineRow,
+  LedgerWindow,
+  Occupancy,
+  OverviewRange,
+  OverviewSummary,
+  ProductionLine,
+  Reservation,
+  RequestStats,
+  RiskItem,
+  SearchResultItem,
+  UnitCostSummary,
+  UsageRecord,
+  V4State,
+  Vec,
+} from './types';
+import {
+  addHours,
+  dayEndMs,
+  type TimeInput,
+  dayStartMs,
+  dateStrToDayStartMs,
+  HOUR_MS,
+  hourStartMs,
+  parseTime,
+  toBeijingIso,
+} from './time';
+import { NAV_GROUPS } from '../nav';
+import { canAccessPage, ROLE_LABEL, type Role } from '../permissions';
+
+/* ------------------------------------------------------------------ */
+/* 向量工具                                                             */
+/* ------------------------------------------------------------------ */
+
+export const ZERO_VEC: Vec = { in: 0, out: 0 };
+
+export function vAdd(a: Vec, b: Vec): Vec {
+  return { in: a.in + b.in, out: a.out + b.out };
+}
+
+export function vSub(a: Vec, b: Vec): Vec {
+  return { in: a.in - b.in, out: a.out - b.out };
+}
+
+export function vClampZero(a: Vec): Vec {
+  return { in: Math.max(a.in, 0), out: Math.max(a.out, 0) };
+}
+
+export function vSubClampZero(a: Vec, b: Vec): Vec {
+  return { in: Math.max(a.in - b.in, 0), out: Math.max(a.out - b.out, 0) };
+}
+
+export function vScale(a: Vec, n: number): Vec {
+  return { in: a.in * n, out: a.out * n };
+}
+
+export function vIsZero(a: Vec): boolean {
+  return a.in === 0 && a.out === 0;
+}
+
+/** 逐维 min(A, B)。 */
+export function vMin(a: Vec, b: Vec): Vec {
+  return { in: Math.min(a.in, b.in), out: Math.min(a.out, b.out) };
+}
+
+export function vMax(a: Vec, b: Vec): Vec {
+  return { in: Math.max(a.in, b.in), out: Math.max(a.out, b.out) };
+}
+
+export function vEq(a: Vec, b: Vec): boolean {
+  return a.in === b.in && a.out === b.out;
+}
+
+export function cloneVec(a: Vec): Vec {
+  return { in: a.in, out: a.out };
+}
+
+/* ------------------------------------------------------------------ */
+/* 通用对象查找                                                         */
+/* ------------------------------------------------------------------ */
+
+export function factoryDisplayName(state: V4State): string {
+  return state.factory?.name || '尚未创建工厂';
+}
+
+export function currentActor(state: V4State, role: Role): { id: string; name: string; account: string } {
+  const u = state.users.find((x) => x.role === role && x.status === '正常' && (x.factoryId === (state.factory?.id ?? null)));
+  if (u) return { id: u.id, name: u.name, account: u.account };
+  return { id: `ROLE-${role}`, name: ROLE_LABEL[role], account: role };
+}
+
+function findLine(state: V4State, lineId: string): ProductionLine | undefined {
+  return state.productionLines.find((l) => l.id === lineId || l.code === lineId);
+}
+
+/* ------------------------------------------------------------------ */
+/* 故障与占用                                                           */
+/* ------------------------------------------------------------------ */
+
+export function faultActiveAt(fault: FaultRecord, atMs: number): boolean {
+  const start = parseTime(fault.startedAt);
+  const end = fault.recoveredAt ? parseTime(fault.recoveredAt) : null;
+  return start <= atMs && (end === null || atMs < end);
+}
+
+export function activeFaultsAt(state: V4State, atIso: TimeInput): FaultRecord[] {
+  const at = parseTime(atIso);
+  return state.faults.filter((f) => faultActiveAt(f, at));
+}
+
+export function activeOccupancyOfNode(state: V4State, nodeId: string, atMs: number): Occupancy | null {
+  const occ = state.occupancies.find((o) => {
+    if (o.nodeId !== nodeId) return false;
+    const s = parseTime(o.startedAt);
+    const e = o.endedAt ? parseTime(o.endedAt) : null;
+    return s <= atMs && (e === null || atMs < e);
+  });
+  return occ || null;
+}
+
+/** 节点在指定时刻所属生产线 id（占用记录优先）。 */
+export function nodeLineAt(state: V4State, nodeId: string, atMs: number): string | null {
+  const occ = activeOccupancyOfNode(state, nodeId, atMs);
+  if (occ) return occ.lineId;
+  if (state.occupancies.length === 0) {
+    const line = state.productionLines.find((l) => l.nodeIds.includes(nodeId) && l.status !== '已停产' && l.status !== '已归档');
+    return line ? line.id : null;
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* 产能：标准 / 有效                                                     */
+/* ------------------------------------------------------------------ */
+
+export interface LineCapacityDetail {
+  lineId: string;
+  standard: Vec;
+  effective: Vec;
+  unit: Vec;
+  scale: number;
+  faulted: boolean;
+  paused: boolean;
+  affectedNodes: string[];
+}
+
+/** 某条生产线的标准/有效产能（按时刻 t 的故障、占用、验收状态计算）。 */
+export function lineCapacityDetailAt(state: V4State, line: ProductionLine, atIso: TimeInput): LineCapacityDetail {
+  const at = parseTime(atIso);
+  const unit = cloneVec(line.unitCapacity);
+  const scale = line.scale;
+  const inactive = line.status === '已停产' || line.status === '已归档';
+  const standard = inactive ? ZERO_VEC : vScale(unit, scale);
+  const paused = line.status === '已暂停' || inactive;
+
+  const activeFaults = activeFaultsAt(state, at);
+  const lineActiveOccupants = new Set<string>(line.nodeIds);
+
+  const affected = new Set<string>();
+  let lineFaulted = line.health === '故障';
+  activeFaults.forEach((f) => {
+    if (f.targetType === 'line' && f.targetId === line.id) {
+      lineFaulted = true;
+      lineActiveOccupants.forEach((n) => affected.add(n));
+    } else if (f.targetType === 'node') {
+      if (line.nodeIds.includes(f.targetId)) affected.add(f.targetId);
+    } else if (f.targetType === 'card') {
+      const card = state.cards.find((c) => c.id === f.targetId);
+      if (card && line.nodeIds.includes(card.nodeId)) affected.add(card.nodeId);
+    }
+  });
+
+  let effective = ZERO_VEC;
+  if (line.status === '生产中' && !paused && !lineFaulted && affected.size === 0) {
+    effective = vScale(unit, scale);
+  } else if (line.status === '生产中' && !paused) {
+    const usable = Math.max(scale - affected.size, 0);
+    effective = vScale(unit, usable);
+  }
+
+  return {
+    lineId: line.id,
+    standard,
+    effective,
+    unit,
+    scale,
+    faulted: lineFaulted || affected.size > 0,
+    paused,
+    affectedNodes: Array.from(affected),
+  };
+}
+
+export function bindingsAt(state: V4State, productLineId: string, atIso: TimeInput): Array<{ line: ProductionLine; binding: (typeof state.lineBindings)[number] }> {
+  const at = parseTime(atIso);
+  const rows: Array<{ line: ProductionLine; binding: (typeof state.lineBindings)[number] }> = [];
+  state.lineBindings.forEach((b) => {
+    if (b.productLineId !== productLineId) return;
+    if (b.status !== 'active') return;
+    const s = parseTime(b.effectiveFrom);
+    const e = b.effectiveTo ? parseTime(b.effectiveTo) : null;
+    if (s <= at && (e === null || at < e)) {
+      const line = findLine(state, b.productionLineId);
+      if (line) rows.push({ line, binding: b });
+    }
+  });
+  if (rows.length === 0 && state.lineBindings.length === 0) {
+    state.productionLines.forEach((line) => {
+      if (line.productLineId === productLineId && line.status !== '已归档') {
+        rows.push({
+          line,
+          binding: {
+            id: `IMPLICIT-${line.id}`,
+            productionLineId: line.id,
+            productLineId,
+            effectiveFrom: line.createdAt,
+            effectiveTo: null,
+            basis: '隐式关联',
+            status: 'active',
+          },
+        });
+      }
+    });
+  }
+  return rows;
+}
+
+export function productLineLinesAt(state: V4State, productLineId: string, atIso: TimeInput): LedgerLineRow[] {
+  return bindingsAt(state, productLineId, atIso).map(({ line }) => {
+    const d = lineCapacityDetailAt(state, line, atIso);
+    return {
+      lineId: line.id,
+      code: line.code,
+      name: line.name,
+      nodeModel: line.nodeModel,
+      standard: d.standard,
+      effective: d.effective,
+      healthy: line.health === '健康' && !d.faulted && !d.paused,
+    };
+  });
+}
+
+export function productLineCapacityAt(state: V4State, productLineId: string, atIso: TimeInput): { standard: Vec; effective: Vec; lines: LedgerLineRow[] } {
+  const lines = productLineLinesAt(state, productLineId, atIso);
+  let standard = ZERO_VEC;
+  let effective = ZERO_VEC;
+  lines.forEach((l) => {
+    standard = vAdd(standard, l.standard);
+    effective = vAdd(effective, l.effective);
+  });
+  return { standard, effective, lines };
+}
+
+/** 全厂有效/标准产能（各产品线分别计算后汇总；不混淆未关联产线）。 */
+export function plantCapacityAt(state: V4State, atIso: TimeInput): { standard: Vec; effective: Vec; byProductLine: Array<{ productLineId: string; code: string; name: string; standard: Vec; effective: Vec }> } {
+  let standard = ZERO_VEC;
+  let effective = ZERO_VEC;
+  const byProductLine: Array<{ productLineId: string; code: string; name: string; standard: Vec; effective: Vec }> = [];
+  state.productLines.forEach((pl) => {
+    const cap = productLineCapacityAt(state, pl.id, atIso);
+    const enabled = pl.status === '已启用' || pl.status === '降级';
+    if (!enabled) return;
+    standard = vAdd(standard, cap.standard);
+    effective = vAdd(effective, cap.effective);
+    byProductLine.push({ productLineId: pl.id, code: pl.code, name: pl.name, standard: cap.standard, effective: cap.effective });
+  });
+  return { standard, effective, byProductLine };
+}
+
+/* ------------------------------------------------------------------ */
+/* 保障 / 需求 / 台账                                                    */
+/* ------------------------------------------------------------------ */
+
+export function reservationStatusAt(res: Reservation, atIso: TimeInput): Reservation['status'] {
+  if (res.status === '已释放' || res.status === '已取消') return res.status;
+  const at = parseTime(atIso);
+  if (at < parseTime(res.startIso)) return '未来生效';
+  if (at >= parseTime(res.endIso)) return '已到期';
+  return '生效';
+}
+
+export function activeReservationsAt(state: V4State, productLineId: string, atIso: TimeInput): Reservation[] {
+  const at = parseTime(atIso);
+  return state.reservations.filter((r) => {
+    if (r.productLineId !== productLineId) return false;
+    if (r.status === '已释放' || r.status === '已取消') return false;
+    return parseTime(r.startIso) <= at && at < parseTime(r.endIso);
+  });
+}
+
+export function pendingGuaranteedDemandsAt(state: V4State, productLineId: string, atIso: TimeInput): Array<{ demandId: string; customerId: string; evaluated: Vec; status: string }> {
+  const at = parseTime(atIso);
+  const out: Array<{ demandId: string; customerId: string; evaluated: Vec; status: string }> = [];
+  state.demands.forEach((d) => {
+    if (d.productLineId !== productLineId) return;
+    if (d.mode !== 'guaranteed') return;
+    if (!['待评估', '待满足', '可确认'].includes(d.status)) return;
+    if (parseTime(d.startIso) > at || parseTime(d.endIso) <= at) return;
+    out.push({ demandId: d.id, customerId: d.customerId, evaluated: cloneVec(d.evaluated ?? d.requested), status: d.status });
+  });
+  return out;
+}
+
+export function customerNameOf(state: V4State, customerId: string): string {
+  const c = state.customers.find((x) => x.id === customerId || x.code === customerId);
+  return c ? c.name : customerId;
+}
+
+/** 某产品线在时刻 t 的台账（有效、已保障、剩余、保障缺口、待满足需求、新增需求缺口）。 */
+export function ledgerAt(state: V4State, productLineId: string, atIso: TimeInput): LedgerWindow {
+  const pl = state.productLines.find((p) => p.id === productLineId || p.code === productLineId);
+  const plId = pl ? pl.id : productLineId;
+  const cap = productLineCapacityAt(state, plId, atIso);
+  const reservations = activeReservationsAt(state, plId, atIso);
+  let guaranteed = ZERO_VEC;
+  const customers: LedgerCustomerRow[] = reservations.map((r) => {
+    guaranteed = vAdd(guaranteed, r.guaranteed);
+    return {
+      customerId: r.customerId,
+      code: state.customers.find((c) => c.id === r.customerId)?.code || r.customerId,
+      name: customerNameOf(state, r.customerId),
+      guaranteed: cloneVec(r.guaranteed),
+      reservationId: r.id,
+      startIso: r.startIso,
+      endIso: r.endIso,
+    };
+  });
+  const remaining = vSubClampZero(cap.effective, guaranteed);
+  const gap = vSubClampZero(guaranteed, cap.effective);
+  const pending = pendingGuaranteedDemandsAt(state, plId, atIso);
+  let pendingDemand = ZERO_VEC;
+  pending.forEach((d) => {
+    pendingDemand = vAdd(pendingDemand, d.evaluated);
+  });
+  const demandGap = vSubClampZero(pendingDemand, remaining);
+  return {
+    startIso: toBeijingIso(parseTime(atIso)),
+    endIso: toBeijingIso(parseTime(atIso)),
+    productLineId: plId,
+    standard: cap.standard,
+    effective: cap.effective,
+    guaranteed,
+    remaining,
+    gap,
+    pendingDemand,
+    demandGap,
+    realtimeGapNote: '实时可持续产能待评估（首期台账按标准有效产能口径）',
+    customers,
+    lines: cap.lines,
+    demands: pending,
+  };
+}
+
+/**
+ * 逐窗台账：按保障起止、需求起止、故障起止、占用起止、关联生效起止切窗（左闭右开）。
+ */
+export function productLineLedger(state: V4State, productLineId: string, startIso: string, endIso: string): LedgerWindow[] {
+  const pl = state.productLines.find((p) => p.id === productLineId || p.code === productLineId);
+  const plId = pl ? pl.id : productLineId;
+  const start = parseTime(startIso);
+  const end = parseTime(endIso);
+  if (end <= start) return [];
+  const marks = new Set<number>([start, end]);
+  const addMark = (t: string | null | undefined) => {
+    if (!t) return;
+    const ms = parseTime(t);
+    if (ms > start && ms < end) marks.add(ms);
+  };
+  const myLines = new Set(bindingsAt(state, plId, startIso).map((x) => x.line.id));
+  state.reservations.forEach((r) => {
+    if (r.productLineId !== plId) return;
+    addMark(r.startIso);
+    addMark(r.endIso);
+  });
+  state.demands.forEach((d) => {
+    if (d.productLineId !== plId) return;
+    addMark(d.startIso);
+    addMark(d.endIso);
+  });
+  state.faults.forEach((f) => {
+    addMark(f.startedAt);
+    addMark(f.recoveredAt || undefined);
+  });
+  state.occupancies.forEach((o) => {
+    if (myLines.has(o.lineId) || state.lineBindings.some((b) => b.productionLineId === o.lineId && b.productLineId === plId)) {
+      addMark(o.startedAt);
+      addMark(o.endedAt || undefined);
+    }
+  });
+  state.lineBindings.forEach((b) => {
+    if (b.productLineId !== plId) return;
+    addMark(b.effectiveFrom);
+    addMark(b.effectiveTo || undefined);
+  });
+  const sorted = Array.from(marks).sort((a, b) => a - b);
+  const windows: LedgerWindow[] = [];
+  for (let i = 0; i < sorted.length - 1; i += 1) {
+    const a = sorted[i];
+    const b = sorted[i + 1];
+    if (b <= a) continue;
+    const row = ledgerAt(state, plId, toBeijingIso(a));
+    row.startIso = toBeijingIso(a);
+    row.endIso = toBeijingIso(b);
+    windows.push(row);
+  }
+  return windows;
+}
+
+/* ------------------------------------------------------------------ */
+/* 成本：分类、卡时、窗口归集、单位成本                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 节点在时刻 t 的成本类别（按 05 §5 裁定顺序）：
+ * 1 维护 → 2 故障 → 3 评测 → 4 生产（含预热、暂停未释放）→ 5 闲置。
+ * 返回 null 表示该时刻不在租。
+ */
+export function classifyNodeAt(state: V4State, nodeOrId: string | { id: string }, atIso: TimeInput): CostCategory | null {
+  const nodeId = typeof nodeOrId === 'string' ? nodeOrId : nodeOrId.id;
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node) return null;
+  const at = parseTime(atIso);
+  if (node.leaseStart && at < parseTime(node.leaseStart)) return null;
+  if (node.leaseEnd && at >= parseTime(node.leaseEnd)) return null;
+  if (node.maintenanceFrom && node.maintenanceTo) {
+    if (parseTime(node.maintenanceFrom) <= at && at < parseTime(node.maintenanceTo)) return 'maintenance';
+  }
+  if (node.status === '维护') return 'maintenance';
+
+  const faults = activeFaultsAt(state, at);
+  for (const f of faults) {
+    if (f.targetType === 'node' && f.targetId === nodeId) return 'fault';
+    if (f.targetType === 'line') {
+      const lineId = nodeLineAt(state, nodeId, at);
+      if (lineId === f.targetId) return 'fault';
+      const line = findLine(state, f.targetId);
+      if (line && line.nodeIds.includes(nodeId) && activeOccupancyOfNode(state, nodeId, at)) return 'fault';
+    }
+    if (f.targetType === 'card') {
+      const card = state.cards.find((c) => c.id === f.targetId);
+      if (card && card.nodeId === nodeId) return 'fault';
+    }
+  }
+  const qaNodes = state.flags.qaNodeIds;
+  if (Array.isArray(qaNodes) && qaNodes.includes(nodeId)) return 'qa';
+  if (activeOccupancyOfNode(state, nodeId, at)) return 'production';
+  if (state.occupancies.length === 0) {
+    const onLine = state.productionLines.some((l) => l.nodeIds.includes(nodeId) && !['已停产', '已归档', '待部署'].includes(l.status));
+    if (onLine) return 'production';
+  }
+  return 'idle';
+}
+
+function emptyBreakdown(startIso: string, endIso: string): CostBreakdown {
+  return {
+    windowStart: startIso,
+    windowEnd: endIso,
+    seconds: Math.max(0, (parseTime(endIso) - parseTime(startIso)) / 1000),
+    total: 0,
+    production: 0,
+    idle: 0,
+    fault: 0,
+    maintenance: 0,
+    qa: 0,
+    unverified: 0,
+    cardHours: { total: 0, production: 0, idle: 0, fault: 0, maintenance: 0, qa: 0 },
+    segments: [],
+  };
+}
+
+/**
+ * 窗口成本归集：按租约/占用/故障/维护边界切段，逐段按节点小时租金 × 时长累计。
+ * 返回五类成本、卡时与最小明细段。
+ */
+export function costForWindow(state: V4State, startIso: string, endIso: string): CostBreakdown {
+  const start = parseTime(startIso);
+  const end = parseTime(endIso);
+  const out = emptyBreakdown(toBeijingIso(start), toBeijingIso(end));
+  if (end <= start) return out;
+  const marks = new Set<number>([start, end]);
+  const addMark = (t: string | null | undefined) => {
+    if (!t) return;
+    const ms = parseTime(t);
+    if (ms > start && ms < end) marks.add(ms);
+  };
+  state.occupancies.forEach((o) => {
+    addMark(o.startedAt);
+    addMark(o.endedAt || undefined);
+  });
+  state.faults.forEach((f) => {
+    addMark(f.startedAt);
+    addMark(f.recoveredAt || undefined);
+  });
+  state.nodes.forEach((n) => {
+    addMark(n.leaseStart);
+    addMark(n.leaseEnd);
+    addMark(n.maintenanceFrom);
+    addMark(n.maintenanceTo);
+  });
+  const sorted = Array.from(marks).sort((a, b) => a - b);
+  const catKey: Record<CostCategory, 'production' | 'idle' | 'fault' | 'maintenance' | 'qa' | 'unverified'> = {
+    production: 'production',
+    idle: 'idle',
+    fault: 'fault',
+    maintenance: 'maintenance',
+    qa: 'qa',
+    unverified: 'unverified',
+  };
+  for (let i = 0; i < sorted.length - 1; i += 1) {
+    const a = sorted[i];
+    const b = sorted[i + 1];
+    if (b <= a) continue;
+    const hours = (b - a) / HOUR_MS;
+    const atIso = toBeijingIso(a);
+    state.nodes.forEach((node) => {
+      const cat = classifyNodeAt(state, node, atIso);
+      if (!cat) return;
+      const amount = node.hourlyPrice * hours;
+      const cardHours = node.cards * hours;
+      const key = catKey[cat];
+      out.total += amount;
+      out[key] += amount;
+      out.cardHours.total += cardHours;
+      if (key !== 'unverified') out.cardHours[key] += cardHours;
+      out.segments.push({
+        startIso: toBeijingIso(a),
+        endIso: toBeijingIso(b),
+        nodeId: node.id,
+        category: cat,
+        hours,
+        cards: node.cards,
+        amount,
+      });
+    });
+  }
+  return out;
+}
+
+/** 指定时刻的小时成本速率（即 [t, t+1h) 窗口归集；06 使用整点变更）。 */
+export function costRateAt(state: V4State, atIso: TimeInput): CostBreakdown {
+  const at = typeof atIso === 'string' ? atIso : toBeijingIso(parseTime(atIso));
+  return costForWindow(state, at, addHours(at, 1));
+}
+
+/* ------------------------------------------------------------------ */
+/* 用量聚合                                                             */
+/* ------------------------------------------------------------------ */
+
+export interface UsageAggregate {
+  requests: number;
+  accepted: number;
+  success: number;
+  failed: number;
+  timeout: number;
+  input: number;
+  hit: number;
+  output: number;
+  processed: number;
+  missInput: number;
+  ttftWeighted: number;
+  ttftWeight: number;
+  tpotWeighted: number;
+  tpotWeight: number;
+}
+
+export function emptyUsageAggregate(): UsageAggregate {
+  return { requests: 0, accepted: 0, success: 0, failed: 0, timeout: 0, input: 0, hit: 0, output: 0, processed: 0, missInput: 0, ttftWeighted: 0, ttftWeight: 0, tpotWeighted: 0, tpotWeight: 0 };
+}
+
+export function addUsageAggregate(agg: UsageAggregate, u: Partial<UsageRecord> & { requests?: number; success?: number; failed?: number }): UsageAggregate {
+  agg.requests += u.requests || 0;
+  agg.accepted += u.accepted ?? u.requests ?? 0;
+  agg.success += u.success || 0;
+  agg.failed += u.failed || 0;
+  agg.timeout += u.timeout || 0;
+  agg.input += u.input || 0;
+  agg.hit += u.hit || 0;
+  agg.output += u.output || 0;
+  agg.processed += (u.input || 0) + (u.output || 0);
+  agg.missInput += Math.max((u.input || 0) - (u.hit || 0), 0);
+  if (u.ttftAvgMs != null && (u.requests || 0) > 0) {
+    agg.ttftWeighted += u.ttftAvgMs * (u.requests || 0);
+    agg.ttftWeight += u.requests || 0;
+  }
+  if (u.tpotAvgMs != null && (u.output || 0) > 0) {
+    agg.tpotWeighted += u.tpotAvgMs * (u.output || 0);
+    agg.tpotWeight += u.output || 0;
+  }
+  return agg;
+}
+
+/** 时间窗内业务用量：包含 bucketStart ∈ [start, end) 的用量桶；includeCurrentHour 时含当前小时桶（bucketStart <= end）。 */
+export function usageInWindow(state: V4State, startIso: string, endIso: string, includeCurrentHour = false): UsageAggregate {
+  const start = parseTime(startIso);
+  const end = parseTime(endIso);
+  const agg = emptyUsageAggregate();
+  state.usage.forEach((u) => {
+    const bs = parseTime(u.bucketStart);
+    if (bs < start) return;
+    if (!(bs < end || (includeCurrentHour && bs <= end))) return;
+    addUsageAggregate(agg, u);
+  });
+  return agg;
+}
+
+function addDailyToAgg(agg: UsageAggregate, d: DailyHistoryStat): void {
+  agg.requests += d.requests;
+  agg.accepted += d.requests;
+  agg.success += d.success;
+  agg.failed += d.failed;
+  agg.input += d.input;
+  agg.hit += d.hit;
+  agg.output += d.output;
+  agg.processed += d.processed || d.input + d.output;
+  agg.missInput += Math.max(d.input - d.hit, 0);
+}
+
+export function requestStatsInWindow(state: V4State, startIso: string, endIso: string): RequestStats {
+  const includeCurrent = parseTime(endIso) >= parseTime(state.clock);
+  const agg = aggregateUsageAndHistory(state, startIso, endIso, includeCurrent);
+  const denom = agg.success + agg.failed;
+  return {
+    requests: agg.requests,
+    processed: agg.processed || agg.input + agg.output,
+    accepted: agg.accepted,
+    success: agg.success,
+    failed: agg.failed,
+    timeout: agg.timeout,
+    successRate: denom > 0 ? agg.success / denom : null,
+    avgTtftMs: agg.ttftWeight > 0 ? agg.ttftWeighted / agg.ttftWeight : null,
+    avgTpotMs: agg.tpotWeight > 0 ? agg.tpotWeighted / agg.tpotWeight : null,
+  };
+}
+
+/** 合并过去日历史与今日用量桶的聚合（供总览/分析）。 */
+export function aggregateUsageAndHistory(state: V4State, startIso: string, endIso: string, includeCurrentHour: boolean): UsageAggregate {
+  const start = parseTime(startIso);
+  const end = parseTime(endIso);
+  const todayStart = dayStartMs(state.clock);
+  const agg = emptyUsageAggregate();
+  state.usage.forEach((u) => {
+    const bs = parseTime(u.bucketStart);
+    if (bs < start) return;
+    if (!(bs < end || (includeCurrentHour && bs <= end))) return;
+    addUsageAggregate(agg, u);
+  });
+  state.history.daily.forEach((d) => {
+    const ds = dateStrToDayStartMs(d.date);
+    const de = ds + 24 * HOUR_MS;
+    if (de > todayStart) return; // 仅历史日；今日使用用量桶
+    if (ds >= start && de <= end) addDailyToAgg(agg, d);
+  });
+  return agg;
+}
+
+/* ------------------------------------------------------------------ */
+/* 总览                                                                 */
+/* ------------------------------------------------------------------ */
+
+export function resolveRange(
+  state: V4State,
+  kind: OverviewRange['kind'],
+  custom?: { startIso?: string; endIso?: string },
+): OverviewRange {
+  const clockMs = parseTime(state.clock);
+  const todayStart = dayStartMs(clockMs);
+  if (kind === 'yesterday') {
+    return { kind, startIso: toBeijingIso(todayStart - 24 * HOUR_MS), endIso: toBeijingIso(todayStart), label: '昨日' };
+  }
+  if (kind === 'last7') {
+    return { kind, startIso: toBeijingIso(todayStart - 6 * 24 * HOUR_MS), endIso: toBeijingIso(clockMs), label: '近 7 日' };
+  }
+  if (kind === 'last30') {
+    return { kind, startIso: toBeijingIso(todayStart - 29 * 24 * HOUR_MS), endIso: toBeijingIso(clockMs), label: '近 30 日' };
+  }
+  if (kind === 'custom') {
+    return {
+      kind,
+      startIso: custom?.startIso ? toBeijingIso(parseTime(custom.startIso)) : toBeijingIso(todayStart),
+      endIso: custom?.endIso ? toBeijingIso(parseTime(custom.endIso)) : toBeijingIso(clockMs),
+      label: '自定义',
+    };
+  }
+  return { kind: 'today', startIso: toBeijingIso(todayStart), endIso: toBeijingIso(clockMs), label: '今日' };
+}
+
+function aggCostForRange(state: V4State, startMs: number, endMs: number): { production: number; total: number; cardHours: number; prodCardHours: number; idleCardHours: number } {
+  const todayStart = dayStartMs(state.clock);
+  let production = 0;
+  let total = 0;
+  let cardHours = 0;
+  let prodCardHours = 0;
+  let idleCardHours = 0;
+  // 历史日
+  state.history.daily.forEach((d) => {
+    const ds = dateStrToDayStartMs(d.date);
+    const de = ds + 24 * HOUR_MS;
+    if (de > todayStart) return;
+    if (ds >= startMs && de <= endMs) {
+      production += d.productionCost;
+      total += d.totalCost;
+      cardHours += d.cardHours;
+      prodCardHours += d.prodCardHours;
+      idleCardHours += d.idleCardHours;
+    }
+  });
+  // 今日（含自定义窗口按所选范围）成本归集
+  const s = Math.max(startMs, todayStart);
+  const e = endMs;
+  if (e > s && state.nodes.length > 0) {
+    const cost = costForWindow(state, toBeijingIso(s), toBeijingIso(e));
+    production += cost.production;
+    total += cost.total;
+    cardHours += cost.cardHours.total;
+    prodCardHours += cost.cardHours.production;
+    idleCardHours += cost.cardHours.idle;
+  }
+  return { production, total, cardHours, prodCardHours, idleCardHours };
+}
+
+export function overviewSummary(state: V4State, kind: OverviewRange['kind'] = 'today', custom?: { startIso?: string; endIso?: string }): OverviewSummary {
+  const range = resolveRange(state, kind, custom);
+  const startMs = parseTime(range.startIso);
+  const endMs = parseTime(range.endIso);
+  const includeCurrent = kind !== 'custom' || endMs >= parseTime(state.clock);
+  const agg = aggregateUsageAndHistory(state, range.startIso, range.endIso, includeCurrent);
+  const cost = aggCostForRange(state, startMs, endMs);
+  const cap = plantCapacityAt(state, state.clock);
+
+  const totalCards = state.nodes.reduce((s, n) => s + n.cards, 0);
+  let deployedCards = 0;
+  let idleCards = 0;
+  state.nodes.forEach((n) => {
+    const cat = classifyNodeAt(state, n, state.clock);
+    if (cat === 'production') deployedCards += n.cards;
+    else if (cat === 'idle') idleCards += n.cards;
+  });
+
+  // 当前小时速率口径
+  const hourStart = hourStartMs(state.clock);
+  const hourStartIso = toBeijingIso(hourStart);
+  const hourEndIso = toBeijingIso(hourStart + HOUR_MS);
+  const hourUsage = usageInWindow(state, hourStartIso, hourEndIso, false);
+  const hourCost = costForWindow(state, hourStartIso, hourEndIso);
+  const hourProcessed = hourUsage.processed;
+  const hourProdUnit = hourProcessed > 0 ? (hourCost.production * 1_000_000) / hourProcessed : null;
+  const hourTotalUnit = hourProcessed > 0 ? (hourCost.total * 1_000_000) / hourProcessed : null;
+
+  const denom = agg.success + agg.failed;
+  const processed = agg.processed || agg.input + agg.output;
+  return {
+    range,
+    processed,
+    input: agg.input,
+    hit: agg.hit,
+    output: agg.output,
+    missInput: Math.max(agg.input - agg.hit, 0),
+    hitRate: agg.input > 0 ? agg.hit / agg.input : null,
+    requests: agg.requests,
+    success: agg.success,
+    failed: agg.failed,
+    successRate: denom > 0 ? agg.success / denom : null,
+    productionCost: cost.production,
+    totalCost: cost.total,
+    productionUnitCost: processed > 0 ? (cost.production * 1_000_000) / processed : null,
+    totalUnitCost: processed > 0 ? (cost.total * 1_000_000) / processed : null,
+    effectiveCapacity: cap.effective,
+    standardCapacity: cap.standard,
+    cardCount: totalCards,
+    idleCards,
+    deployedCards,
+    deploymentRate: totalCards > 0 ? deployedCards / totalCards : null,
+    currentHour: {
+      hourStartIso,
+      hourEndIso,
+      processedTokens: hourProcessed,
+      productionCost: hourCost.production,
+      totalCost: hourCost.total,
+      idleCost: hourCost.idle,
+      productionUnitCost: hourProdUnit,
+      totalUnitCost: hourTotalUnit,
+      cardHoursTotal: hourCost.cardHours.total,
+      cardHoursProduction: hourCost.cardHours.production,
+      cardHoursIdle: hourCost.cardHours.idle,
+    },
+    empty: state.nodes.length === 0 && state.productLines.length === 0 && state.factory === null,
+  };
+}
+
+/** 单位成本（统一处理成本）：窗口费用 × 10⁶ ÷ 业务 Token 处理量；零处理量单位成本为空。 */
+export function unitCostsForWindow(state: V4State, startIso: string, endIso: string): UnitCostSummary {
+  const usage = usageInWindow(state, startIso, endIso, false);
+  const cost = costForWindow(state, startIso, endIso);
+  const processed = usage.processed;
+  return {
+    windowStart: toBeijingIso(parseTime(startIso)),
+    windowEnd: toBeijingIso(parseTime(endIso)),
+    processedTokens: processed,
+    productionCost: cost.production,
+    totalCost: cost.total,
+    productionUnitCost: processed > 0 ? (cost.production * 1_000_000) / processed : null,
+    totalUnitCost: processed > 0 ? (cost.total * 1_000_000) / processed : null,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 风险 / 待办                                                          */
+/* ------------------------------------------------------------------ */
+
+export function riskItems(state: V4State): RiskItem[] {
+  const items: RiskItem[] = [];
+  const nowHourStart = toBeijingIso(hourStartMs(state.clock));
+  const nowHourEnd = toBeijingIso(dayEndMs(state.clock));
+  // 1) 保障缺口 / 新增需求缺口 / 待评估需求（逐产品线、逐窗取最严重；覆盖当前时刻至当日结束）
+  state.productLines.forEach((pl) => {
+    if (pl.status !== '已启用' && pl.status !== '降级') return;
+    const windows = productLineLedger(state, pl.id, nowHourStart, nowHourEnd);
+    const sizeOf = (v: Vec) => v.in + v.out;
+    const worstGapWin = windows.filter((w) => !vIsZero(w.gap)).sort((a, b) => sizeOf(b.gap) - sizeOf(a.gap))[0] || null;
+    const worstDemandWin = windows.filter((w) => !vIsZero(w.demandGap)).sort((a, b) => sizeOf(b.demandGap) - sizeOf(a.demandGap))[0] || null;
+    const pendingWin = windows.filter((w) => !vIsZero(w.pendingDemand)).sort((a, b) => sizeOf(b.pendingDemand) - sizeOf(a.pendingDemand))[0] || null;
+    if (worstGapWin) {
+      const w = worstGapWin;
+      const gap = w.gap;
+      items.push({
+        id: `risk-gap-${pl.id}-${w.startIso}`,
+        severity: 'high',
+        kind: 'guarantee_gap',
+        title: `${pl.name} 保障缺口`,
+        detail: `${pl.code} 已保障 ${fmtVec(w.guaranteed)}，有效产能 ${fmtVec(w.effective)}，缺口 ${fmtVec(gap)}；受影响客户：${w.customers.map((c) => c.name).join('、') || '—'}`,
+        productLineId: pl.id,
+        customerIds: w.customers.map((c) => c.customerId),
+        path: `/production/ledger?productLine=${pl.id}&window=${encodeURIComponent(w.startIso)}`,
+        atIso: w.startIso,
+        amount: gap,
+      });
+    }
+    if (worstDemandWin) {
+      const w = worstDemandWin;
+      const custIds = w.demands.map((d) => d.customerId);
+      items.push({
+        id: `risk-demand-${pl.id}-${w.startIso}`,
+        severity: 'high',
+        kind: 'demand_gap',
+        title: `${pl.name} 新增需求缺口`,
+        detail: `待满足保障需求 ${fmtVec(w.pendingDemand)}，剩余共享能力 ${fmtVec(w.remaining)}，缺口 ${fmtVec(w.demandGap)}；客户：${custIds.map((c) => customerNameOf(state, c)).join('、')}`,
+        productLineId: pl.id,
+        customerIds: custIds,
+        path: `/production/demands?focus=${w.demands[0]?.demandId || ''}`,
+        atIso: w.startIso,
+        amount: w.demandGap,
+      });
+    } else if (pendingWin) {
+      const w = pendingWin;
+      const custIds = w.demands.map((d) => d.customerId);
+      items.push({
+        id: `risk-pending-${pl.id}-${w.startIso}`,
+        severity: 'medium',
+        kind: 'pending_demand',
+        title: `${pl.name} 有 ${w.demands.length} 条待确认保障需求`,
+        detail: `待满足需求 ${fmtVec(w.pendingDemand)}，当前剩余 ${fmtVec(w.remaining)}，可复评确认；客户：${custIds.map((c) => customerNameOf(state, c)).join('、')}`,
+        productLineId: pl.id,
+        customerIds: custIds,
+        path: `/production/demands?focus=${w.demands[0]?.demandId || ''}`,
+        atIso: w.startIso,
+        amount: w.pendingDemand,
+      });
+    }
+  });
+  // 2) 故障
+  activeFaultsAt(state, state.clock).forEach((f) => {
+    const line = f.targetType === 'line' ? findLine(state, f.targetId) : undefined;
+    items.push({
+      id: `risk-fault-${f.id}`,
+      severity: 'high',
+      kind: 'fault',
+      title: `${f.targetType === 'line' ? '生产线' : f.targetType === 'node' ? '节点' : '加速卡'}故障：${line ? line.name : f.targetId}`,
+      detail: `${f.reason}；开始时间 ${f.startedAt}；影响范围：${f.impact || '相关生产线与保障客户'}`,
+      productLineId: line?.productLineId || undefined,
+      path: f.targetType === 'line' ? `/production/lines?focus=${f.targetId}` : `/monitoring/alerts`,
+      atIso: f.startedAt,
+    });
+  });
+  // 3) 当前告警
+  state.alerts
+    .filter((a) => a.status === '待确认' || a.status === '处理中')
+    .forEach((a) => {
+      items.push({
+        id: `risk-alert-${a.id}`,
+        severity: a.level === '紧急' || a.level === '严重' ? 'high' : 'medium',
+        kind: 'alert',
+        title: `告警：${a.title}`,
+        detail: `等级 ${a.level} · 状态 ${a.status} · 开始于 ${a.startedAt}`,
+        productLineId: a.productLineId,
+        customerIds: a.impactCustomers,
+        path: `/monitoring/alerts?focus=${a.id}`,
+        atIso: a.startedAt,
+      });
+    });
+  // 4) 长期闲置节点
+  state.nodes.forEach((n) => {
+    if (classifyNodeAt(state, n, state.clock) === 'idle') {
+      items.push({
+        id: `risk-idle-${n.id}`,
+        severity: 'low',
+        kind: 'idle',
+        title: `节点 ${n.code} 空闲计租`,
+        detail: `${n.nodeModel} · ${n.cards} 卡 · 小时租金 ${n.hourlyPrice} 元；当前未占用，仍计入闲置成本`,
+        path: `/compute/pool?focus=${n.id}`,
+      });
+    }
+  });
+  // 5) 待接管节点
+  state.nodes.forEach((n) => {
+    if (n.takeoverStatus === '待接管' || n.takeoverStatus === '失败') {
+      items.push({
+        id: `risk-takeover-${n.id}`,
+        severity: 'medium',
+        kind: 'takeover',
+        title: `节点 ${n.code} 待接管`,
+        detail: `${n.nodeModel} · ${n.cards} 卡；接管状态 ${n.takeoverStatus}`,
+        path: `/compute/pool?focus=${n.id}`,
+      });
+    }
+  });
+  // 6) 待评测 / 草稿配方
+  state.recipes.forEach((r) => {
+    if (r.status === '待评测' || r.status === '草稿') {
+      items.push({
+        id: `risk-qa-${r.id}`,
+        severity: 'low',
+        kind: 'pending_qa',
+        title: `配方 ${r.code} ${r.name} 待评测`,
+        detail: `状态 ${r.status}；需完成 QA 并发布标准基线后才能投产`,
+        path: `/models/recipes?focus=${r.id}`,
+      });
+    }
+  });
+  // 7) 未关联产线
+  state.productionLines.forEach((l) => {
+    const bound = state.lineBindings.some((b) => b.productionLineId === l.id && b.status === 'active');
+    if (!bound && l.status !== '已停产' && l.status !== '已归档') {
+      items.push({
+        id: `risk-unbound-${l.id}`,
+        severity: 'medium',
+        kind: 'unbound_line',
+        title: `生产线 ${l.code} 尚未关联产品线`,
+        detail: `已占用 ${l.nodeIds.length} 台节点，不贡献产品线有效产能`,
+        path: `/production/products?focus=${l.id}`,
+      });
+    }
+  });
+  const order: Record<RiskItem['severity'], number> = { high: 0, medium: 1, low: 2 };
+  items.sort((a, b) => order[a.severity] - order[b.severity]);
+  return items;
+}
+
+export function todoItems(state: V4State): RiskItem[] {
+  return riskItems(state).filter((r) => ['pending_demand', 'alert', 'takeover', 'pending_qa', 'unbound_line', 'demand_gap'].includes(r.kind));
+}
+
+/* ------------------------------------------------------------------ */
+/* 搜索                                                                 */
+/* ------------------------------------------------------------------ */
+
+export function searchObjects(state: V4State, rawQuery: string, role: Role): SearchResultItem[] {
+  const q = rawQuery.trim().toLowerCase();
+  const results: SearchResultItem[] = [];
+  const match = (...vals: Array<string | undefined | null>): boolean => {
+    if (!q) return true;
+    return vals.some((v) => (v || '').toLowerCase().includes(q));
+  };
+  // 菜单/页面
+  NAV_GROUPS.forEach((g) => {
+    g.items.forEach((p) => {
+      if (!canAccessPage(role, p.id)) return;
+      if (match(p.title, p.code, p.description, p.path, g.label)) {
+        results.push({ id: `page-${p.id}`, kind: 'page', label: `${p.title}`, sub: `${p.code} · ${g.label} · ${p.path}`, path: p.path });
+      }
+    });
+  });
+  if (!q) return results;
+  // 对象
+  state.nodes.forEach((n) => {
+    if (match(n.id, n.code, n.name, n.nodeModel, n.status)) {
+      results.push({ id: n.id, kind: 'node', label: `节点 ${n.code}`, sub: `${n.nodeModel} · ${n.cards} 卡 · ${n.usage}`, path: `/compute/pool?focus=${n.id}` });
+    }
+  });
+  state.customers.forEach((c) => {
+    if (match(c.id, c.code, c.name, c.externalId, c.type)) {
+      results.push({ id: c.id, kind: 'customer', label: `${c.code} ${c.name}`, sub: `${c.type} · ${c.status}`, path: `/production/customers?focus=${c.id}` });
+    }
+  });
+  state.productLines.forEach((p) => {
+    if (match(p.id, p.code, p.name, p.modelVersionId, p.status)) {
+      results.push({ id: p.id, kind: 'productLine', label: `${p.code} ${p.name}`, sub: `产品线 · ${p.status}`, path: `/production/products?focus=${p.id}` });
+    }
+  });
+  state.productionLines.forEach((l) => {
+    if (match(l.id, l.code, l.name, l.nodeModel, l.status)) {
+      results.push({ id: l.id, kind: 'productionLine', label: `${l.code} ${l.name}`, sub: `生产线 · ${l.status} · ${l.nodeModel}`, path: `/production/lines?focus=${l.id}` });
+    }
+  });
+  state.models.forEach((m) => {
+    if (match(m.id, m.name, m.vendor, m.category)) {
+      results.push({ id: m.id, kind: 'model', label: m.name, sub: `${m.category} · ${m.vendor} · ${m.paramScale}`, path: `/models/repository?focus=${m.id}` });
+    }
+  });
+  state.demands.forEach((d) => {
+    if (match(d.id, d.customerId, customerNameOf(state, d.customerId), d.status)) {
+      results.push({ id: d.id, kind: 'demand', label: `需求 ${d.id} · ${customerNameOf(state, d.customerId)}`, sub: `${d.status} · ${d.startTime}–${d.endTime}`, path: `/production/demands?focus=${d.id}` });
+    }
+  });
+  state.alerts.forEach((a) => {
+    if (match(a.id, a.title, a.level, a.status, a.objectName)) {
+      results.push({ id: a.id, kind: 'alert', label: a.title, sub: `告警 · ${a.level} · ${a.status}`, path: `/monitoring/alerts?focus=${a.id}` });
+    }
+  });
+  state.requests.forEach((r) => {
+    if (match(r.requestId, r.traceId, r.customerId, r.policyResult, r.status)) {
+      results.push({ id: r.id, kind: 'request', label: `请求 ${r.requestId}`, sub: `${r.status} · ${r.policyResult || '—'} · 追踪 ${r.traceId}`, path: `/scheduling/requests?focus=${r.id}` });
+    }
+  });
+  state.gateways.forEach((g) => {
+    if (match(g.id, g.name, g.status)) {
+      results.push({ id: g.id, kind: 'gateway', label: `${g.id} ${g.name}`, sub: `推理网关 · ${g.status}`, path: '/scheduling/gateway' });
+    }
+  });
+  if (role === 'admin') {
+    state.users.forEach((u) => {
+      if (match(u.id, u.name, u.account, u.role)) {
+        results.push({ id: u.id, kind: 'user', label: u.name, sub: `${ROLE_LABEL[u.role]} · ${u.account} · ${u.org}`, path: '/system/users' });
+      }
+    });
+  }
+  return results.slice(0, 60);
+}
+
+/* ------------------------------------------------------------------ */
+/* 格式化辅助（占位用）                                                  */
+/* ------------------------------------------------------------------ */
+
+export function fmtVec(v: Vec): string {
+  return `${formatInt(v.in)} / ${formatInt(v.out)}`;
+}
+
+export function formatInt(n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  return Math.round(n).toLocaleString('en-US');
+}

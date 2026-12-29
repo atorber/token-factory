@@ -1,0 +1,161 @@
+# V4 Mock 引擎 API（契约冻结版 · 2026-12-29）
+
+本文件说明 `web/src/v4/mock/**` 的共享契约。**共享文件**（`types.ts`、`store.ts`、`seed.ts`、`time.ts`、`core.ts`、`index.ts`、`selfcheck.ts`）由基础设施 Track 冻结，域 Track 不得修改；域 Track 只在自己的域文件与页面目录内扩展。
+
+## 1. 存储与隔离
+
+| localStorage key | 说明 |
+|---|---|
+| `tf-v4:scenario:ops:v1` | 日常运营场景完整 `V4State` |
+| `tf-v4:scenario:fresh:v1` | 从零建厂场景完整 `V4State` |
+| `tf-v4:active-scenario:v1` | 当前场景：`ops` / `fresh`（默认 `ops`） |
+| `tf-v4:role:v1` | 当前演示角色：`admin` / `operator` / `viewer`（默认 `admin`） |
+
+- 全部 key 以 `tf-v4:` 为前缀，不读写 V3 任何 key。
+- 每次 `tx` 成功后立即持久化当前场景；刷新保留场景、路由（History API）、时钟与数据。
+- `resetScenario()` 只重置当前场景；传其他场景会抛错。
+- 状态校验：`isValidState(raw)` / `normalizeState(raw, scenario)`；缺失字段由 `emptyStateShell` 补齐，不重置已有数据。
+
+## 2. Store API（`mock/store.ts`）
+
+```ts
+getState(): V4State
+useV4<T>(selector: (state: V4State) => T): T   // React hook（useSyncExternalStore）
+useV4Store(): V4State                           // React hook，返回完整 state
+subscribeStore(listener: () => void): () => void
+
+getScenario(): Scenario
+switchScenario(scenario: Scenario): V4State
+resetScenario(scenario?: Scenario): V4State     // 仅当前场景
+
+getRole(): Role
+setRole(role: Role): void                       // 触发壳层重渲染，不改变业务数据
+
+tx<T>(fn: (draft: V4State) => T, meta?: TxMeta): T
+```
+
+### `tx` 约定
+
+- `fn` 接收当前状态的深拷贝 `draft`，直接修改 `draft` 并返回结果；成功后 `seq + 1`、写入操作日志、持久化并通知订阅者。
+- 权限：`meta.permission` 默认 `'write'`（管理员/操作员）；`'system:edit'`、`'user:manage'` 仅管理员；`'demo:control'` 三类角色均可（演示时钟/故障/场景控制）。查看者业务写入抛 `TxPermissionError`。
+- 防重复：嵌套 `tx` 抛错；`meta.dedupeKey` 相同键处理中抛错。
+- 失败：不提交业务修改，保留原状态（追加失败日志）并抛出异常。
+
+```ts
+interface TxMeta {
+  action: string;               // 操作日志动作
+  objectType?: string;
+  objectId?: string;
+  objectName?: string;
+  reason?: string;
+  before?: string;              // 变更前后摘要（勿写凭据/请求正文）
+  after?: string;
+  permission?: Action;          // 'write' | 'system:edit' | 'user:manage' | 'demo:control' | ...
+  taskId?: string;
+  dedupeKey?: string;
+  skipAudit?: boolean;
+  actorName?: string;
+}
+```
+
+### 时钟与故障
+
+```ts
+advanceClock(msOrToIso: number | string): V4State  // number=增量毫秒；字符串=ISO 或 'HH:mm'，只能向前
+setClock(iso: string): V4State                     // 任意方向设置
+injectFault(target?: FaultTarget | string): FaultRecord  // 默认 ops：L02 整线故障；重复注入返回已有活动故障
+recoverFault(targetOrFaultId?: string): FaultRecord[]    // 省略则恢复全部活动故障；自动把相关告警置为已恢复
+setFaultInjection(target: boolean | string | FaultTarget): FaultRecord | FaultRecord[] | null
+restoreLine(lineId?: string): FaultRecord[]        // recoverFault 别名
+clearFaultsSilently(): void                        // 仅测试/演示清理
+
+interface FaultTarget { targetType: 'line' | 'node' | 'card'; targetId: string; reason?: string }
+```
+
+- 故障以 `state.faults` 记录（`startedAt` / `recoveredAt` 保留，可查故障时段）。
+- 整线故障：对应产线 `health='故障'`、实例 `异常`、网关 `healthyTargets` 减少、生成待确认告警（`R-INST-ABN`，等级严重，`impactCustomers` 取当前有效保障客户）。
+- 注入/恢复在 `L02` 整线场景下与 06 主线数值一致：有效产能 100k/20k、保障 200k/40k、缺口 100k/20k、轮询仅 L01；恢复后 220k/44k、告警自动恢复。
+
+## 3. Seed（`mock/seed.ts`）
+
+- `buildSeed(scenario)`、`buildOpsSeed()`、`buildFreshSeed()`、`emptyStateShell(scenario)`、`buildCatalog()`、`buildBuiltinAlertRules()`。
+- `ops` 基线（模拟日 `2026-12-29 08:00 +08:00`）：
+  - 中心 `DC01`、工厂 `F01` 杭州一厂、总池 `POOL-F01`；节点 `NV01/NV02`（H800，¥80/时，L01）、`AS01/AS02`（昇腾 910B，¥50/时，L02）、`AS03`（空闲，¥50/时）；5 节点 40 卡，占用 32 卡（部署率 80%）。
+  - 集群 `K01/K02`、资源组 `G01/G02`（AS03 已入 `K02/G02`、空闲未占用，可被 L02 扩容选中）；模型 `M01/M02/M03`、版本 `MV01–03`、权重 `W01–04`、镜像 `IMG-H800-VLLM` / `IMG-ASC-MINDIE` / 草稿镜像、配方 `R01/R02/R03`、QA `QA-01–03`、基线 `QB-01–03`。
+  - `L01` 标准/有效 100,000/20,000；`L02` 80,000/16,000；`PL01` 180,000/36,000；客户 `C01` 全天保障 80,000/16,000（`RES-01`）；`C02` 需求 `D-C02`（09:00–18:00，1,440 RPM × 5,000/1,000 → 120,000/24,000，状态待满足，评估缺口 20,000/4,000）；`C03` 共享需求草稿。
+  - 小时租金 310 = 生产 260 + 闲置 50；卡时 40 = 生产 32 + 闲置 8。
+  - 用量：今日 `08:00–09:00` 桶合计 1 亿 Token（输入 6,000 万、命中 3,600 万、输出 4,000 万，按 L01/L02 拆分）；历史 `history.daily` 30 天（昨日 1 亿、6,200 请求）。请求样本 13 条（含 1 条两次尝试）。
+  - 告警规则 13 条（含示例规则输出产能利用率 90%/80%），历史告警 3 条（已关闭）；用户 3 人；操作日志 6 条；监控样本 40 卡 × 2 时点。
+- 资源组准入（seed 与 `expandLine` 一致）：整机排他、每节点最多一组；未分组节点不可调度；扩容选机要求同集群/同机型/已分组且在产线 `groupIds` 允许范围内。
+- `fresh`：`factory: null`，所有业务数组为空；仅预置 3 个角色账号、`catalog.machineModels`（H800 / 昇腾 910B）、`catalog.formSamples`、`catalog.freshSteps`（9 步投建指引）。
+
+## 4. 核心选择器（`mock/core.ts`，纯函数，第一个参数为 `state`）
+
+| 选择器 | 说明 |
+|---|---|
+| `plantCapacityAt(state, atIso)` | 全厂标准/有效产能（按已启用产品线分别汇总） |
+| `productLineCapacityAt(state, plcId, atIso)` | 产品线标准/有效产能与逐产线明细（绑定、故障、暂停、预热按 `scale` 计算） |
+| `lineCapacityDetailAt(state, line, atIso)` | 单产线标准/有效、故障影响、暂停标记 |
+| `ledgerAt(state, plcId, atIso)` | 时刻台账：已保障 `G`、有效 `E`、剩余 `max(E-G,0)`、保障缺口 `max(G-E,0)`、待满足需求 `D`、新增需求缺口 `max(D-剩余,0)`、客户/产线/需求明细 |
+| `productLineLedger(state, plcId, startIso, endIso)` | 逐窗台账（按保障/需求/故障/占用/关联起止切窗，左闭右开） |
+| `costForWindow(state, startIso, endIso)` | 窗口五类成本归集（维护→故障→评测→生产→闲置）、卡时、最小明细段 |
+| `costRateAt(state, atIso)` | 小时成本速率（`[t, t+1h)` 归集） |
+| `unitCostsForWindow(state, startIso, endIso)` | 生产/综合单位成本（元/百万 Token）；零处理量为 `null` |
+| `usageInWindow(state, startIso, endIso, includeCurrentHour?)` | 用量桶聚合（输入/命中/输出/处理量/未命中/请求/成功失败） |
+| `requestStatsInWindow(state, startIso, endIso)` | 请求统计（含成功率、平均 TTFT/TPOT，无样本为 `null`） |
+| `aggregateUsageAndHistory(state, startIso, endIso, includeCurrentHour)` | 历史日统计 + 今日用量桶合并 |
+| `resolveRange(state, kind, custom?)` | `today/yesterday/last7/last30/custom` 时间范围 |
+| `overviewSummary(state, kind?, custom?)` | 总览聚合：处理量、输入/输出/命中、请求/成功率、成本/单位成本、产能、卡数/部署率；`currentHour` 字段给出当前小时速率口径；`empty` 标记空厂 |
+| `riskItems(state)` / `todoItems(state)` | 风险与待办：保障缺口、需求缺口、待评估需求、故障、活动告警、空闲计租、待接管、待评测配方、未关联产线 |
+| `searchObjects(state, query, role)` | 按角色权限过滤的菜单 + 业务对象搜索 |
+| 辅助 | `vAdd/vSub/vSubClampZero/vScale/vMin/vMax/vEq`、`classifyNodeAt`、`activeReservationsAt`、`pendingGuaranteedDemandsAt`、`currentActor`、`factoryDisplayName`、`fmtVec`、`formatInt` |
+
+实现口径备注：
+- 默认「今日」范围 `[北京时间当日 00:00, 时钟]`，并包含时钟所在小时桶（`08:00` 起可立即看到 1 亿）；独立成本对照请使用显式窗口 `costForWindow / unitCostsForWindow('2026-12-29T08:00+08:00','2026-12-29T09:00+08:00')`。
+- 历史日采用 `history.daily` 整日统计（自定义窗口跨部分日时按整日近似）；今日成本用 `costForWindow` 实时归集。
+- 实时可持续产能 `R` 与实时保障风险缺口首期未建模，`ledgerAt().realtimeGapNote` 明确提示“待评估”。
+
+## 5. 域模块与扩展约定
+
+所有域文件从 `mock/index.ts` 透出 `selectors` 与 `actions`。修改只发生在本 Track 归属的文件内。
+
+| 文件 | 当前 stub 导出 | 后续归属 |
+|---|---|---|
+| `compute.ts` | `computeSelectors`（centers/factory/pools/nodes/cards/agents/clusters/groups/nodeById/resourceSummary）；`computeActions`：`registerCenter`、`createFactory`、`registerNode`、`assignNodeToFactory`、`takeOverNode`、`createCluster`、`createGroup` | 算力与模型（P02–P05） |
+| `models.ts` | `modelsSelectors`（models/modelVersions/weights/images/recipes/qaRecords/qaBaselines/sceneBaselines/...）；`modelsActions`：`addModel`、`addImage`、`addRecipe`、`addQaRecord`、`publishStandardBaseline` | 算力与模型（P06–P09） |
+| `production.ts` | `productionSelectors`；`productionActions`：`createCustomer`、`createDemand`、`evaluateDemand`、`confirmDemand`、`expandLine`（校验同集群/同机型/已分组且在产线资源组范围/空闲整机排他）、`validateLine`；`convertDemandSpec`（五类规格折算） | 生产与调度（P10–P14） |
+| `scheduling.ts` | `schedulingSelectors`（gateway/policies/requests/activePolicyOf/policyTargetsAt/availablePolicyTargets/...）；`schedulingActions`：`call`/`callSimulated`（轮询/加权/指定；写入请求、尝试与当前小时用量桶）；`call` 也挂在 `window.__v4.call` | 生产与调度（P15–P17） |
+| `ops.ts` | `opsSelectors`（alerts/alertRules/activeAlerts/currentAlerts/historyAlerts/alertById/activeFaults/monitorSamples/riskItems/todoItems）；`opsActions`：`ackAlert`、`closeAlert(alertId, reason)`（恢复前禁止关闭、原因必填）、`toggleAlertRule`、`injectL02Fault`、`recoverL02Fault` | 监控分析与系统（P18–P23） |
+| `system.ts` | `systemSelectors`（users/auditLogs/settings/auditLogsForRole/visibleUsers）；`systemActions`：`updateFactorySettings`（admin）、`setUserStatus`（admin，保留至少一名可用管理员）、`setUserRole`（admin） | 监控分析与系统（P29–P31） |
+
+### 扩展原则（避免修改共享文件）
+
+1. 新状态字段放入 `state.flags` / `state.meta` / `state.ext`（`Record<string, unknown>`）中，以自己的命名空间 key 存放（如 `ext.rr` 已被轮询游标使用；生产 Track 可用 `ext.production`）。
+2. 新增对象优先复用 `types.ts` 中已有可选字段或数组；确需新类型时在本 Track 页面/域文件内本地声明，不强改共享 `types.ts`。
+3. 所有写操作必须经 `tx(fn, meta)`，并在 `meta` 中给出 `action`、对象与理由；涉及权限的写操作设置 `permission`。
+4. 读操作/选择器保持纯函数 `(state, ...args)` 或直接在 `selectors` 上扩展。
+5. 不要修改 `mock/store.ts`、`mock/types.ts`、`mock/seed.ts`、`mock/time.ts`、`mock/core.ts`、`mock/index.ts`、`mock/selfcheck.ts`、`nav.ts`、`router.ts`、`pages/registry.ts`、`App.tsx`、`shell/**`、`components/**`、`styles.css`、`web/package.json`。发现契约缺口在回报中列明。
+
+## 6. QA 钩子
+
+`window.__v4`：
+
+```ts
+{
+  version, getState, getScenario, switchScenario, resetScenario, reloadFromStorage,
+  advanceClock, setClock, getRole, setRole,
+  injectFault, recoverFault, restoreLine, setFaultInjection,
+  actions, selectors, call, tx, storageKeys
+}
+```
+
+- `selectors` 为纯函数集合，调用时传入 `getState()`，例如：
+  `__v4.selectors.ledgerAt(__v4.getState(), 'PL01', '2026-12-29T09:00:00+08:00')`
+- `actions` 已绑定当前 store，例如：`__v4.actions.expandLine('L02')`、`__v4.actions.validateLine('L02')`、`__v4.actions.confirmDemand('D-C02')`。
+- `window.__v4SelfCheck()` 返回 `{ ok, total, passed, failed, finishedAt, results: [{ name, pass, detail }] }`；自检前快照 `tf-v4` 存储键并在结束后恢复，不破坏用户进度。
+
+## 7. 权限（`permissions.ts`）
+
+角色 `admin | operator | viewer`；`can(role, action)` 动作：`view`、`write`、`view:audit`、`audit:all`、`audit:own`、`system:edit`、`user:manage`、`demo:control`。
+页面访问 `canAccessPage(role, pageId)`：`system-audit` 仅管理员/操作员；`system-users` 仅管理员；其余三角色可见。
+操作日志读取 `systemSelectors.auditLogsForRole(state, role)`：管理员全厂 / 操作员仅本人 / 查看者空。
