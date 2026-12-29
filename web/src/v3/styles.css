@@ -715,9 +715,16 @@ body {
   .v3-kpi { border-right: 0; border-bottom: 1px solid var(--v3-border-weak); padding: 12px 14px; }
   .v3-kpi-value { font-size: 22px; }
   .v3-metric-row { grid-template-columns: 1fr 1fr; }
-  .v3-factory-name { max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .v3-sim-badge { padding: 0 6px; font-size: 11px; }
+  .v3-topbar { padding: 0 8px; gap: 4px; min-width: 0; }
+  .v3-factory-pill { padding: 4px 4px; gap: 2px; min-width: 0; }
+  .v3-factory-name { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .v3-sim-badge { display: none; }
+  .v3-search-btn { width: 34px; min-width: 34px; height: 34px; padding: 0; justify-content: center; }
+  .v3-icon-btn { width: 34px; height: 34px; }
+  .v3-demo-btn { padding: 0 8px; height: 30px; }
+  .v3-identity-btn { padding: 4px; gap: 4px; }
   .v3-identity-name { display: none; }
+  .v3-content { padding: 14px 10px 36px; overflow-x: clip; }
   .v3-bar-row { grid-template-columns: 80px 1fr 70px; }
   .v3-page-head-actions { width: 100%; }
 }

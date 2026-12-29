@@ -362,6 +362,8 @@ export interface GrantRecord {
   appId: string;
   serviceId: string;
   mode: 'guarantee' | 'shared';
+  /** 共享授权升级为时段保障时记录原模式，保障到期/释放后据此恢复共享。 */
+  fallbackMode?: 'shared' | null;
   allowBorrow: boolean;
   limits: { rpm: number; tpm: number; maxConcurrency: number };
   status: 'active' | 'revoked' | 'expired';

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ActionResult, Identity, ScenarioKey, V3State } from './types';
 import { ACTIVE_SCENARIO_KEY, IDENTITY_STORAGE_KEY, SCENARIO_STORAGE_KEYS, STORAGE_PREFIX, createSeed, deepClone } from './seed';
-import { pushAudit } from './actions-utils';
+import { pushAudit, syncSeq } from './actions-utils';
 import type { ActionContext } from './actions-utils';
 import { reconcileState } from './reconcile';
 import * as infra from './actions-infra';
@@ -76,6 +76,7 @@ function loadScenario(scenario: ScenarioKey): V3State {
       for (const k of Object.keys(seed) as Array<keyof V3State>) {
         if (parsed[k] === undefined) (parsed as unknown as Record<string, unknown>)[k] = (seed as unknown as Record<string, unknown>)[k];
       }
+      syncSeq(parsed);
       return parsed;
     }
     persistWarning = `本地存储中「${scenarioLabel[scenario]}」场景数据无法解析，已回退到初始数据。`;

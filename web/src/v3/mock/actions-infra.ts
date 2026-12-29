@@ -96,6 +96,16 @@ export function updateFactorySettings(state: V3State, payload: { name?: string; 
     f.timezone = payload.timezone;
     state.settings.timezone = payload.timezone;
   }
+  if (payload.code !== undefined) {
+    const nextCode = payload.code.trim();
+    if (!nextCode) return fail('工厂编码不能为空', 'VALIDATION', { actionLabel: '修改工厂设置', objectType: 'factory', objectId: f.id, objectName: f.name });
+    if (nextCode !== f.code) {
+      if (f.ownershipLocked || f.timezoneLocked || state.lines.length > 0) {
+        return fail('工厂已投产，工厂编码受保护，不可修改', 'LOCKED', { actionLabel: '修改工厂设置', objectType: 'factory', objectId: f.id, objectName: f.name });
+      }
+      f.code = nextCode;
+    }
+  }
   if (payload.name !== undefined) {
     const n = payload.name.trim();
     if (!n) return fail('工厂名称不能为空', 'VALIDATION', { actionLabel: '修改工厂设置', objectType: 'factory', objectId: f.id });
@@ -548,14 +558,9 @@ export function createModel(state: V3State, payload: { name: string; provider?: 
   if (existing) return fail(`模型「${name}」已存在（${existing.id}）`, 'DUPLICATE', { actionLabel: '新增模型', objectType: 'model', objectId: existing.id, objectName: name });
   const maxContext = payload.maxContext !== undefined ? Number(payload.maxContext) : 32768;
   if (!Number.isFinite(maxContext) || maxContext <= 0) return fail('最大上下文须为正整数', 'VALIDATION', { actionLabel: '新增模型', objectType: 'model', objectName: name });
-  const id = `M${String((state.seq.model || 0) + 1).padStart(2, '0')}`;
-  // 避免与已有 M01 之类冲突
-  let finalId = id;
-  let n = state.seq.model || 0;
-  while (state.models.some((m) => m.id === finalId)) { n += 1; finalId = `M${String(n + 1).padStart(2, '0')}`; }
-  state.seq.model = n + 1;
+  const id = nextId(state, 'model', 'M', 2);
   const model: ModelRecord = {
-    id: finalId, name, provider: (payload.provider || '').trim() || '自定义', params: (payload.params || '').trim() || '—',
+    id, name, provider: (payload.provider || '').trim() || '自定义', params: (payload.params || '').trim() || '—',
     maxContext, description: payload.description || '', createdAt: state.clock, versions: [],
   };
   state.models.push(model);
@@ -814,11 +819,7 @@ export function saveBaselineDraft(state: V3State, payload: {
   if (!Number.isFinite(output) || output <= 0) return fail('输出吞吐必须为正数（Token/s）', 'VALIDATION', { actionLabel: '保存 QA 基线草稿', objectType: 'baseline', objectId: r.id, objectName: r.name });
   if (!Number.isFinite(hit) || hit < 0 || hit > 100) return fail('命中率必须在 0–100% 之间', 'VALIDATION', { actionLabel: '保存 QA 基线草稿', objectType: 'baseline', objectId: r.id, objectName: r.name });
   let code = (payload.code || payload.id || '').trim();
-  if (!code) {
-    let n = (state.seq.baseline || 0);
-    do { n += 1; code = `QA-${String(n).padStart(2, '0')}`; } while (state.baselines.some((b) => b.id === code));
-    state.seq.baseline = n;
-  }
+  if (!code) code = nextId(state, 'baseline', 'QA-', 2);
   if (state.baselines.some((b) => b.id === code)) return fail(`基线编号 ${code} 已存在`, 'DUPLICATE', { actionLabel: '保存 QA 基线草稿', objectType: 'baseline', objectId: code });
   const scale = payload.testScale || {};
   let testScale: BaselineRecord['testScale'];
@@ -923,8 +924,7 @@ export function createUser(state: V3State, payload: { name: string; dept?: strin
   if (state.users.some((u) => u.email === email)) return fail(`邮箱 ${email} 已被使用`, 'DUPLICATE', { actionLabel: '新增用户', objectType: 'user', objectName: name });
   const roles = (payload.roles && payload.roles.length ? payload.roles : ['app_owner']).filter((r) => ROLES.includes(r));
   if (!roles.length) return fail(`角色无效（可选：${ROLES.join('/')}）`, 'VALIDATION', { actionLabel: '新增用户', objectType: 'user', objectName: name });
-  const id = `u-${String((state.seq.user || 0) + 1).padStart(2, '0')}`;
-  state.seq.user = (state.seq.user || 0) + 1;
+  const id = nextId(state, 'user', 'u-', 2);
   const u = {
     id, name, dept: (payload.dept || '').trim() || '未分配部门', email, roles,
     scope: payload.scope || (roles.includes('app_owner') ? { appIds: [] } : 'all') as V3State['users'][number]['scope'],
@@ -1120,10 +1120,8 @@ function ensureAlert(state: V3State, seed: Partial<AlertRecord> & { code: string
     existing.updatedAt = state.clock;
     return existing;
   }
-  const n = (state.seq.alert || 0) + 1;
-  state.seq.alert = n;
   const a: AlertRecord = {
-    id: `AL-${String(n).padStart(3, '0')}`, code: seed.code, dedupeKey: seed.code, level: seed.level, type: seed.type,
+    id: nextId(state, 'alert', 'AL-', 3), code: seed.code, dedupeKey: seed.code, level: seed.level, type: seed.type,
     title: seed.title, desc: seed.desc, resourceType: seed.resourceType, resourceId: seed.resourceId,
     status: 'open', createdAt: state.clock, recoveredAt: null, closedAt: null, updatedAt: state.clock,
     taskId: seed.taskId ?? null, impact: seed.impact,

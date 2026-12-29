@@ -4,6 +4,7 @@ import type {
   ResourceGroup, LineRecord, ServiceRecord, AppRecord, GrantRecord, GuaranteeRecord,
   OccupancySegment, LineBindingSegment, PolicyVersion, RequestRecord, BorrowRecord,
 } from './types';
+import { syncSeq } from './actions-utils';
 
 const T0 = '2026-12-01T00:00:00+08:00';
 const YDAY = '2027-01-01';
@@ -501,7 +502,9 @@ export function deepClone<T>(obj: T): T {
 }
 
 export function createSeed(scenario: ScenarioKey): V3State {
-  return scenario === 'fresh' ? buildFreshSeed() : buildOpsSeed();
+  const seed = scenario === 'fresh' ? buildFreshSeed() : buildOpsSeed();
+  syncSeq(seed);
+  return seed;
 }
 
 export const OPS_YESTERDAY = YDAY;

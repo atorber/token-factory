@@ -16,10 +16,8 @@ function makeTask(state: V3State, task: Omit<TaskRecord, 'id'>): TaskRecord {
 }
 
 function pushTaskAlert(state: V3State, task: TaskRecord, lineId: string, error: string, level: 'warning' | 'critical' = 'critical') {
-  const n = (state.seq.alert || 0) + 1;
-  state.seq.alert = n;
   state.alerts.push({
-    id: `AL-${String(n).padStart(3, '0')}`, code: 'TASK-FAILED', dedupeKey: `task:${task.id}`, level, type: 'task',
+    id: nextId(state, 'alert', 'AL-', 3), code: 'TASK-FAILED', dedupeKey: `task:${task.id}`, level, type: 'task',
     title: `任务失败：${task.title}`, desc: `${error}。可在产线详情“清理失败占用”后重试；恢复入口：演示控制对应开关。`,
     resourceType: 'line', resourceId: lineId, status: 'open', createdAt: state.clock,
     ackedAt: null, ackedBy: null, recoveredAt: null, closedAt: null, updatedAt: state.clock, taskId: task.id,
@@ -30,6 +28,16 @@ function pushTaskAlert(state: V3State, task: TaskRecord, lineId: string, error: 
 function closeActiveOccupancy(state: V3State, nodeId: string, endIso: string) {
   for (const o of state.occupancy) {
     if (o.nodeId === nodeId && o.end === null) o.end = endIso;
+  }
+}
+
+function recoverTaskAlert(state: V3State, taskId: string, now: string) {
+  for (const a of state.alerts) {
+    if (a.type === 'task' && a.taskId === taskId && !a.recoveredAt) {
+      a.recoveredAt = now;
+      a.desc = `${a.desc || ''}（失败占用已清理，可关闭告警）`;
+      a.updatedAt = now;
+    }
   }
 }
 
@@ -201,6 +209,10 @@ export function activateDemand(state: V3State, payload: { demandId: string }, ct
     startDate: d.startDate, endDate: d.endDate, status: 'active', allowBorrow: grant.allowBorrow, demandId: d.id,
     version: 1, createdAt: state.clock, updatedAt: state.clock,
   };
+  if (grant.mode === 'shared') {
+    grant.mode = 'guarantee';
+    grant.fallbackMode = 'shared';
+  }
   state.guarantees.push(guarantee);
   d.guaranteeId = guarantee.id;
   d.status = 'active';
@@ -302,8 +314,11 @@ export function createGuarantee(state: V3State, payload: { appId: string; servic
     demandId: null, version: 1, createdAt: state.clock, updatedAt: state.clock,
   };
   state.guarantees.push(g);
+  const wasShared = grant.mode === 'shared';
   grant.mode = 'guarantee';
-  pushAudit(state, ctx, { action: 'guarantee.create', actionLabel: '开通保障', objectType: 'guarantee', objectId: g.id, objectName: `${app.id} · ${svc.id} 保障`, after: { input: g.input, output: g.output, dailyStart, dailyEnd, startDate, endDate: g.endDate, status: 'active' } });
+  if (wasShared) grant.fallbackMode = 'shared';
+  grant.updatedAt = state.clock;
+  pushAudit(state, ctx, { action: 'guarantee.create', actionLabel: '开通保障', objectType: 'guarantee', objectId: g.id, objectName: `${app.id} · ${svc.id} 保障`, after: { input: g.input, output: g.output, dailyStart, dailyEnd, startDate, endDate: g.endDate, status: 'active', grantMode: grant.mode, fallbackMode: grant.fallbackMode || null } });
   return ok(g);
 }
 
@@ -425,17 +440,18 @@ export function createLine(state: V3State, payload: {
   const id = nextId(state, 'line', 'L', 2);
   const name = (payload.name || '').trim() || id;
   const baseline = v.baseline!;
+  const storedAssignments = v.assignments!.map((a) => ({ ...a }));
   const line: LineRecord = {
     id, name, modelId: recipe.modelId, versionId: recipe.versionId,
     recipeId: recipe.id, recipeVersion: recipe.version, baselineId: baseline.id,
     baselineSnapshot: { code: baseline.code, version: baseline.recipeVersion, inputThroughput: baseline.inputThroughput, hitRatePct: baseline.hitRatePct, outputThroughput: baseline.outputThroughput },
-    clusterId: payload.clusterId, topology, status: 'draft', assignments: [],
+    clusterId: payload.clusterId, topology, status: 'draft', assignments: storedAssignments,
     serviceId: null, standardInput: 0, standardOutput: 0, endpoints: [],
     createdAt: state.clock, deployedAt: null, stoppedAt: null, offlineAt: null, pendingScale: null, failure: null,
-    scaleHistory: [{ at: state.clock, action: '创建产线草稿', nodeIds: [], detail: `模型 ${recipe.modelId} ${recipe.versionId} · 配方 ${recipe.id} · 基线 ${baseline.code}` }],
+    scaleHistory: [{ at: state.clock, action: payload.autoDeploy === false ? '创建产线草稿（已选节点）' : '创建产线草稿', nodeIds: storedAssignments.map((a) => a.nodeId), detail: `模型 ${recipe.modelId} ${recipe.versionId} · 配方 ${recipe.id} · 基线 ${baseline.code}` }],
   };
   state.lines.push(line);
-  pushAudit(state, ctx, { action: 'line.create', actionLabel: '创建生产线', objectType: 'line', objectId: line.id, objectName: line.name, after: { recipeId: recipe.id, clusterId: payload.clusterId, topology, status: 'draft' } });
+  pushAudit(state, ctx, { action: 'line.create', actionLabel: '创建生产线', objectType: 'line', objectId: line.id, objectName: line.name, after: { recipeId: recipe.id, clusterId: payload.clusterId, topology, status: 'draft', assignments: storedAssignments.map((a) => ({ nodeId: a.nodeId, role: a.role })) } });
   if (payload.autoDeploy === false) return ok({ line, task: null });
   const dep = deployInternal(state, line, v.assignments!, ctx);
   if (!dep.ok) return dep as ActionResult<{ line: LineRecord; task: TaskRecord | null; warning?: string }>;
@@ -535,16 +551,26 @@ export function cleanupFailedDeployment(state: V3State, payload: { lineId: strin
     for (const nid of line.pendingScale.nodeIds) { closeActiveOccupancy(state, nid, now); released.push(nid); }
     const task = state.tasks.find((t) => t.id === line.pendingScale!.taskId);
     if (task) task.steps = task.steps.map((s) => s.status === 'failed' ? { ...s, note: (s.note || '') + '（已清理占用）' } : s);
+    recoverTaskAlert(state, line.pendingScale.taskId, now);
     line.pendingScale = null;
   }
   if (line.failure) {
-    for (const nid of line.failure.addedNodeIds) { closeActiveOccupancy(state, nid, now); if (!released.includes(nid)) released.push(nid); }
-    line.assignments = line.assignments.filter((a) => !line.failure!.addedNodeIds.includes(a.nodeId));
+    const failInfo = line.failure;
+    for (const nid of failInfo.addedNodeIds) { closeActiveOccupancy(state, nid, now); if (!released.includes(nid)) released.push(nid); }
+    recoverTaskAlert(state, failInfo.taskId, now);
     line.failure = null;
-    if (line.status === 'failed') line.status = line.assignments.length > 0 && line.deployedAt ? 'stopped' : 'draft';
-    const cap = line.deployedAt ? recomputeLineStandard(state, line) : { standardInput: 0, standardOutput: 0 };
-    line.standardInput = cap.standardInput; line.standardOutput = cap.standardOutput;
-    line.scaleHistory = [...(line.scaleHistory || []), { at: now, action: '清理失败占用', nodeIds: released, detail: '本次新增节点占用已释放（部署开始至清理期间照常计费）' }];
+    if (!line.deployedAt) {
+      // 初次部署失败：释放本次新增节点占用，但保留草稿所选节点分配，便于清理后直接重试部署。
+      line.status = 'draft';
+      line.standardInput = 0; line.standardOutput = 0;
+      line.scaleHistory = [...(line.scaleHistory || []), { at: now, action: '清理失败占用', nodeIds: released, detail: '本次新增节点占用已释放（部署开始至清理期间照常计费）；草稿节点分配保留，可关闭开关后重试部署' }];
+    } else {
+      line.assignments = line.assignments.filter((a) => !failInfo.addedNodeIds.includes(a.nodeId));
+      if (line.status === 'failed') line.status = line.assignments.length > 0 ? 'stopped' : 'draft';
+      const cap = recomputeLineStandard(state, line);
+      line.standardInput = cap.standardInput; line.standardOutput = cap.standardOutput;
+      line.scaleHistory = [...(line.scaleHistory || []), { at: now, action: '清理失败占用', nodeIds: released, detail: '本次新增节点占用已释放（部署开始至清理期间照常计费）' }];
+    }
   }
   const capNow = line.deployedAt ? recomputeLineStandard(state, line) : { standardInput: 0, standardOutput: 0 };
   pushAudit(state, ctx, { action: 'line.cleanup_failed', actionLabel: '清理失败占用', objectType: 'line', objectId: line.id, objectName: line.name, after: { releasedNodes: released, status: line.status, restoredInput: capNow.standardInput, restoredOutput: capNow.standardOutput } });
@@ -961,8 +987,9 @@ export function grantServiceAccess(state: V3State, payload: {
   const gid = `GR-${app.id}-${svc.id}`;
   let grantId = gid;
   if (state.grants.some((g) => g.id === gid)) {
-    state.seq.grant = (state.seq.grant || 0) + 1;
-    grantId = `${gid}-${state.seq.grant}`;
+    let suffix = state.seq.grant || 0;
+    do { suffix += 1; grantId = `${gid}-${suffix}`; } while (state.grants.some((g) => g.id === grantId));
+    state.seq.grant = suffix;
   }
   const grant: GrantRecord = {
     id: grantId, appId: app.id, serviceId: svc.id, mode: payload.guarantee ? 'guarantee' : mode,
@@ -1054,7 +1081,13 @@ export function setBorrowPolicy(state: V3State, payload: { grantId: string; allo
 export function issueApiKey(state: V3State, payload: { appId: string; name?: string }, ctx: ActionContext): ActionResult<AppRecord['keys'][number]> {
   const app = state.apps.find((a) => a.id === payload.appId);
   if (!app) return fail(`未找到业务应用 ${payload.appId}`, 'NOT_FOUND', { actionLabel: '发放 API Key', objectType: 'app', objectId: payload.appId });
-  const n = (state.seq.key || 0) + 1;
+  const allKeyIds = new Set(state.apps.flatMap((a) => a.keys.map((k) => k.id)));
+  let n = state.seq.key || 0;
+  for (const kid of allKeyIds) {
+    const m = /-(\d+)$/.exec(kid);
+    if (m) n = Math.max(n, Number(m[1]));
+  }
+  do { n += 1; } while (allKeyIds.has(`KEY-${app.id}-${n}`));
   state.seq.key = n;
   const tail = ((app.id.toLowerCase() + n + 'x' + (n * 7).toString(36)).slice(-2) + n + (n * 3).toString(36)).slice(-4).padStart(4, '0');
   const value = `tf-demo-${app.id.toLowerCase()}-${String(n).padStart(4, '0')}${(n * 31).toString(16).padStart(4, '0')}-${tail}`;

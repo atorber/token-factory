@@ -1,6 +1,7 @@
 import type { V3State } from './types';
 import { computeAlertImpact, computeLedger, lineFaultInfo, nodePoolInfo } from './selectors';
-import { DAY_MS, addMinutesIso, dayEndMs, parseMs, toShDay, toShIso } from './time';
+import { nextId } from './actions-utils';
+import { DAY_MS, addMinutesIso, dayEndMs, dayMinutes, dayStartMs, parseMs, toShDay, toShIso } from './time';
 
 /**
  * 由状态推导的自动维护（每次成功 action 与推进时钟后执行）：
@@ -11,12 +12,25 @@ import { DAY_MS, addMinutesIso, dayEndMs, parseMs, toShDay, toShIso } from './ti
 export function reconcileState(state: V3State): void {
   const nowMs = parseMs(state.clock);
 
-  // 1) 到期保障自动释放
+  // 1) 到期保障自动释放（含末日晚间时段：到达 endDate 当日 dailyEnd 即视为到期）
   for (const g of state.guarantees) {
     if (g.status !== 'active' && g.status !== 'pending') continue;
-    if (g.endDate && nowMs >= dayEndMs(g.endDate)) {
-      g.status = 'expired';
-      g.updatedAt = state.clock;
+    if (g.endDate) {
+      const endMs = g.allDay ? dayEndMs(g.endDate) : dayStartMs(g.endDate) + Math.min(1440, dayMinutes(g.dailyEnd)) * 60000;
+      if (nowMs >= endMs) {
+        g.status = 'expired';
+        g.updatedAt = state.clock;
+      }
+    }
+  }
+  // 1b) 共享授权升级为时段保障的授权：保障到期/释放后恢复共享模式（保留原授权）
+  for (const grant of state.grants) {
+    if (grant.status !== 'active' || grant.mode !== 'guarantee' || grant.fallbackMode !== 'shared') continue;
+    const stillCovered = state.guarantees.some((g) => g.grantId === grant.id && (g.status === 'active' || g.status === 'pending'));
+    if (!stillCovered) {
+      grant.mode = 'shared';
+      grant.fallbackMode = null;
+      grant.updatedAt = state.clock;
     }
   }
 
@@ -50,10 +64,8 @@ export function reconcileState(state: V3State): void {
     if (gapIn > 0 || gapOut > 0) {
       const desc = `服务 ${svc.callId} 当前窗口可用 ${Math.round(cur?.cInput ?? 0).toLocaleString('en-US')} / ${Math.round(cur?.cOutput ?? 0).toLocaleString('en-US')}，已保障 ${Math.round(cur?.lInput ?? 0).toLocaleString('en-US')} / ${Math.round(cur?.lOutput ?? 0).toLocaleString('en-US')}，缺口 ${Math.round(gapIn).toLocaleString('en-US')} / ${Math.round(gapOut).toLocaleString('en-US')} Token/s。`;
       if (!existing) {
-        const n = (state.seq.alert || 0) + 1;
-        state.seq.alert = n;
         state.alerts.push({
-          id: `AL-${String(n).padStart(3, '0')}`, code: 'GAP', dedupeKey: dedupe, level: 'critical', type: 'gap',
+          id: nextId(state, 'alert', 'AL-', 3), code: 'GAP', dedupeKey: dedupe, level: 'critical', type: 'gap',
           title: `保障缺口：${svc.displayName || svc.callId}`, desc, resourceType: 'service', resourceId: svc.id,
           status: 'open', createdAt: state.clock, recoveredAt: null, closedAt: null, updatedAt: state.clock,
           impact: { serviceId: svc.id, gapInput: gapIn, gapOutput: gapOut },
@@ -80,10 +92,8 @@ export function reconcileState(state: V3State): void {
     const existing = state.alerts.find((a) => a.dedupeKey === dedupe);
     if (remain <= 7 && remain >= 0) {
       if (!existing) {
-        const n = (state.seq.alert || 0) + 1;
-        state.seq.alert = n;
         state.alerts.push({
-          id: `AL-${String(n).padStart(3, '0')}`, code: 'LEASE', dedupeKey: dedupe, level: 'warning', type: 'lease',
+          id: nextId(state, 'alert', 'AL-', 3), code: 'LEASE', dedupeKey: dedupe, level: 'warning', type: 'lease',
           title: `租期临近：${node.name}`, desc: `节点 ${node.name} 租约将于 ${toShDay(parseMs(node.leaseEnd))} 到期，请提前续租或规划迁移。`,
           resourceType: 'node', resourceId: node.id, status: 'open', createdAt: state.clock, recoveredAt: null, closedAt: null,
           updatedAt: state.clock, impact: { note: '租期临近，请规划续租或迁移。' },
