@@ -430,13 +430,21 @@ func TestT11StreamingInterruptAndIdempotentReplay(t *testing.T) {
 
 	// (b) /v1 unified chain: streaming partial failure closes with an error frame
 	// and never [DONE]; idempotent replay does not double-bill.
-	gw, gwStore, rawKey := newM3Gateway(t, &mockM3Upstream{abortStream: true})
+	upstream := &mockM3Upstream{abortStream: true}
+	gw, gwStore, rawKey := newM3Gateway(t, upstream)
+	if err := gwStore.Mutate(func(state *store.State) error {
+		state.M3.SupplyBindings[0].LineIDs = []string{"line-a", "line-b"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/chat/completions", gw.HandleChatCompletions)
 
 	sreq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"sku-m3","messages":[{"role":"user","content":"stream please"}],"stream":true}`))
 	sreq.Header.Set("Content-Type", "application/json")
 	sreq.Header.Set("Authorization", "Bearer "+rawKey)
+	sreq.Header.Set("Idempotency-Key", "v21-partial-stream")
 	srec := httptest.NewRecorder()
 	mux.ServeHTTP(srec, sreq)
 	if srec.Code != http.StatusOK {
@@ -449,9 +457,28 @@ func TestT11StreamingInterruptAndIdempotentReplay(t *testing.T) {
 		t.Fatalf("partial stream must emit an error frame: %s", srec.Body.String())
 	}
 
+	if upstream.calls != 1 {
+		t.Fatalf("partial stream invoked %d upstream attempts with an alternate available", upstream.calls)
+	}
+	gwStore.ReadM3(func(state domain.M3State) {
+		if len(state.Attempts) != 1 || !state.Attempts[0].PartialDelivered || state.Attempts[0].Cost == "" {
+			t.Errorf("partial failure must retain exactly one costed attempt: %+v", state.Attempts)
+		}
+		if len(state.RouteDecisions) != 1 || len(state.RouteDecisions[0].AlternateGroups) != 1 {
+			t.Errorf("stream test requires an alternate candidate: %+v", state.RouteDecisions)
+		}
+	})
+
 	// Idempotent replay (non-stream): same Idempotency-Key → single charge.
 	reqBody := `{"model":"sku-m3","messages":[{"role":"user","content":"hello"}],"stream":false}`
-	for i := 0; i < 2; i++ {
+	for i, lineID := range []string{"line-a", "line-b"} {
+		if err := gwStore.Mutate(func(state *store.State) error {
+			state.M3.SupplyBindings[0].LineIDs = []string{lineID}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
 		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(reqBody))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+rawKey)

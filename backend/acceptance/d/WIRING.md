@@ -147,3 +147,10 @@ D 页面组件已在 `web/src/m1/ServiceBindingPages.tsx` 实现（浅色风格�
 4. **产线部署命令**（实际设备占用）沿用既有 M1-P 生命周期，D 只提供只读
    `/api/v2/line-placements/preview` 卡位预览，不改部署写路径。路由裁定：`/api/v2/placement-previews`
    归 C 物理分配（A-CONTRACTS §2.2），D 预览挂 `/line-placements/preview`。
+
+## 6. D2 续作证据
+
+- **V21-12**：`TestServingMixedLineScalePreheatFailurePreservesCertifiedCapacity` 通过生产 HTTP handler 创建、预热和投产混合线，再注入增量预热故障。持久层保留原修订、两副本、16 张卡和原核定快照。运行时恢复到原目标副本数。失败事件记录目标组、增量副本、卡数和任务 ID，重放只留一条事件。支持增量探测的适配器实现 `production.IncrementPreheatProber`。分离线已有 `TestSplitLine_DOnlyScale_KeepsP` 和 D 联合容量断言。失败事件尚未联动成本账本，分离线尚缺把 D 独立扩容、KV 约束和重新核定串起来的 HTTP 用例。
+- **V21-16／故障保供**：`TestDSurfaceHTTP` 使用持久化 D 集合，在真实 HTTP 回放入口验证禁用资格、复检失败、复检恢复和显式摘流。指定商品失去唯一绑定产线时拒绝，智能商品选另一条既有绑定产线并保留排除原因与策略版本。共享 M3 路由在筛选具体产线时检查 D 发布状态、权重、M1 端点健康及匹配稳定供给的最新资格。仅有不透明池 ID 的候选没有对应产线，仍需集成侧提供池内映射。合同授权模型集、推理请求预占释放、端点级真实尝试轨迹仍待验收。
+- **V21-17**：HTTP T11 覆盖有备用候选时流式部分交付后只调用一次上游并保留该尝试成本，以及绑定切到另一条产线后用同一键重放只记一笔费用。复跑 T12 批量恢复/权限与 D 重试护栏。真实跨集群部署、限流状态及带故障行的 HTTP 批量重试账本仍待验收。现有 `m3integ.ChainRowRunner` 将失败和成功尝试都写为 AttemptNo=1，需集成侧分配连续尝试号并验证失败成本。
+- **C/E 联动边界**：C 侧物理故障、退租及升级入口需发起 D 的资格禁用。D 的 `SupplyChanged` 提供稳定供给 ID 和新版本，E 可用既有 `CurrentEligibility` 在保供锁定时重验。容量缺口、供给替换及锁定释放由 C/E 联合流程验收。D 摘流读取最新资格，不改写已发布的绑定；复检通过仅恢复仍处于发布状态、权重为正且端点健康的候选。

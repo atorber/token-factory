@@ -13,11 +13,12 @@ import (
 // LineBehavior is the injectable failure profile of the mock runtime for one
 // line (M1-CONTRACTS §4.3, platform/m1.go comments).
 type LineBehavior struct {
-	PreheatFail     bool  // preheat stage reports failure (PreheatHealthy=false)
-	KVSaturated     bool  // split-line KV transfer is capped (bottleneck kv)
-	KVCapTps        int64 // the capped KV transfer throughput when KVSaturated
-	KVThroughputTps int64 // explicit KV throughput override (0 = unreported/uncapped)
-	DUnhealthy      bool  // d-group reports unhealthy independent of p-groups
+	PreheatFail          bool  // preheat stage reports failure (PreheatHealthy=false)
+	IncrementPreheatFail bool  // the new replicas fail warmup while the serving replicas stay healthy
+	KVSaturated          bool  // split-line KV transfer is capped (bottleneck kv)
+	KVCapTps             int64 // the capped KV transfer throughput when KVSaturated
+	KVThroughputTps      int64 // explicit KV throughput override (0 = unreported/uncapped)
+	DUnhealthy           bool  // d-group reports unhealthy independent of p-groups
 }
 
 // Task is a mock runtime task record, kept so QA/integration can observe the
@@ -100,6 +101,11 @@ func (m *MockRuntime) PreheatHealthy(lineID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return !m.behaviors[lineID].PreheatFail
+}
+
+// IncrementPreheatHealthy reports on the just-added replicas of a serving group.
+func (m *MockRuntime) IncrementPreheatHealthy(lineID, _ string) bool {
+	return !m.Behavior(lineID).IncrementPreheatFail
 }
 
 func (m *MockRuntime) newTask(op, lineID, groupID string) (string, Task) {

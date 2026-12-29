@@ -10,6 +10,12 @@ import (
 	"token-factory/internal/platform"
 )
 
+// IncrementPreheatProber lets runtime adapters validate new serving replicas
+// independently of the existing live instances.
+type IncrementPreheatProber interface {
+	IncrementPreheatHealthy(lineID, groupID string) bool
+}
+
 type scaleReq struct {
 	GroupIDs       []string `json:"groupIds"`
 	TargetReplicas int      `json:"targetReplicas"`
@@ -63,6 +69,9 @@ func (s *Service) handleScale(w http.ResponseWriter, r *http.Request) {
 			if rev == nil {
 				return badArg("产线无活动修订", traceID), nil
 			}
+			if line.Status == LineServing && line.Topology == "mixed" && len(req.GroupIDs) != 1 {
+				return badArg("运行中的混合线必须指定一个全量组", traceID), nil
+			}
 			type scaled struct {
 				GroupID  string `json:"groupId"`
 				Replicas int    `json:"replicas"`
@@ -81,10 +90,36 @@ func (s *Service) handleScale(w http.ResponseWriter, r *http.Request) {
 					changed = append(changed, scaled{GroupID: gid, Replicas: g.Replicas})
 					continue // 重发同目标不重复加卡/实例
 				}
+				runtimeScaled := false
 				if delta > 0 {
 					if !scaleAllocate(m1, g, delta) {
 						return badArg("交付批次卡数不足，无法扩到目标副本数", traceID), nil
 					}
+					if prober, ok := s.rt.(IncrementPreheatProber); ok && line.Status == LineServing && line.Topology == "mixed" {
+						var err error
+						taskID, err = s.rt.Scale(r.Context(), gid, req.TargetReplicas)
+						if err != nil {
+							return platform.Result{}, err
+						}
+						runtimeScaled = true
+						if !prober.IncrementPreheatHealthy(lineID, gid) {
+							if _, err := s.rt.Scale(context.WithoutCancel(r.Context()), gid, g.Replicas); err != nil {
+								return platform.Result{}, err
+							}
+							scaleFree(m1, g, delta)
+							bump(&line.Metadata, subject, now)
+							details := map[string]any{
+								"revisionId": rev.ID, "groupId": gid, "taskId": taskID,
+								"attemptedReplicas": delta, "cards": delta * g.CardsPerReplica, "reason": "预热失败",
+							}
+							emitEvent(tx, "LinePreheatFailed", lineID, line.Revision, now, traceID, details)
+							appendAudit(tx.Identity(), "line.scale", lineID, subject, req.Reason, traceID, now, nil, details)
+							return platform.Result{Status: http.StatusOK, Body: marshalBody(map[string]any{
+								"taskId": taskID, "lineId": lineID, "status": "preheat_failed",
+							})}, nil
+						}
+					}
+
 					for i := 0; i < delta; i++ {
 						m1.Instances = append(m1.Instances, domain.Instance{
 							Metadata:        metadataOf(auth.RandomID("instm"), domain.DefaultFactoryID, subject, now),
@@ -115,7 +150,9 @@ func (s *Service) handleScale(w http.ResponseWriter, r *http.Request) {
 					scaleFree(m1, g, remove)
 				}
 				bump(&g.Metadata, subject, now)
-				taskID, _ = s.rt.Scale(context.Background(), gid, req.TargetReplicas)
+				if !runtimeScaled {
+					taskID, _ = s.rt.Scale(context.Background(), gid, req.TargetReplicas)
+				}
 				changed = append(changed, scaled{GroupID: gid, Replicas: g.Replicas})
 				changedAny = true
 			}
