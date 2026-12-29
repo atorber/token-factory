@@ -2593,6 +2593,30 @@ function grpSafeLinked(_state: V4State, _lineId: string, _nodeId: string): boole
   return false;
 }
 
+function syncSeparatedRoles(draft: V4State, line: ProductionLine): void {
+  const recipe = draft.recipes.find((r) => r.id === line.recipeVersionId);
+  const ext = ensureProdExt(draft);
+  if (!ext.lineExt) ext.lineExt = {};
+  const le = ext.lineExt[line.id] || {};
+  if (recipe?.instanceSpec.topology !== '分离' && !le.roles) return;
+  const active = draft.instances.filter((i) => i.lineId === line.id && i.status !== '已停止');
+  const pScale = active.filter((i) => i.role === 'P' && i.status === '运行中').length;
+  const pPending = active.filter((i) => i.role === 'P' && (i.status === '预热中' || i.status === '部署中')).length;
+  const dScale = active.filter((i) => i.role === 'D' && i.status === '运行中').length;
+  const dPending = active.filter((i) => i.role === 'D' && (i.status === '预热中' || i.status === '部署中')).length;
+  le.topology = '分离';
+  le.roles = {
+    pScale,
+    pPending,
+    pTarget: pScale + pPending,
+    dScale,
+    dPending,
+    dTarget: dScale + dPending,
+    transportLimit: le.roles?.transportLimit,
+  };
+  ext.lineExt[line.id] = le;
+}
+
 function acceptPendingLine(draft: V4State, line: ProductionLine, reason: string): ProductionLine {
   const pending = line.pendingScale || 0;
   if (pending <= 0) throw new Error('没有待联验的新增规模');
@@ -2656,6 +2680,7 @@ function acceptPendingLine(draft: V4State, line: ProductionLine, reason: string)
   le.diagnostics = [...(le.diagnostics || []), { at: draft.clock, step: '预热/联验', status: '成功', message: `${reason}；已验收规模 ${line.scale} 台，有效产能 ${fmtVec(vScale(line.unitCapacity, line.scale))}` }];
   le.failureReason = undefined;
   ext.lineExt[line.id] = le;
+  syncSeparatedRoles(draft, line);
   return line;
 }
 
@@ -3226,6 +3251,7 @@ export const productionActions = {
         if (payload.autoAccept) {
           acceptPendingLine(draft, line, '建线自动预热并联验通过');
         }
+        syncSeparatedRoles(draft, line);
         if (payload.productLineId) {
           const pl = findProductLine(draft, payload.productLineId);
           if (pl) {
@@ -3309,6 +3335,7 @@ export const productionActions = {
         const le = ext.lineExt[line.id] || {};
         le.diagnostics = [...(le.diagnostics || []), { at: draft.clock, step: '扩容预热', status: '进行中', message: `新增 ${units} 台节点 ${targetNodes.map((n) => n.code).join('、')}，预热期间有效产能保持不变` }];
         ext.lineExt[line.id] = le;
+        syncSeparatedRoles(draft, line);
         return line;
       },
       {
@@ -3353,6 +3380,15 @@ export const productionActions = {
         }
         const pending = line.pendingScale || 0;
         if (pending <= 0) throw new Error('没有待联验的新增规模');
+        const sepExt = ensureProdExt(draft).lineExt?.[line.id];
+        if (sepExt?.roles?.transportLimit != null) {
+          const limit = sepExt.roles.transportLimit;
+          if (sepExt.roles.pTarget > limit || sepExt.roles.dTarget > limit) {
+            throw new Error(
+              `KV 传输瓶颈：目标规模（P ${sepExt.roles.pTarget} / D ${sepExt.roles.dTarget}）超过传输上限 ${limit} 单元；请先扩容传输或回收本次增量（原有实例不变）`,
+            );
+          }
+        }
         return acceptPendingLine(draft, line, line.scale > 0 ? '扩容联验通过' : '建线预热联验通过');
       },
       { action: '联验通过', objectType: 'productionLine', objectId: lineId, objectName: lineId, reason: '完成部署、预热与联合验证', after: '新增规模计入标准与有效产能' },
@@ -3403,6 +3439,7 @@ export const productionActions = {
         ext.lineExt[line.id] = le;
         if (!ext.failures) ext.failures = [];
         ext.failures.push({ at: draft.clock, lineId: line.id, reason: reason || '预热/联验不通过' });
+        syncSeparatedRoles(draft, line);
         return line;
       },
       { action: '回收预热增量', objectType: 'productionLine', objectId: lineId, reason: reason || '预热/联验失败', after: '仅回收本次新增占用并保留诊断' },
@@ -3704,6 +3741,34 @@ export const productionActions = {
         return points;
       },
       { action: '配置产线可行点', objectType: 'productionLine', objectId: lineId, reason: 'QA/演示：联合可行点约束', after: points ? `可行点 ${points.length} 个` : '恢复默认线性可行点' },
+    );
+  },
+
+  /** 测试/演示辅助：设置分离部署产线 KV 传输单元上限（用于 V4-07 仅扩 D 触发传输瓶颈与增量回收）。 */
+  setLineTransportLimit(lineId: string, limit: number | null): number | null {
+    return tx(
+      (draft) => {
+        const line = findLine(draft, lineId);
+        if (!line) throw new Error(`生产线不存在：${lineId}`);
+        if (limit !== null && (!Number.isFinite(limit) || limit < 0)) throw new Error('传输上限必须为非负数');
+        const ext = ensureProdExt(draft);
+        if (!ext.lineExt) ext.lineExt = {};
+        const le = ext.lineExt[line.id] || {};
+        le.topology = '分离';
+        le.roles = {
+          pScale: le.roles?.pScale || 0,
+          pPending: le.roles?.pPending || 0,
+          pTarget: le.roles?.pTarget || 0,
+          dScale: le.roles?.dScale || 0,
+          dPending: le.roles?.dPending || 0,
+          dTarget: le.roles?.dTarget || 0,
+          transportLimit: limit === null ? undefined : Math.trunc(limit),
+        };
+        ext.lineExt[line.id] = le;
+        syncSeparatedRoles(draft, line);
+        return limit === null ? null : Math.trunc(limit);
+      },
+      { action: '配置 KV 传输上限', objectType: 'productionLine', objectId: lineId, reason: '分离部署 KV 传输瓶颈约束', after: limit === null ? '清除上限' : `上限 ${Math.trunc(limit)} 单元` },
     );
   },
 

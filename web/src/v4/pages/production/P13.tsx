@@ -55,6 +55,7 @@ interface FormState {
   businessSecondsPerDay: string;
   peakFactor: string;
   hitRate: string;
+  supplyKey: string;
   qualityReq: string;
   note: string;
 }
@@ -84,6 +85,7 @@ function defaults(state: ReturnType<typeof usePageState>['state']): FormState {
     businessSecondsPerDay: '28800',
     peakFactor: '2',
     hitRate: '60',
+    supplyKey: '',
     qualityReq: '效果评测通过；BF16；上下文 32K',
     note: '',
   };
@@ -148,6 +150,7 @@ function formFromDemand(state: ReturnType<typeof usePageState>['state'], d: Dema
     businessSecondsPerDay: r.businessSecondsPerDay != null ? String(r.businessSecondsPerDay) : base.businessSecondsPerDay,
     peakFactor: r.peakFactor != null ? String(r.peakFactor) : base.peakFactor,
     hitRate: r.hitRate != null ? String(r.hitRate) : base.hitRate,
+    supplyKey: ext.supplyKey || '',
     qualityReq: d.qualityReq || base.qualityReq,
     note: d.note || '',
   };
@@ -278,6 +281,7 @@ export default function P13Page() {
       startTime: form.startTime,
       endTime: form.endTime,
       rawSpec,
+      supplyKey: form.supplyKey.trim() || undefined,
       qualityReq: form.qualityReq.trim() || undefined,
       note: form.note.trim() || undefined,
       draft: true,
@@ -301,6 +305,7 @@ export default function P13Page() {
       startTime: form.startTime,
       endTime: form.endTime,
       rawSpec,
+      supplyKey: form.supplyKey.trim() || undefined,
       qualityReq: form.qualityReq.trim() || undefined,
       note: form.note.trim() || undefined,
     };
@@ -314,6 +319,7 @@ export default function P13Page() {
             startTime: form.startTime,
             endTime: form.endTime,
             rawSpec,
+            supplyKey: form.supplyKey.trim() || undefined,
             qualityReq: form.qualityReq.trim() || undefined,
             note: form.note.trim() || undefined,
             reason: '按变更后净占用复核',
@@ -625,6 +631,7 @@ export default function P13Page() {
               {selected.effectiveSchedule ? <div className="v4-small">已确认日程：{selected.effectiveSchedule}</div> : null}
             </KV>
             <KV label="质量要求">{selected.demand.qualityReq || '—'}</KV>
+            <KV label="物理供给标识（去重）">{selected.ext.supplyKey || '—'}</KV>
             <KV label="保障生效日程 / 已满足">
               {selected.demand.status === '已确认'
                 ? `已满足：${formatVec(selected.demand.evaluated ?? selected.demand.requested)}；日程 ${selected.effectiveSchedule}（当前 ${selected.statusKey === '已到期' ? '已到期' : '已确认'}）`
@@ -903,6 +910,9 @@ export default function P13Page() {
             ) : null}
             <Field label="命中率 %（可选，0–100）" hint="命中是输入子集；保障输入仍按输入总量">
               <input className="v4-input" value={form.hitRate} onChange={(e) => setForm({ ...form, hitRate: e.target.value })} data-testid="p13-form-hitrate" />
+            </Field>
+            <Field label="物理供给标识（可选，用于端点去重）" hint="重复端点不可叠加新增保障产能">
+              <input className="v4-input" value={form.supplyKey} onChange={(e) => setForm({ ...form, supplyKey: e.target.value })} placeholder="如 ENDPOINT-A" data-testid="p13-form-supplykey" />
             </Field>
             <Field label="质量要求" className="span-2">
               <input className="v4-input" value={form.qualityReq} onChange={(e) => setForm({ ...form, qualityReq: e.target.value })} />

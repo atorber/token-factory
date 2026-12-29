@@ -100,15 +100,21 @@
 - 未 push；未删除 worktree（`git worktree list` 13 条不变）；`feat/v4-prod-sched` 未被改动/删除，已合并进 main（534405b）。
 - 工作区提交后干净。
 
-## 6. 未完成 / 限制项（如实汇总）
+## 6. 后续闭环与剩余 MVP 限制项（2026-12-30 更新）
 
-1. 实时可持续产能 R 未建模：台账/监控/分析按有效台账口径，R 统一显示「待评估」，实时风险缺口与有效台账缺口分列；不以未知作零推导。
-2. 分离部署 P/D 完整链路（跨实例 P/D 分离调度）未建模/未演示；P25 仅按角色拆解列示混合/分离说明。
-3. 共享产能选择器（`core.productLineCapacityAt`/`lineCapacityDetailAt`）仍读取生产线静态 `unitCapacity` 与故障整线/整节点损失口径，未接入 P09 配方标准基线生效窗口与 P18 逐卡降级；P09 预览按生效窗口独立计算，基础产能尚未联动。
-4. P18 单卡故障按最小完整单元降级与 15 分钟失联（心跳）与 ops 时钟长窗联验的持续心跳模拟未完成；种子 Agent 心跳为固定样本，领域准入 `eligibility`/`recipeDeploymentReasons` 尚未接入基础部署/扩产路径（现有 P11/P10 走生产线/产品线准入）。
-5. 成本租价变更无页面动作（租价只读）；租金异常仅核对展示。
-6. 多产品线历史日拆分、昨日/历史日分时桶缺失：历史日仅有整日汇总，不做分时回填；客户/产线级历史日缺测按缺测显示不补零（`history.daily` 仅工厂级）。
-7. 浏览器刷新后滚动位置恢复未做/未验（仅路由、场景、时钟、进度、故障、请求等状态恢复已验证）。
-8. 性能/真机 GPU/真实推理后端不在范围：全部为隔离 Mock 演示，无后端请求。
-9. 系统权限与审计共享契约缺口已修复并验证：`eff5b92` 已让共享 `tx` 校验当前演示角色存在有效账号（停用/降权后写拒绝）、写前捕获审计身份（避免改自身账号错配）、落盘前统一脱敏审计元数据；`3c091f5` 对齐 live 用量。`__v4SelfCheck()` 30/30 与 `qa/v4/system/browser.mjs` 已在最终 main 验证通过。保留限制：演示角色到账号为简化映射（同一角色默认取该工厂首个有效账号，不是真实登录/多用户会话）；系统 Track README 中关于共享契约缺口的历史记录未回改（以本报告与最终代码为准）。
-10. 跨场景/跨机型/跨配方分析比较仅给出口径提示，不做等效算力换算；P24/P28 等均为演示数据。
+### 已在本轮补齐并验证（提交 `8c45741` 及本次 Batch 2）
+- **P09 标准基线生效窗联动共享产能与台账/分析**：`core.ts` 新增 `lineBaselineAt` / `baselineMarkTimes`，`productLineLedger` 与 `ops.ts` `capacityIntegral` 均按基线生效/过期时点切窗，时间窗切换后 `productLineCapacityAt` 实时生效。
+- **最小完整单元单卡降级**：`core.ts` `nodeLossFraction` 按配方 `cardsPerNode` / `nodesPerInstance` 计算单卡故障折算损失，整机/跨机实例任一卡故障整机不可用。
+- **域准入与心跳过期联动 P11 建线/扩容**：`production.ts` 已接入 `computeSelectors.eligibility`（覆盖 Agent 15 分钟心跳过期、租期、健康卡数/显存、集群初始化状态、资源组角色）；修复 `P11.tsx` `expandLine` 透传 `role` 与 `P13.tsx` `goEntry` 支持 `confirm` 入口；修复多日每日需求窗口在台账中的跨日重叠计算。
+- **节点租价变更与历史分段计费**：`core.ts`（`nodePriceChanges` / `hourlyPriceAt` / `costForWindow` 切段）、`compute.ts`（`changeNodePrice` + `leaseSegments` 按价切段）与 `P02.tsx`（详情弹窗「修改租价」及「单价」列），禁止回溯改写历史时段。
+- **产品线全部关联产线失效告警**：`store.ts` `syncProductLineAvailabilityAlerts` 在已启用产品线全部关联产线失效时自动生成紧急 `R-GW-NO-TARGET` 告警，恢复任一产线后自动恢复，且单线故障不误触发。
+- **04 高级供需规则页面控件**：`P13.tsx` 增加 `supplyKey` 物理供给去重输入与展示；`P14.tsx` 全厂表支持点击切换产品线并增加「共享传输预算（04 规则）」配置控件；`P11.tsx` 成本 Tab 增加「联合可行点（04 规则 · 防拼峰）」配置控件。
+- **分离部署 P/D 角色同步与 KV 传输瓶颈上限**：`production.ts` 新增 `syncSeparatedRoles` 与 `setLineTransportLimit`，`validateLine` 对超出传输上限的 P/D 目标规模抛出瓶颈错误并支持 `rejectLinePending` 仅回收本次新增占用。
+- 新增定向脚本 `qa/v4/smoke-batch2.mjs`：**8/8 passed**；全量 8 套回归脚本（`smoke-foundation` 27/27、`__v4SelfCheck` 30/30、`verify-overview` 18/18、`monitoring-analytics` 60/60、`cc/smoke-domain` 31/31、`cc/smoke-ui` 52/52、`compute-models/browser` PASS、`system/browser` PASS、`acceptance-mainline` 57/57）全部通过。
+
+### 仍保留的 MVP 边界限制
+1. **实时可持续产能 `R` 未建模**：台账（P14）、产品线监控（P21）与分析页统一按有效台账口径 `E` 展示，`R` 与实时风险缺口显示「待评估」并分列（不以未知作零推导，且契约测试要求默认 `ops` 保持 `realtimeRiskGap === null`）。
+2. **预置场景仍为混合部署**：`ops` / `fresh` 种子产线未预置分离部署配方与自动续跳的心跳模拟器（可手动通过 `setLineTransportLimit` 与分离配方验证规则）。
+3. **历史日仅有工厂级整日汇总**：`history.daily` 不含分时桶与产线/客户级拆分，缺测诚实显示「—」不零填充；跨场景/跨机型/跨配方分析仅提示口径差异，不做等效算力换算。
+4. **纯前端隔离 Mock 与演示权限模型**：全部状态存于浏览器 `localStorage`（`tf-v4:*`），无后端 `/api`、无真机 GPU/SSH、无性能压测；演示角色映射为同工厂首个有效账号（非真实多用户登录）；未实现刷新后滚动条位置恢复。
+5. **共享权限与审计状态**：`eff5b92` 已修复撤权/停用写拒绝、写前身份捕获与审计写入前脱敏（以本报告与最终代码为准）。

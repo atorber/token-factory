@@ -30,6 +30,7 @@ import {
   activeReservationsAt,
   addUsageAggregate,
   aggregateUsageAndHistory,
+  baselineMarkTimes,
   classifyNodeAt,
   cloneVec,
   costForWindow,
@@ -1744,6 +1745,12 @@ export function capacityIntegral(state: V4State, scope: CapacityScope, startIso:
     addMark(b.effectiveFrom);
     addMark(b.effectiveTo || undefined);
   });
+  const scopedLineIds = scope.lineId
+    ? [scope.lineId]
+    : scope.productLineId
+      ? state.lineBindings.filter((b) => b.productLineId === scope.productLineId).map((b) => b.productionLineId)
+      : state.productionLines.map((l) => l.id);
+  baselineMarkTimes(state, scopedLineIds).forEach((t) => addMark(t));
   const sorted = Array.from(marks).sort((a, b) => a - b);
   let standardSeconds = ZERO_VEC;
   let effectiveSeconds = ZERO_VEC;

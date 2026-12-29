@@ -518,6 +518,7 @@ export default function P11Page() {
               <div className="v4-muted v4-small">
                 计费窗口 {fmtClock(selected.cost.windowStart)} – {fmtClock(selected.cost.windowEnd)} · 卡时 {selected.cost.cardHours.toFixed(1)} · 节点小时租金 {formatMoney(selected.cost.hourlyRent)}
               </div>
+              <FeasiblePointsControl state={state} lineId={selected.line.id} writable={writable} />
             </div>
           ) : null}
         </div>
@@ -548,6 +549,92 @@ export default function P11Page() {
           navigate(withQuery('/production/lines', { line: lineId }));
         }}
       />
+    </div>
+  );
+}
+
+function FeasiblePointsControl({
+  state,
+  lineId,
+  writable,
+}: {
+  state: ReturnType<typeof usePageState>['state'];
+  lineId: string;
+  writable: boolean;
+}) {
+  const prodExt = (state.ext?.production || {}) as {
+    lineFeasiblePoints?: Record<string, Array<{ in: number; out: number }>>;
+  };
+  const custom = prodExt.lineFeasiblePoints?.[lineId] || null;
+  const [draftText, setDraftText] = useState(
+    custom ? custom.map((p) => `${p.in},${p.out}`).join('; ') : '',
+  );
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
+  const savePoints = () => {
+    const raw = draftText.trim();
+    if (!raw) {
+      productionActions.setLineFeasiblePoints(lineId, null);
+      setMsg({ tone: 'ok', text: '已恢复默认线性可行点（按单元数倍增）' });
+      return;
+    }
+    const pts: Array<{ in: number; out: number }> = [];
+    for (const part of raw.split(/[;；\n]+/)) {
+      const t = part.trim();
+      if (!t) continue;
+      const [iStr, oStr] = t.split(/[,，/]/).map((s) => s.trim());
+      const i = Number(iStr);
+      const o = Number(oStr);
+      if (!Number.isFinite(i) || !Number.isFinite(o) || i < 0 || o < 0 || i + o <= 0) {
+        setMsg({ tone: 'err', text: `无法解析可行点「${t}」，格式如 50000,6000; 30000,10000` });
+        return;
+      }
+      pts.push({ in: i, out: o });
+    }
+    productionActions.setLineFeasiblePoints(lineId, pts);
+    setMsg({ tone: 'ok', text: `已保存 ${pts.length} 个联合可行点（禁止跨点拼峰）` });
+  };
+
+  return (
+    <div className="v4-detail-panel" data-testid="p11-feasible-points">
+      <div className="v4-small" style={{ marginBottom: 6 }}>
+        <strong>联合可行点（04 规则 · 防拼峰）</strong>：
+        {custom && custom.length > 0
+          ? custom.map((p) => `(${p.in.toLocaleString('en-US')}, ${p.out.toLocaleString('en-US')})`).join(' / ')
+          : '默认按单节点标准产能线性倍增'}
+      </div>
+      {writable ? (
+        <div className="v4-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <input
+            className="v4-input"
+            style={{ flex: '1 1 240px', maxWidth: 420 }}
+            placeholder="输入,输出; 输入,输出（如 50000,6000; 30000,10000）"
+            value={draftText}
+            onChange={(e) => setDraftText(e.target.value)}
+            data-testid="p11-feasible-input"
+          />
+          <Btn size="sm" variant="primary" data-testid="p11-feasible-save" onClick={savePoints}>
+            保存可行点
+          </Btn>
+          <Btn
+            size="sm"
+            variant="ghost"
+            data-testid="p11-feasible-reset"
+            onClick={() => {
+              productionActions.setLineFeasiblePoints(lineId, null);
+              setDraftText('');
+              setMsg({ tone: 'ok', text: '已恢复默认线性可行点' });
+            }}
+          >
+            恢复默认
+          </Btn>
+        </div>
+      ) : null}
+      {msg ? (
+        <div className={msg.tone === 'ok' ? 'v4-ok-box' : 'v4-notice v4-notice-err'} style={{ padding: '4px 10px', marginTop: 6 }}>
+          {msg.text}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -462,7 +462,12 @@ export default function P14Page() {
                       </thead>
                       <tbody>
                         {plant.rows.map((r) => (
-                          <tr key={r.productLineId} className={r.productLineId === productLineId ? 'is-selected' : ''}>
+                          <tr
+                            key={r.productLineId}
+                            className={r.productLineId === productLineId ? 'is-selected' : ''}
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => setProductLineId(r.productLineId)}
+                          >
                             <td className="td-left"><strong>{r.code}</strong> {r.name}<div className="v4-muted v4-small">{r.windowLabel}</div></td>
                             <td><RiskBadge label={r.delivery} /></td>
                             <td className="num"><VecInline v={r.effective} /></td>
@@ -490,6 +495,12 @@ export default function P14Page() {
                   </div>
                 </Panel>
               ) : null}
+              <Panel
+                title="共享传输预算（04 规则）"
+                description="发现共享瓶颈但无预算依据时，标为「待依据」可暂停该产品线新增保障；按输入/输出上限 joint 扣减。"
+              >
+                <SharedBudgetControl state={state} productLineId={productLineId} writable={writable} />
+              </Panel>
             </>
           ) : null}
         </>
@@ -554,6 +565,111 @@ function SummaryCard({
         <span style={{ color }}>输出 <span className="v4-big-num" style={{ color }}>{formatInt(outputVal)}</span></span>
       </div>
       <div className="v4-muted v4-small" style={{ marginTop: 2 }}>{sub}</div>
+    </div>
+  );
+}
+
+function SharedBudgetControl({
+  state,
+  productLineId,
+  writable,
+}: {
+  state: ReturnType<typeof usePageState>['state'];
+  productLineId: string;
+  writable: boolean;
+}) {
+  const prodExt = (state.ext?.production || {}) as {
+    sharedBudget?: Record<string, { in: number; out: number } | null>;
+    sharedBudgetPending?: Record<string, boolean>;
+  };
+  const current = prodExt.sharedBudget?.[productLineId] || null;
+  const pending = Boolean(prodExt.sharedBudgetPending?.[productLineId]);
+  const [inVal, setInVal] = useState(current ? String(current.in) : '');
+  const [outVal, setOutVal] = useState(current ? String(current.out) : '');
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
+  const applyBudget = () => {
+    const i = Number(inVal);
+    const o = Number(outVal);
+    if (!Number.isFinite(i) || !Number.isFinite(o) || i < 0 || o < 0) {
+      setMsg({ tone: 'err', text: '输入/输出预算须为非负数字' });
+      return;
+    }
+    try {
+      productionActions.setSharedBudget(productLineId, { in: i, out: o });
+      setMsg({ tone: 'ok', text: `已设置共享传输预算：${formatInt(i)} / ${formatInt(o)} Token/s` });
+    } catch (e) {
+      setMsg({ tone: 'err', text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  return (
+    <div className="v4-stack" data-testid="p14-shared-budget">
+      <div className="v4-row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span className="v4-small">
+          当前状态：
+          {pending ? (
+            <strong>共享瓶颈待依据（暂停新增保障）</strong>
+          ) : current ? (
+            <strong>
+              已配置 <VecInline v={current} /> Token/s
+            </strong>
+          ) : (
+            <span className="v4-muted">未配置独立共享传输上限</span>
+          )}
+        </span>
+        {writable ? (
+          <>
+            <input
+              className="v4-input"
+              style={{ width: 120 }}
+              placeholder="输入 Token/s"
+              value={inVal}
+              onChange={(e) => setInVal(e.target.value)}
+              data-testid="p14-budget-in"
+            />
+            <input
+              className="v4-input"
+              style={{ width: 120 }}
+              placeholder="输出 Token/s"
+              value={outVal}
+              onChange={(e) => setOutVal(e.target.value)}
+              data-testid="p14-budget-out"
+            />
+            <Btn size="sm" variant="primary" data-testid="p14-budget-save" onClick={applyBudget}>
+              应用预算
+            </Btn>
+            <Btn
+              size="sm"
+              data-testid="p14-budget-pending"
+              onClick={() => {
+                productionActions.setSharedBudget(productLineId, { pending: true });
+                setMsg({ tone: 'ok', text: '已标记为「待依据」，暂停新增保障确认' });
+              }}
+            >
+              标为待依据
+            </Btn>
+            <Btn
+              size="sm"
+              variant="ghost"
+              data-testid="p14-budget-clear"
+              onClick={() => {
+                productionActions.setSharedBudget(productLineId, null);
+                setInVal('');
+                setOutVal('');
+                setMsg({ tone: 'ok', text: '已清除共享传输预算限制' });
+              }}
+            >
+              清除
+            </Btn>
+          </>
+        ) : null}
+      </div>
+      {msg ? (
+        <div className={msg.tone === 'ok' ? 'v4-ok-box' : 'v4-notice v4-notice-err'} style={{ padding: '4px 10px' }}>
+          {msg.text}
+        </div>
+      ) : null}
     </div>
   );
 }
