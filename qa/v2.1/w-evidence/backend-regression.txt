@@ -1,0 +1,69 @@
+# backend go build/vet/test
+cmd: cd backend && go build ./... && go vet ./... && go test ./...
+result: exit 0 (all packages ok)
+?   	token-factory/acceptance/browser/seed	[no test files]
+?   	token-factory/acceptance/qa/browserseed	[no test files]
+ok  	token-factory/acceptance/qa/fixtures	0.424s
+?   	token-factory/acceptance/qa/seed	[no test files]
+?   	token-factory/cmd/migrate	[no test files]
+?   	token-factory/cmd/perfprobe	[no test files]
+ok  	token-factory/cmd/server	0.983s
+ok  	token-factory/internal/accounts	1.704s
+ok  	token-factory/internal/analytics	1.848s
+ok  	token-factory/internal/api	4.426s
+?   	token-factory/internal/auth	[no test files]
+ok  	token-factory/internal/batch	2.695s
+ok  	token-factory/internal/billing	3.917s
+ok  	token-factory/internal/capacity	3.316s
+ok  	token-factory/internal/clusters	3.791s
+ok  	token-factory/internal/commerce	6.469s
+?   	token-factory/internal/compute	[no test files]
+ok  	token-factory/internal/costing	5.815s
+?   	token-factory/internal/domain	[no test files]
+ok  	token-factory/internal/fleet	4.856s
+ok  	token-factory/internal/gateway	5.016s
+ok  	token-factory/internal/identity	5.006s
+ok  	token-factory/internal/inventory	4.502s
+ok  	token-factory/internal/m3integ	6.283s
+ok  	token-factory/internal/metering	4.676s
+ok  	token-factory/internal/migration	4.715s
+ok  	token-factory/internal/planning	4.925s
+?   	token-factory/internal/platform	[no test files]
+ok  	token-factory/internal/pricing	4.578s
+ok  	token-factory/internal/production	4.591s
+ok  	token-factory/internal/quality	4.438s
+ok  	token-factory/internal/routing	4.462s
+ok  	token-factory/internal/routing/dstore	4.183s
+?   	token-factory/internal/sse	[no test files]
+ok  	token-factory/internal/store	18.255s
+ok  	token-factory/internal/supply	5.051s
+ok  	token-factory/internal/v21	4.821s
+?   	token-factory/internal/v21wizard	[no test files]
+?   	token-factory/internal/worker	[no test files]
+
+# b acceptance
+cmd: cd backend && go test -tags=b ./acceptance/b/...
+ok  	token-factory/acceptance/b	0.452s
+
+# m0-m5 regression
+cmd: cd backend && for t in m0 m1 m2 m3 m4 m5; do go test -tags=$t ./acceptance/$t/...; done
+=== m0 ===
+ok  	token-factory/acceptance/m0	19.180s
+=== m1 ===
+ok  	token-factory/acceptance/m1	16.069s
+=== m2 ===
+ok  	token-factory/acceptance/m2	24.978s
+=== m3 ===
+ok  	token-factory/acceptance/m3	50.190s
+=== m4 ===
+ok  	token-factory/acceptance/m4	26.979s
+=== m5 ===
+ok  	token-factory/acceptance/m5	4.989s
+
+# integration + v21qa
+cmd: cd backend && go test -tags=integration ./acceptance/integration/... && go test -tags=v21qa ./acceptance/qa/...
+ok  	token-factory/acceptance/integration	1.374s
+ok  	token-factory/acceptance/qa	6.132s
+?   	token-factory/acceptance/qa/browserseed	[no test files]
+ok  	token-factory/acceptance/qa/fixtures	0.434s
+?   	token-factory/acceptance/qa/seed	[no test files]

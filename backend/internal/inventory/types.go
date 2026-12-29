@@ -247,6 +247,20 @@ type BuildDraft struct {
 	// factoryId is also the draft's own identity key here: restorable by factoryId+draftId.
 	DeliveryID        string            `json:"deliveryId,omitempty"`
 	NodeIDs           []string          `json:"nodeIds,omitempty"`
+	DeviceIDs         []string          `json:"deviceIds,omitempty"`
+	ClusterID         string            `json:"clusterId,omitempty"`
+	GroupID           string            `json:"groupId,omitempty"`
+	RecipeID          string            `json:"recipeId,omitempty"`
+	BaselineID        string            `json:"baselineId,omitempty"`
+	LineID            string            `json:"lineId,omitempty"`
+	LineRevisionID    string            `json:"lineRevisionId,omitempty"`
+	PlacementID       string            `json:"placementId,omitempty"`
+	BindingID         string            `json:"bindingId,omitempty"`
+	ContractID        string            `json:"contractId,omitempty"`
+	ProductID         string            `json:"productId,omitempty"`
+	TraceID           string            `json:"traceId,omitempty"`
+	CompletedSteps    []string          `json:"completedSteps,omitempty"`
+	Progress          map[string]string `json:"progress,omitempty"`
 	VerifiedRevisions map[string]uint64 `json:"verifiedRevisions,omitempty"`
 	Revision          uint64            `json:"revision"`
 	CreatedAt         string            `json:"createdAt"`

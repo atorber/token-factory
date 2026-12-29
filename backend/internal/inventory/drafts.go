@@ -8,17 +8,55 @@ import (
 	"token-factory/internal/domain"
 )
 
-// ============ 首次投建向导前两步 (03-pages §4) ============
+// ============ 首次投建向导草稿 (03-pages §4 六步) ============
+
+// Wizard step markers (03-pages §4). Steps 3-6 persist only object references
+// and progress — never credentials.
+const (
+	StepTakeover = "takeover_env"
+	StepCluster  = "cluster_groups"
+	StepLine     = "model_line"
+	StepService  = "service_online"
+)
+
+// WizardSteps lists the six steps in order; drafts validate against it.
+var WizardSteps = []string{
+	StepCenterFactory, StepNodeDelivery, StepTakeover, StepCluster, StepLine, StepService,
+}
+
+// ValidStep reports whether step is one of the six wizard steps (empty = default).
+func ValidStep(step string) bool {
+	for _, s := range WizardSteps {
+		if s == step {
+			return true
+		}
+	}
+	return false
+}
 
 // DraftInput creates/updates a build draft. It carries only references to
 // already-created objects and the current step — never credentials.
 type DraftInput struct {
 	DraftID           string            `json:"draftId,omitempty"`
 	FactoryID         string            `json:"factoryId"`
-	Step              string            `json:"step"` // center_factory|node_delivery
+	Step              string            `json:"step"` // center_factory|node_delivery|takeover_env|cluster_groups|model_line|service_online
 	CenterID          string            `json:"centerId,omitempty"`
 	DeliveryID        string            `json:"deliveryId,omitempty"`
 	NodeIDs           []string          `json:"nodeIds,omitempty"`
+	DeviceIDs         []string          `json:"deviceIds,omitempty"`
+	ClusterID         string            `json:"clusterId,omitempty"`
+	GroupID           string            `json:"groupId,omitempty"`
+	RecipeID          string            `json:"recipeId,omitempty"`
+	BaselineID        string            `json:"baselineId,omitempty"`
+	LineID            string            `json:"lineId,omitempty"`
+	LineRevisionID    string            `json:"lineRevisionId,omitempty"`
+	PlacementID       string            `json:"placementId,omitempty"`
+	BindingID         string            `json:"bindingId,omitempty"`
+	ContractID        string            `json:"contractId,omitempty"`
+	ProductID         string            `json:"productId,omitempty"`
+	TraceID           string            `json:"traceId,omitempty"`
+	CompletedSteps    []string          `json:"completedSteps,omitempty"`
+	Progress          map[string]string `json:"progress,omitempty"`
 	VerifiedRevisions map[string]uint64 `json:"verifiedRevisions,omitempty"`
 	Reason            string            `json:"reason"`
 }
@@ -35,21 +73,41 @@ type DraftResume struct {
 var credentialKeys = []string{"credential", "password", "secret", "privatekey", "apikey", "accesskey", "token", "kubeconfig"}
 
 // ValidateDraftPayload rejects a raw draft JSON body that carries any
-// credential-shaped field (drafts must never store credentials).
+// credential-shaped field, at any nesting depth (drafts must never store
+// credentials or raw key material).
 func ValidateDraftPayload(raw []byte) error {
-	var m map[string]any
+	var m any
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return errInvalid(CodeInvalidArgument, "草稿载荷格式错误")
 	}
-	for k := range m {
-		n := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(k, "_", ""), "-", ""))
-		for _, c := range credentialKeys {
-			if strings.Contains(n, c) {
-				return errInvalid(CodeInvalidArgument, "投建草稿不得存储凭据字段")
+	if hasCredentialField(m) {
+		return errInvalid(CodeInvalidArgument, "投建草稿不得存储凭据字段")
+	}
+	return nil
+}
+
+func hasCredentialField(v any) bool {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, val := range t {
+			n := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(k, "_", ""), "-", ""))
+			for _, c := range credentialKeys {
+				if strings.Contains(n, c) {
+					return true
+				}
+			}
+			if hasCredentialField(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, it := range t {
+			if hasCredentialField(it) {
+				return true
 			}
 		}
 	}
-	return nil
+	return false
 }
 
 // CreateDraft creates a first-two-step draft keyed by factoryId+draftId.
@@ -65,6 +123,9 @@ func (s *Service) CreateDraft(ctx context.Context, op Operation, subject string,
 		}
 		if in.Step == "" {
 			in.Step = StepCenterFactory
+		}
+		if !ValidStep(in.Step) {
+			return Result{}, errInvalid(CodeInvalidArgument, "草稿步骤非法")
 		}
 		id := in.DraftID
 		if id == "" {
@@ -87,8 +148,12 @@ func (s *Service) CreateDraft(ctx context.Context, op Operation, subject string,
 		}
 		d := &BuildDraft{
 			ID: id, FactoryID: in.FactoryID, Step: in.Step, CenterID: in.CenterID,
-			DeliveryID: in.DeliveryID, NodeIDs: in.NodeIDs,
-			VerifiedRevisions: in.VerifiedRevisions,
+			DeliveryID: in.DeliveryID, NodeIDs: cloneStrings(in.NodeIDs), DeviceIDs: cloneStrings(in.DeviceIDs),
+			ClusterID: in.ClusterID, GroupID: in.GroupID, RecipeID: in.RecipeID, BaselineID: in.BaselineID,
+			LineID: in.LineID, LineRevisionID: in.LineRevisionID, PlacementID: in.PlacementID,
+			BindingID: in.BindingID, ContractID: in.ContractID, ProductID: in.ProductID, TraceID: in.TraceID,
+			CompletedSteps: cloneStrings(in.CompletedSteps), Progress: cloneMap(in.Progress),
+			VerifiedRevisions: cloneRevisions(in.VerifiedRevisions),
 			Revision:          1, CreatedAt: nowRFC3339(at), UpdatedAt: nowRFC3339(at), ActorID: subject,
 		}
 		st.Drafts = append(st.Drafts, d)
@@ -148,6 +213,9 @@ func (s *Service) UpdateDraft(ctx context.Context, op Operation, subject, factor
 		}
 		at := s.now()
 		if in.Step != "" {
+			if !ValidStep(in.Step) {
+				return Result{}, errInvalid(CodeInvalidArgument, "草稿步骤非法")
+			}
 			d.Step = in.Step
 		}
 		if in.CenterID != "" {
@@ -163,10 +231,34 @@ func (s *Service) UpdateDraft(ctx context.Context, op Operation, subject, factor
 			d.DeliveryID = in.DeliveryID
 		}
 		if in.NodeIDs != nil {
-			d.NodeIDs = in.NodeIDs
+			for _, nid := range in.NodeIDs {
+				if findNode(st, nid) == nil {
+					return Result{}, errNotFound("节点不存在: " + nid)
+				}
+			}
+			d.NodeIDs = cloneStrings(in.NodeIDs)
+		}
+		if in.DeviceIDs != nil {
+			d.DeviceIDs = cloneStrings(in.DeviceIDs)
+		}
+		for dst, src := range map[*string]string{
+			&d.ClusterID: in.ClusterID, &d.GroupID: in.GroupID, &d.RecipeID: in.RecipeID,
+			&d.BaselineID: in.BaselineID, &d.LineID: in.LineID, &d.LineRevisionID: in.LineRevisionID,
+			&d.PlacementID: in.PlacementID, &d.BindingID: in.BindingID, &d.ContractID: in.ContractID,
+			&d.ProductID: in.ProductID, &d.TraceID: in.TraceID,
+		} {
+			if src != "" {
+				*dst = src
+			}
+		}
+		if in.CompletedSteps != nil {
+			d.CompletedSteps = cloneStrings(in.CompletedSteps)
+		}
+		if in.Progress != nil {
+			d.Progress = cloneMap(in.Progress)
 		}
 		if in.VerifiedRevisions != nil {
-			d.VerifiedRevisions = in.VerifiedRevisions
+			d.VerifiedRevisions = cloneRevisions(in.VerifiedRevisions)
 		}
 		d.Revision++
 		d.UpdatedAt = nowRFC3339(at)
@@ -205,4 +297,59 @@ func currentRevision(st *State, id string) (uint64, bool) {
 		}
 	}
 	return 0, false
+}
+
+func cloneStrings(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	return append([]string(nil), in...)
+}
+
+func cloneMap(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func cloneRevisions(in map[string]uint64) map[string]uint64 {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]uint64, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// NodeForOnboarding returns the accepted inventory node plus its device ids for
+// the build wizard's takeover step (bridge reads the B-owned aggregate without
+// widening the ordinary read surface). It only returns nodes in the named factory.
+func (s *Service) NodeForOnboarding(nodeID, factoryID string) (Node, []string, bool) {
+	var out Node
+	var devIDs []string
+	found := false
+	s.store.Read(func(st *State) {
+		n := findNode(st, nodeID)
+		if n == nil || (factoryID != "" && n.FactoryID != factoryID) {
+			return
+		}
+		out = *n
+		found = true
+		for _, d := range st.Devices {
+			if d.NodeID == nodeID {
+				devIDs = append(devIDs, d.ID)
+			}
+		}
+	})
+	if !found {
+		return Node{}, nil, false
+	}
+	return out, devIDs, true
 }
