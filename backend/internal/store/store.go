@@ -60,8 +60,9 @@ type State struct {
 	// or upgraded on open. It is only written when the inventory module commits.
 	Inventory json.RawMessage `json:"inventory,omitempty"`
 
-	// ServiceBindings / SupplyEligibilities / LinePlacements are the V2.1
-	// phase-D aggregates (服务绑定 / 供给资格 / 产线选址). Like Inventory they are
+	// ServiceBindings / SupplyEligibilities / LinePlacements / AttemptAttributions
+	// are the V2.1 phase-D aggregates (服务绑定 / 供给资格 / 产线选址 / 尝试归属).
+	// Like Inventory they are
 	// opaque JSON blobs so the store package stays dependency-free of the
 	// routing/quality/production modules (whose internal tests import store,
 	// which would otherwise form an import cycle). Each owning module is solely
@@ -72,6 +73,7 @@ type State struct {
 	ServiceBindings     json.RawMessage `json:"serviceBindings,omitempty"`
 	SupplyEligibilities json.RawMessage `json:"supplyEligibilities,omitempty"`
 	LinePlacements      json.RawMessage `json:"linePlacements,omitempty"`
+	AttemptAttributions json.RawMessage `json:"attemptAttributions,omitempty"`
 
 	// Fleet / ClusterState are the V2.1 phase-C aggregate images (舰队接管 /
 	// 集群与资源组与物理分配). Like Inventory and the D blobs they are opaque JSON

@@ -196,6 +196,9 @@ func run() (result error) {
 		Upstream: routing.NewMockUpstream(nil),
 		RoutingOptions: []routing.Option{
 			routing.WithBindingsStore(dstore.NewStoreCollection[v21.ServiceBinding](st, dstore.ServiceBindingsSlot)),
+			// V21-21 attempt provenance: durable append-only physical-attribution
+			// rows (store.DState.AttemptAttributions via dstore.AttemptsSlot).
+			routing.WithAttemptStore(dstore.NewStoreCollection[routing.AttemptAttribution](st, dstore.AttemptsSlot)),
 			// D-track binding → endpoint → lineRevision → placement closure (C3/DIFF-4):
 			// resolves the stable physical-allocation SupplyID (cluster:lineRevision)
 			// from the persisted line placement and the shared-bottleneck attribution
@@ -235,7 +238,10 @@ func run() (result error) {
 	}
 	invSvc := inventory.New(invStore,
 		inventory.IdentityAuthorizer{Authz: svc},
-		inventory.WithSubjectResolver(svc.SubjectFromRequest))
+		inventory.WithSubjectResolver(svc.SubjectFromRequest),
+		// V21-04 B substitute-machine evidence: resolve the authoritative offer +
+		// certified QA baseline from the M1 catalog (fail-closed when absent).
+		inventory.WithSubstituteEvidence(buildSubstituteEvidenceResolver(st)))
 
 	// Wire the inventory factory registry into the identity grant API so role
 	// grants can target a real (non-default) factory scope (D-B-01b). factory-default
@@ -271,7 +277,19 @@ func run() (result error) {
 	clusterSvc := clusters.New(clusterStore, clusters.NewMockCluster(),
 		clusters.WithAuthorizer(svc),
 		clusters.WithSubjectResolver(svc.SubjectFromRequest),
-		clusters.WithManagedProbe(fleetSvc))
+		clusters.WithManagedProbe(fleetSvc),
+		// V21-19/20 cross-module seams (WIRING.md §7.1): real adapters where the
+		// owning module exposes a Go-level seam (fleet operations/revoker, B
+		// inventory leases); clearly-marked stubs where it does not (D routing
+		// endpoints, E planning locks, B/E billing hook).
+		clusters.WithOperationProbe(fleetOperationProbe{svc: fleetSvc}),
+		clusters.WithAgentRevoker(fleetSvc),
+		clusters.WithLeaseProbe(inventoryLeaseProbe{svc: invSvc}),
+		clusters.WithLeaseFeeder(inventoryLeaseFeeder{svc: invSvc}),
+		clusters.WithHandoverAdapter(clusters.NewMockHandover()),
+		clusters.WithEndpointProbe(endpointProbeStub{}),
+		clusters.WithLockProbe(lockProbeStub{}),
+		clusters.WithBillingHook(billingHookStub{}))
 
 	// V21-25 build-wizard integration bridge: additive /api/v2/build-wizard/*
 	// routes closing the empty-store seams between B inventory, C fleet/clusters,
@@ -289,7 +307,7 @@ func run() (result error) {
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, fleetSvc.Register, clusterSvc.Register, wizardSvc.Register, srv.RegisterDiscountSubmit(svc))),
+		Handler:           svc.Wrap(srv.RoutesWith(svc.Register, supplySvc.Register, qualitySvc.Register, prodSvc.Register, capSvc.Register, commerceSvc.Register, planningSvc.Register, m3w.Register, billingSvc.Register, costingSvc.Register, analyticsSvc.Register, invSvc.Register, prodSvc.RegisterPlacements, qualitySvc.RegisterEligibility, m3w.Routing.RegisterServiceBindings, m3w.Routing.RegisterDispatch, fleetSvc.Register, clusterSvc.Register, wizardSvc.Register, srv.RegisterDiscountSubmit(svc))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 15 * time.Second,
 	}
@@ -358,23 +376,19 @@ func bottleneckBudgetsFromEnv() map[string]planning.BottleneckBudget {
 }
 
 // sharedBottleneckGroups derives the shared-bottleneck membership (which line
-// supplyIds share which bottleneck) from the persisted M1 capacity snapshots,
-// gated by the declared budgets: only a bottleneck id that has a declared ceiling
-// is jointly accounted (planning.WithBottleneckGroups ignores a group without a
-// ceiling). The snapshot Bottleneck field carries the shared-bottleneck
-// attribution for V2.1; the V2.0 stage markers (p/d/kv/mixed) only bind a supply
-// to a budget when the operator explicitly declares a ceiling with that exact id.
+// supplyIds share which bottleneck) from the persisted M1 capacity snapshots.
+// Every bottleneck shared by >= 2 distinct supplies is reported, whether or not a
+// ceiling is declared: planning.WithBottleneckGroups turns a shared group with a
+// declared ceiling into joint accounting and a shared group WITHOUT a ceiling into
+// missingBudgetOf — which fails new locks closed (anti-oversell) instead of
+// silently staying per-supply independent. A bottleneck bound to a single supply
+// stays per-supply independent. The snapshot Bottleneck field carries the
+// shared-bottleneck attribution for V2.1.
 func sharedBottleneckGroups(m1 domain.M1State, budgets map[string]planning.BottleneckBudget) []planning.BottleneckGroup {
-	if len(budgets) == 0 {
-		return nil
-	}
 	members := map[string]map[string]bool{}
 	var order []string
 	for _, snap := range m1.CapacitySnapshots {
 		if snap.Bottleneck == "" || snap.LineID == "" {
-			continue
-		}
-		if _, declared := budgets[snap.Bottleneck]; !declared {
 			continue
 		}
 		if members[snap.Bottleneck] == nil {
@@ -388,6 +402,9 @@ func sharedBottleneckGroups(m1 domain.M1State, budgets map[string]planning.Bottl
 		supplyIDs := make([]string, 0, len(members[id]))
 		for ln := range members[id] {
 			supplyIDs = append(supplyIDs, ln)
+		}
+		if len(supplyIDs) < 2 {
+			continue // 单一供给不构成共享瓶颈，仍按独立供给核算
 		}
 		sort.Strings(supplyIDs)
 		groups = append(groups, planning.BottleneckGroup{BottleneckID: id, SupplyIDs: supplyIDs})
@@ -447,4 +464,57 @@ func bottleneckForRevision(m1 domain.M1State, lineRevisionID string) string {
 		}
 	}
 	return ""
+}
+
+// buildSubstituteEvidenceResolver wires the B-track substitute-machine evidence
+// seam (V21-04 B) to the authoritative M1 offer catalog + certified QA baseline.
+// A substitute machine is only accepted when a certified QA baseline and a rated
+// offer exist for the requested machine; otherwise the substitute stays
+// trial/rejected (fail-closed, matching inventory.recomputeSubstitute).
+func buildSubstituteEvidenceResolver(st *store.Store) inventory.SubstituteEvidenceResolver {
+	return func(_ context.Context, _ inventory.NodeDelivery, machine string) (inventory.SubstituteEvidence, error) {
+		var m1 domain.M1State
+		st.ReadM1(func(s domain.M1State) { m1 = s })
+
+		qaVersion, certified := "", false
+		for _, b := range m1.Baselines {
+			if b.Status == "certified" && b.Evidence.Machine == machine {
+				certified = true
+				qaVersion = b.RecipeVersionID
+				if qaVersion == "" {
+					qaVersion = b.ID
+				}
+				break
+			}
+		}
+		if !certified || qaVersion == "" {
+			return inventory.SubstituteEvidence{}, errors.New("机器未通过当前配方认证基线")
+		}
+
+		offerID, rate, cards := "", "", 0
+		var availableAt time.Time
+		for _, o := range m1.Offers {
+			if o.Machine != machine {
+				continue
+			}
+			offerID = o.ExternalID
+			if offerID == "" {
+				offerID = o.Provider + "-" + o.ExternalID
+			}
+			rate, cards = o.Rate, o.Cards
+			if t, err := time.Parse(time.RFC3339, o.BillFrom); err == nil {
+				availableAt = t
+			}
+			break
+		}
+		if offerID == "" {
+			return inventory.SubstituteEvidence{}, errors.New("无替代机型供给报价")
+		}
+
+		return inventory.SubstituteEvidence{
+			OfferID: offerID, QAVersion: qaVersion, Certified: true,
+			CardsAvailable: cards, CertifiedCards: cards,
+			MonthlyCardRate: rate, AvailableAt: availableAt, LeadTimeDays: 0,
+		}, nil
+	}
 }

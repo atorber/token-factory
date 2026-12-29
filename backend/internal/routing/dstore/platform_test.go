@@ -30,7 +30,7 @@ func TestStoreCollectionDurableRoundTrip(t *testing.T) {
 
 	// Fresh store carries no auto-seeded D collections.
 	st.ReadD(func(ds store.DState) {
-		if len(ds.ServiceBindings) != 0 || len(ds.SupplyEligibilities) != 0 || len(ds.LinePlacements) != 0 {
+		if len(ds.ServiceBindings) != 0 || len(ds.SupplyEligibilities) != 0 || len(ds.LinePlacements) != 0 || len(ds.AttemptAttributions) != 0 {
 			t.Fatalf("fresh store must not auto-seed D collections: %+v", ds)
 		}
 	})
@@ -135,7 +135,7 @@ func TestStateWithoutDCollectionsReadsEmpty(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", ent.Name(), err)
 		}
-		for _, key := range []string{"serviceBindings", "supplyEligibilities", "linePlacements"} {
+		for _, key := range []string{"serviceBindings", "supplyEligibilities", "linePlacements", "attemptAttributions"} {
 			if bytesContains(raw, key) {
 				t.Fatalf("store artifact %s must not carry %q when no D commit happened", ent.Name(), key)
 			}
@@ -148,7 +148,7 @@ func TestStateWithoutDCollectionsReadsEmpty(t *testing.T) {
 	}
 	defer st2.Close()
 	st2.ReadD(func(ds store.DState) {
-		if len(ds.ServiceBindings) != 0 || len(ds.SupplyEligibilities) != 0 || len(ds.LinePlacements) != 0 {
+		if len(ds.ServiceBindings) != 0 || len(ds.SupplyEligibilities) != 0 || len(ds.LinePlacements) != 0 || len(ds.AttemptAttributions) != 0 {
 			t.Fatalf("state without D fields must read empty D collections: %+v", ds)
 		}
 	})

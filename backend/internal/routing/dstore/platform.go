@@ -41,7 +41,7 @@ type Slot struct {
 	set func(*store.DState, json.RawMessage)
 }
 
-// The three D collection slots. Exported so routing/quality/production (and the
+// The D collection slots. Exported so routing/quality/production (and the
 // integration wiring) can bind their collection to the right durable slice.
 var (
 	ServiceBindingsSlot = Slot{
@@ -55,6 +55,10 @@ var (
 	LinePlacementsSlot = Slot{
 		get: func(ds store.DState) json.RawMessage { return ds.LinePlacements },
 		set: func(ds *store.DState, raw json.RawMessage) { ds.LinePlacements = raw },
+	}
+	AttemptsSlot = Slot{
+		get: func(ds store.DState) json.RawMessage { return ds.AttemptAttributions },
+		set: func(ds *store.DState, raw json.RawMessage) { ds.AttemptAttributions = raw },
 	}
 )
 

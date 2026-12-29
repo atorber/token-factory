@@ -139,19 +139,39 @@ func TestAcceptance_SharedBottleneckReleaseFreesBudget(t *testing.T) {
 	e.mustReserve(t, "ln-y", "si-y1", 4)
 }
 
-// TestAcceptance_SharedBottleneckAbsentDeclarationStaysIndependent confirms the
-// documented safe default: without a BOTTLENECK_BUDGETS declaration the shared
-// bottleneck is NOT claimed — the two supplies stay per-supply independent.
-func TestAcceptance_SharedBottleneckAbsentDeclarationStaysIndependent(t *testing.T) {
+// TestAcceptance_SharedBottleneckAbsentDeclarationFailsClosed confirms the
+// anti-oversell default: a shared bottleneck (two supplies, same bottleneckId)
+// with NO declared BOTTLENECK_BUDGETS ceiling is not sellable — the two supplies
+// are reported unsellable and every new lock is refused with CAPACITY_CONFLICT
+// (fail-closed, with the missing bottleneckId detail) instead of silently staying
+// per-supply independent. A bottleneck with no shared membership stays per-supply
+// independent (asserted by the integration suite).
+func TestAcceptance_SharedBottleneckAbsentDeclarationFailsClosed(t *testing.T) {
 	e := newEnv(t, seedSharedBottleneck)
+	// Both supplies sharing kv-north are reported unsellable without a budget.
 	for _, p := range e.points("/api/v2/capacity/supply?windowStart=" + w0 + "&windowEnd=" + w1) {
-		if (p.LineID == "ln-x" || p.LineID == "ln-y") && p.BottleneckID != "" {
-			t.Fatalf("%s bottleneckBudgetId = %q, want empty (no budget declared)", p.LineID, p.BottleneckID)
+		if p.LineID != "ln-x" && p.LineID != "ln-y" {
+			continue
+		}
+		if p.SellableIn != 0 || p.SellableOut != 0 {
+			t.Fatalf("%s must be unsellable without a declared shared budget: %+v", p.LineID, p)
 		}
 	}
-	e.mustReserve(t, "ln-x", "si-x1", 7)
-	// Without the declaration Y alone still has room: per-supply independent.
-	e.mustReserve(t, "ln-y", "si-y1", 4)
+	// A new lock on either supply is refused fail-closed with the missing budget id.
+	err := e.mustErr(http.MethodPost, "/api/v2/reservations", qaPlanner,
+		http.StatusUnprocessableEntity, "CAPACITY_CONFLICT",
+		map[string]any{"contractId": "c-qa", "serviceItemId": "si-x1", "lineId": "ln-x",
+			"windowStart": w0, "windowEnd": w1, "inputTps": 7 * unitIn, "outputTps": 7 * unitOut, "reason": "QA 验收锁定"})
+	if err.Details["bottleneckId"] != "kv-north" {
+		t.Fatalf("missing-budget detail = %+v, want bottleneckId kv-north", err.Details)
+	}
+	e.mustErr(http.MethodPost, "/api/v2/reservations", qaPlanner,
+		http.StatusUnprocessableEntity, "CAPACITY_CONFLICT",
+		map[string]any{"contractId": "c-qa", "serviceItemId": "si-y1", "lineId": "ln-y",
+			"windowStart": w0, "windowEnd": w1, "inputTps": 4 * unitIn, "outputTps": 4 * unitOut, "reason": "QA 验收锁定"})
+	if n := e.reservationCount(); n != 0 {
+		t.Fatalf("after refused shared-bottleneck locks, reservations = %d, want 0", n)
+	}
 }
 
 // mustReserve locks n units on lineID and returns the reservation; the reason is
