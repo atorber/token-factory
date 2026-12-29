@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { PageProps } from '../../contract';
 import { fmtInt } from '../../format';
-import { useV3Store } from '../../mock';
+import { useV3Store, deptForAppId, deptOfGrant } from '../../mock';
 import { parseMs } from '../../mock/time';
-import type { AlertRecord } from '../../mock/types';
+import type { AlertRecord, V3State } from '../../mock/types';
 import { AlertBar, ConfirmDialog, Drawer, EmptyState, FilterBar, KeyValue, PageHeader, Tag } from '../../shell/ui';
 import { dateTime, DayFilter, matchesDay, objectLabel, objectPath, Select, Table } from './shared';
 
@@ -22,6 +22,32 @@ function alertStatus(alert: AlertRecord) {
   return alert.recoveredAt ? 'recovered' : alert.status;
 }
 
+/** 告警对象展示：旧 app 对象映射为部门，授权对象展示部门与服务，不暴露旧应用名。 */
+/** 列表/详情文本映射：旧应用名与 appId 统一按部门展示，旧入口措辞改为部门口径。 */
+function alertText(state: V3State, text?: string | null): string {
+  if (!text) return '—';
+  let out = text;
+  for (const app of state.apps) {
+    const dept = app.dept || deptForAppId(app.id, state.apps);
+    if (app.name) out = out.split(app.name).join(dept);
+  }
+  out = out.replace(/\b(A\d{2,})\b/g, (m) => deptForAppId(m, state.apps));
+  return out
+    .replace(/应用负责人/g, '部门负责人')
+    .replace(/业务应用|授权应用|应用授权|应用 Key/g, '部门')
+    .replace(/API Key/g, '调用凭证')
+    .replace(/应用/g, '部门');
+}
+
+function objectText(state: V3State, type: string, id: string): string {
+  if (type === 'app') return '已迁移部门 · ' + deptForAppId(id, state.apps);
+  if (type === 'grant') {
+    const g = state.grants.find((item) => item.id === id);
+    if (g) return '部门授权 · ' + deptOfGrant(g, state.apps) + (g.serviceId ? ' · ' + g.serviceId : '');
+  }
+  return objectLabel(type) + ' · ' + id;
+}
+
 export function AlertsPage(props: PageProps) {
   const { scenario, identityEpoch } = useV3Store();
   return <AlertsView key={scenario + ':' + identityEpoch + ':' + (props.query.get('id') || '')} {...props} />;
@@ -36,7 +62,7 @@ function AlertsView({ navigate, query }: PageProps) {
   const [selected, setSelected] = useState(query.get('id') || '');
   const alert = state.alerts.find((item) => item.id === selected || item.code === selected);
   const resources = new Map(state.alerts.map((item) => [
-    item.resourceType + ':' + item.resourceId, objectLabel(item.resourceType) + ' · ' + item.resourceId,
+    item.resourceType + ':' + item.resourceId, objectText(state, item.resourceType, item.resourceId),
   ]));
   const alerts = state.alerts.slice().reverse().sort((a, b) => parseMs(b.createdAt) - parseMs(a.createdAt)).filter((item) =>
     (!level || item.level === level) && (!resource || resource === item.resourceType + ':' + item.resourceId) &&
@@ -60,10 +86,10 @@ function AlertsView({ navigate, query }: PageProps) {
         {alerts.map((item) => {
           const current = alertStatus(item);
           return <tr key={item.id} data-testid="alert-row">
-            <td><button className="v3-btn sm" data-testid={item.code ? 'alert-' + item.code : undefined} onClick={() => setSelected(item.id)}>{item.title}</button>
+            <td><button className="v3-btn sm" data-testid={item.code ? 'alert-' + item.code : undefined} onClick={() => setSelected(item.id)}>{alertText(state, item.title)}</button>
               <div className="v3-help">{item.id}</div></td>
             <td><Tag tone={levelTones[item.level]} dot>{levels[item.level]}</Tag></td>
-            <td>{types[item.type]}</td><td>{objectLabel(item.resourceType)} · {item.resourceId}</td>
+            <td>{types[item.type]}</td><td>{objectText(state, item.resourceType, item.resourceId)}</td>
             <td>{dateTime(item.createdAt)}</td><td><Tag tone={statusTones[current]}>{statuses[current]}</Tag></td>
           </tr>;
         })}
@@ -125,15 +151,15 @@ function AlertDetail({ alert, navigate, onClose }: { alert: AlertRecord; navigat
   }
 
   return <>
-    <Drawer open title={alert.title} subtitle={alert.id + (alert.code ? ' · ' + alert.code : '')}
+    <Drawer open title={alertText(state, alert.title)} subtitle={alert.id + (alert.code ? ' · ' + alert.code : '')}
       onClose={() => confirm ? setConfirm(false) : onClose()}>
       <div className="v3-btn-row"><Tag tone={levelTones[alert.level]}>{levels[alert.level]}</Tag>
         <Tag tone={statusTones[status]}>{statuses[status]}</Tag></div>
-      <p>{alert.desc}</p>
+      <p>{alertText(state, alert.desc)}</p>
       {status === 'ack' && <AlertBar tone="warn">告警已确认，风险仍在。请处理故障并复检。</AlertBar>}
       {message && <div role="status"><AlertBar tone={message.tone}>{message.text}</AlertBar></div>}
       <KeyValue items={[
-        { label: '告警对象', value: objectLabel(alert.resourceType) + ' · ' + alert.resourceId },
+        { label: '告警对象', value: objectText(state, alert.resourceType, alert.resourceId) },
         { label: '发生时间', value: dateTime(alert.createdAt) },
         { label: '确认时间', value: dateTime(alert.ackedAt) },
         { label: '确认人', value: alert.ackedBy || '—' },
@@ -144,12 +170,9 @@ function AlertDetail({ alert, navigate, onClose }: { alert: AlertRecord; navigat
       <KeyValue cols={1} items={[
         { label: '受影响服务', value: service ? service.id + ' · ' + service.displayName : impact.serviceId || '—' },
         { label: '当前保障缺口（输入 / 输出 Token/s）', value: impact.serviceId ? fmtInt(impact.gapInput) + ' / ' + fmtInt(impact.gapOutput) : '—' },
-        { label: '受影响应用', value: [...new Set(impact.affectedAppIds)].map((id) => {
-          const app = state.apps.find((item) => item.id === id);
-          return app ? app.name + '（' + id + '）' : id;
-        }).join('、') || '—' },
+        { label: '受影响部门', value: [...new Set(impact.affectedDepts)].join('、') || '—' },
       ]} />
-      {impact.note && <p className="v3-muted">{impact.note}</p>}
+      {impact.note && <p className="v3-muted">{alertText(state, impact.note)}</p>}
       {alert.taskId && <>
         <h3>关联任务</h3>
         <KeyValue cols={1} items={[
@@ -181,6 +204,6 @@ function AlertDetail({ alert, navigate, onClose }: { alert: AlertRecord; navigat
         const result = actions.closeAlert({ alertId: alert.id });
         setConfirm(false);
         setMessage({ tone: result.ok ? 'ok' : 'err', text: result.ok ? '告警已关闭。' : result.error || '关闭失败' });
-      }}>{alert.title}</ConfirmDialog>
+      }}>{alertText(state, alert.title)}</ConfirmDialog>
   </>;
 }

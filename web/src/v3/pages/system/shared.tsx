@@ -4,8 +4,8 @@ import { formatShDate, formatShDateTime } from '../../mock/time';
 export const objectLabels: Record<string, string> = {
   factory: '工厂', center: '算力中心', node: '节点', cluster: '计算集群', group: '资源组',
   model: '模型', recipe: '生产配方', baseline: 'QA 基线', demand: '生产需求',
-  line: '生产线', service: '模型服务', app: '业务应用', request: '请求',
-  grant: '应用授权', guarantee: '保障记录', user: '用户', alert: '告警',
+  line: '生产线', service: '模型服务', app: '已迁移部门', request: '请求',
+  grant: '部门授权', guarantee: '保障记录', user: '用户', alert: '告警',
   clock: '模拟时钟', fault: '演示故障', config: '演示配置', guide: '演示导览', cost: '成本',
 };
 
@@ -13,7 +13,7 @@ const objectRoutes: Record<string, string> = {
   factory: '/system/factory', center: '/compute/centers', node: '/compute/pool',
   cluster: '/compute/clusters', group: '/compute/groups', model: '/models/repository',
   recipe: '/models/recipes', baseline: '/models/baselines', demand: '/planning/demands',
-  line: '/production-line/lines', service: '/services/bindings', app: '/services/apps',
+  line: '/production-line/lines', service: '/services/bindings',
   request: '/services/requests', user: '/system/users', alert: '/system/alerts',
   cost: '/analytics/cost',
 };
