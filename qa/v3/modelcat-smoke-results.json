@@ -1,0 +1,284 @@
+{
+  "at": "2026-12-29T10:55:06.968Z",
+  "base": "http://127.0.0.1:18290",
+  "total": 52,
+  "passed": 52,
+  "failed": 0,
+  "selfcheck": {
+    "pass": true,
+    "total": 262,
+    "failed": 0
+  },
+  "results": [
+    {
+      "name": "0.1 /models/repository 直达：无登录、无白屏（P06 已渲染）",
+      "ok": true,
+      "detail": "/models/repository"
+    },
+    {
+      "name": "0.2 主按钮为「新增模型」，无「新增文本模型」",
+      "ok": true,
+      "detail": "新增模型"
+    },
+    {
+      "name": "0.3 页面文本无“文本模型/登记文本”等文本限定（“文本生成类模型”保留）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "0.4 页面无可见 P06/P07 内部编号",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "0.5 window.__v3SelfCheck() 262/262 PASS",
+      "ok": true,
+      "detail": "{\"pass\":true,\"total\":262,\"failed\":0}"
+    },
+    {
+      "name": "0.6 新增模型弹窗标题为「新增模型」",
+      "ok": true,
+      "detail": "新增模型"
+    },
+    {
+      "name": "1.1 类别下拉 8 项且顺序/文案正确（文本生成→其他）",
+      "ok": true,
+      "detail": "[[\"text_generation\",\"文本生成\"],[\"image_generation\",\"图像生成\"],[\"video_generation\",\"视频生成\"],[\"speech_synthesis\",\"语音合成\"],[\"speech_recognition\",\"语音识别\"],[\"embedding\",\"向量嵌入\"],[\"rerank\",\"重排序\"],[\"other\",\"其他\"]]"
+    },
+    {
+      "name": "1.2 类别必填：不选类别不能提交并提示「请选择模型类别」",
+      "ok": true,
+      "detail": "请选择模型类别 (3→3)"
+    },
+    {
+      "name": "2.1 选择文本生成后最大上下文字段可见",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "2.2 最大上下文非法（空/0/-1）均被拒并报错",
+      "ok": true,
+      "detail": "[\"空:ok\",\"0:ok\",\"-1:ok\"]"
+    },
+    {
+      "name": "2.3 填合法上下文 8192 保存成功（category=text_generation, maxContext=8192）",
+      "ok": true,
+      "detail": "{\"id\":\"M04\",\"cat\":\"text_generation\",\"ctx\":8192}"
+    },
+    {
+      "name": "2.4 列表出现且类别=文本生成、上下文 8,192",
+      "ok": true,
+      "detail": "测试文本模型 · M04 文本生成 自定义 — 8,192 0 / 0 配方 0 · 产线 0 查看详情"
+    },
+    {
+      "name": "2.5 新增后详情显示类别「文本生成」与上下文 8,192 Token",
+      "ok": true,
+      "detail": "测试文本模型 M04 自定义 · — · 文本生成 · 上下文上限 8,192 Token 已新增模型 M04 测试文本模型，请继续录入权重版本并完成模拟校验。 模型 ID M04 名称 测试文本模型 模型类别 文本生成 提供方 自定义 参数量 — 最大上下文 8,192 Token 可用版本数 0 / 0 说明 — 权重版本 手工录入版本号、权重地址、格式"
+    },
+    {
+      "name": "2.6 文本模型录入并校验版本 V1（可用）",
+      "ok": true,
+      "detail": "ver=valid"
+    },
+    {
+      "name": "2.7 筛选「文本生成」包含新文本模型",
+      "ok": true,
+      "detail": "[\"M01\",\"M02\",\"M03\",\"M04\"]"
+    },
+    {
+      "name": "2.8 其他类别（图像生成）不含文本模型",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "3.1 选择视频生成后最大上下文字段隐藏/不适用",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "3.2 不填上下文可保存成功（category=video_generation, maxContext=0）",
+      "ok": true,
+      "detail": "{\"id\":\"M05\",\"cat\":\"video_generation\",\"ctx\":0}"
+    },
+    {
+      "name": "3.3 详情显示类别「视频生成」、上下文不适用与范围提示",
+      "ok": true,
+      "detail": "测试视频模型 M05 测试提供方 · — · 视频生成 · 上下文不适用 已新增模型 M05 测试视频模型，请继续录入权重版本并完成模拟校验。 模型 ID M05 名称 测试视频模型 模型类别 视频生成 提供方 测试提供方 参数量 — 最大上下文 不适用 可用版本数 0 / 0 说明 — 当前仅支持登记与权重版本管理；生产配方、QA 与在线推理投产仅支持文本生成类模型。当前类别「视频生成」。 权重版本 手工录入版本号、权重地址、格式、大"
+    },
+    {
+      "name": "3.4 视频模型可录入并校验权重版本（仅版本管理）",
+      "ok": true,
+      "detail": "[1,\"valid\"]"
+    },
+    {
+      "name": "3.5 非文本模型「创建配方」入口禁用并说明范围（仅文本生成类模型支持…）",
+      "ok": true,
+      "detail": "true :: 仅文本生成类模型支持生产配方、QA 与在线推理投产；当前类别「视频生成」仅支持登记与权重版本管理；该类别不可创建配方、不跳转生产配方。"
+    },
+    {
+      "name": "3.6 列表/详情显示视频生成及「仅登记与权重版本管理」范围提示",
+      "ok": true,
+      "detail": "测试视频模型 · M05 视频生成 仅登记与权重版本管理 测试提供方 — — 1 / 1 配方 0 · 产线 0 查看详情"
+    },
+    {
+      "name": "3.7 筛选「视频生成」只显示视频模型",
+      "ok": true,
+      "detail": "[\"model-row-M05\"]"
+    },
+    {
+      "name": "3.8 筛选「文本生成」不含视频模型",
+      "ok": true,
+      "detail": "[\"model-row-M01\",\"model-row-M02\",\"model-row-M03\",\"model-row-M04\"]"
+    },
+    {
+      "name": "4.0 P07 直达无 P06/P07 可见编号",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "4.1 新建配方模型下拉仅列文本生成模型（含 M01/M02/M03/新文本模型，不含视频模型）",
+      "ok": true,
+      "detail": "[[\"\",\"请选择模型\"],[\"M01\",\"M01 · Qwen3-32B（上限 32,768）\"],[\"M02\",\"M02 · DeepSeek-V3（上限 65,536）\"],[\"M03\",\"M03 · Qwen3-8B（上限 32,768）\"],[\"M04\",\"M04 · 测试文本模型（上限 8,192）\"]]"
+    },
+    {
+      "name": "4.2 新建配方说明仅文本生成类模型可进入",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "4.3 新建配方无法选中视频模型（值保持文本模型/提示范围）",
+      "ok": true,
+      "detail": " :: "
+    },
+    {
+      "name": "4.4 复制模板模型下拉仅列文本生成模型，视频模型不在可选列表",
+      "ok": true,
+      "detail": "[[\"\",\"请选择模型\"],[\"M01\",\"M01 · Qwen3-32B\"],[\"M02\",\"M02 · DeepSeek-V3\"],[\"M03\",\"M03 · Qwen3-8B\"],[\"M04\",\"M04 · 测试文本模型\"]]"
+    },
+    {
+      "name": "4.5 带非文本模型深链参数被拒且原因可读（含“仅文本生成/仅支持登记”）",
+      "ok": true,
+      "detail": "true :: 仅文本生成类模型支持生产配方、QA 与在线推理投产；当前类别「视频生成」仅支持登记与权重版本管理"
+    },
+    {
+      "name": "4.6 createRecipe({modelId: video}) 被拒且原因可读（MODEL_SCOPE，含仅文本生成）",
+      "ok": true,
+      "detail": "MODEL_SCOPE 仅文本生成类模型支持生产配方、QA 与在线推理投产；当前类别「视频生成」仅支持登记与权重版本管理"
+    },
+    {
+      "name": "4.7 createRecipeFromTemplate({modelId: video}) 被拒且原因可读",
+      "ok": true,
+      "detail": "仅文本生成类模型支持生产配方、QA 与在线推理投产；当前类别「视频生成」仅支持登记与权重版本管理"
+    },
+    {
+      "name": "4.8 copyRecipe({modelId: video}) 被拒且原因可读",
+      "ok": true,
+      "detail": "仅文本生成类模型支持生产配方、QA 与在线推理投产；当前类别「视频生成」仅支持登记与权重版本管理"
+    },
+    {
+      "name": "4.9 既有配方 R01 正常打开",
+      "ok": true,
+      "detail": "Qwen3-32B H800 混合 v1 预置 R01 · v1 · M01 Qwen3-32B · V1 · NVIDIA H800 / 推理框架 vLLM 0.7.2 / CUDA 12.4 / PD 混合 配方已发布（有效基线 QA-"
+    },
+    {
+      "name": "4.10 既有配方 R02 正常打开",
+      "ok": true,
+      "detail": "Qwen3-32B 910B 混合 v1 自定义 R02 · v1 · M01 Qwen3-32B · V1 · 昇腾 910B / 推理框架 MindIE 2.0.RC1 / CANN 8.0 / PD 混合 配方已发布（有效基线 QA-"
+    },
+    {
+      "name": "4.11 文本生成模型正常可建配方（草稿）",
+      "ok": true,
+      "detail": "{\"id\":\"R06\",\"m\":\"M04\"}"
+    },
+    {
+      "name": "4.12 新文本模型配方详情正常展示",
+      "ok": true,
+      "detail": "测试文本模型配方 自定义 R06 · v1 · M04 测试文本模型 · V1 · NVIDIA H800 / 推理框架 vLLM 0.7.2 / CUDA 12.4 / PD 混合 无有效基线，无法直接投产：需先在 P08 录入并发布该配方版本的 QA 基线。 当前草稿：可先提"
+    },
+    {
+      "name": "5.1 正常干净加载保留 ops 演示数据（模型 3/配方 5/请求>0/产线 3）",
+      "ok": true,
+      "detail": "{\"models\":3,\"recipes\":5,\"requests\":4,\"lines\":3}"
+    },
+    {
+      "name": "5.2 不回 seed/不重置：时钟 10:30、endpointFail、对象/请求/产线/镜像保留",
+      "ok": true,
+      "detail": "{\"v\":3,\"clock\":\"2027-01-02T10:30:00+08:00\",\"ep\":true,\"rec\":6,\"req\":5,\"img\":\"IV-01:enabled,IV-02:enabled\",\"lines\":3}"
+    },
+    {
+      "name": "5.3 models 全部自动补 category=text_generation（含 M99，保留 maxContext）",
+      "ok": true,
+      "detail": "[{\"id\":\"M01\",\"name\":\"Qwen3-32B\",\"category\":\"text_generation\",\"maxContext\":32768},{\"id\":\"M02\",\"name\":\"DeepSeek-V3\",\"category\":\"text_generation\",\"maxContext\":65536},{\"id\":\"M03\",\"name\":\"Qwen3-8B\",\"category\":\"text_generation\",\"maxContext\":32768},{\"id\":\"M99\",\"name\":\"旧自定义文本模型\",\"category\":\"text_generation\",\"maxContext\":4096}]"
+    },
+    {
+      "name": "5.4 迁移结果写回 localStorage（version=3，models 已带 category）",
+      "ok": true,
+      "detail": "v=3 models=M01:text_generation,M02:text_generation,M03:text_generation,M99:text_generation"
+    },
+    {
+      "name": "5.5 迁移后 P06 页面正常，旧自定义模型显示类别「文本生成」",
+      "ok": true,
+      "detail": "旧自定义文本模型 · M99 旧 v2 自定义模型（保留） 文本生成 旧提供方 7B 4,096 0 / 0 配方 0 · 产线 0 查看详情"
+    },
+    {
+      "name": "5.6 迁移后列表含 4 个模型（M01-M03+M99）无报错",
+      "ok": true,
+      "detail": "共 4 个模型"
+    },
+    {
+      "name": "5.7 再次刷新幂等（localStorage 不重写/不回退）",
+      "ok": true,
+      "detail": "35289/35289"
+    },
+    {
+      "name": "5.8 刷新后仍保留用户数据且类别稳定",
+      "ok": true,
+      "detail": "{\"v\":3,\"cats\":\"text_generation,text_generation,text_generation,text_generation\",\"r99\":true,\"req\":true}"
+    },
+    {
+      "name": "6.1 / → /overview 默认落地",
+      "ok": true,
+      "detail": "/overview"
+    },
+    {
+      "name": "6.2 /overview 数值不变：8 台/64 卡/3 条/2 个/86.4 亿/¥12,480/99.98%",
+      "ok": true,
+      "detail": "Token 工厂 生产总览 算力管理 模型管理 生产管理 服务管理 运营分析 系统管理 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 演示控制 综合操作员 生产总览 数据期间：2027-01-01 00:00 – 24:00（完整自然日） 数据截至：2027-01-01 24:00"
+    },
+    {
+      "name": "6.3 P22 推理镜像列表仍正常（IV-01/IV-02，vLLM 0.7.2）",
+      "ok": true,
+      "detail": "Token 工厂 生产总览 算力管理 模型管理 模型仓库 推理镜像 生产配方 QA 基线 生产管理 服务管理 运营分析 系统管理 收起侧边栏 杭州一厂 模拟数据 搜索 ⌘K 演示控制 综合操作员 推理"
+    },
+    {
+      "name": "6.4 旧 /services/apps → /services/bindings 并带下线提示",
+      "ok": true,
+      "detail": "/services/bindings :: 业务应用入口已下线，已转到模型服务"
+    },
+    {
+      "name": "6.5 window.__v3SelfCheck() 在回归后仍 262/262",
+      "ok": true,
+      "detail": "{\"pass\":true,\"total\":262,\"failed\":0}"
+    },
+    {
+      "name": "7.1 全局无 /api|/v1|/healthz 请求",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "7.2 全局无 console/page error",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "shots": [
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-modelcat/01-repo-page.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-modelcat/02-category-required.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-modelcat/03-text-model-detail.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-modelcat/04-category-filter-text.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-modelcat/05-video-model-detail.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-modelcat/07-p07-copy-models.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-modelcat/06-p07-deeplink-scope.png",
+    "/Users/luyuchao/Documents/GitHub/token-factory/qa/v3/screenshots-modelcat/08-migration-ops.png"
+  ]
+}
