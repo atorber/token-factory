@@ -697,6 +697,13 @@ export interface UsageRecord {
   ttftAvgMs?: number;
   tpotAvgMs?: number;
   note?: string;
+  /**
+   * live usage：实际已发生、可即时计入的增量用量（如模拟调用）。
+   * - live=true：不受 bucketEnd <= clock 限制，窗口过滤放宽为 bucketStart <= end，立即可见；
+   * - 种子预置的整小时桶不带 live，仍须 bucketEnd <= clock 才 realized；
+   * - 模拟调用应写入独立 live 桶，不修改种子预置的 08:00–09:00 桶。
+   */
+  live?: boolean;
 }
 
 export type CostCategory = 'maintenance' | 'fault' | 'qa' | 'production' | 'idle' | 'unverified';

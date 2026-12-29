@@ -614,14 +614,37 @@ export function addUsageAggregate(agg: UsageAggregate, u: Partial<UsageRecord> &
   return agg;
 }
 
-/** 桶是否已实现：仅当 bucketEnd <= 当前模拟时钟时计入（未到整点边界的桶不提前计入）。 */
+/**
+ * 桶是否已实现：
+ * - live=true（实际发生的增量用量，如模拟调用）：立即可计入，不受 bucketEnd 限制；
+ * - 非 live（种子预置整小时桶等）：仅当 bucketEnd <= 当前模拟时钟时才计入（不提前计入 08–09）。
+ */
 export function isUsageBucketRealized(state: V4State, u: UsageRecord): boolean {
+  if (u.live === true) return true;
   if (!u.bucketStart || !u.bucketEnd) return false;
   return parseTime(u.bucketEnd) <= parseTime(state.clock);
 }
 
 /**
- * 时间窗内已实现业务用量：仅统计 bucketEnd <= state.clock 的用量桶，且 bucketStart ∈ [start, end)。
+ * 窗口成员判定（左闭右开为主，live 记录在右端放宽）：
+ * - start <= bucketStart；
+ * - 非 live：bucketStart < end 且 bucketEnd <= clock；
+ * - live：bucketStart < end 或 bucketStart <= end（允许落在周期右端整点，如 08:00 今日窗口 [00:00,08:00]），且立即可计入。
+ */
+function includeUsageRecordInWindow(u: UsageRecord, startMs: number, endMs: number, clockMs: number): boolean {
+  if (!u.bucketStart) return false;
+  const bs = parseTime(u.bucketStart);
+  if (bs < startMs) return false;
+  const live = u.live === true;
+  if (!(bs < endMs || (live && bs <= endMs))) return false;
+  if (live) return true;
+  if (!u.bucketEnd) return false;
+  return parseTime(u.bucketEnd) <= clockMs;
+}
+
+/**
+ * 时间窗内已实现业务用量：非 live 桶要求 bucketEnd <= state.clock 且 bucketStart ∈ [start, end)；
+ * live 桶立即可见（bucketStart ∈ [start, end]，右端可等于 end）。
  * includeCurrentHour 参数保留签名兼容但已废弃（不再提前纳入当前小时未实现桶）。
  */
 export function usageInWindow(state: V4State, startIso: string, endIso: string, includeCurrentHour = false): UsageAggregate {
@@ -631,12 +654,7 @@ export function usageInWindow(state: V4State, startIso: string, endIso: string, 
   const clockMs = parseTime(state.clock);
   const agg = emptyUsageAggregate();
   state.usage.forEach((u) => {
-    if (!u.bucketStart || !u.bucketEnd) return;
-    const bs = parseTime(u.bucketStart);
-    const be = parseTime(u.bucketEnd);
-    if (be > clockMs) return; // 未到整点边界，不提前计入
-    if (bs < start) return;
-    if (!(bs < end)) return;
+    if (!includeUsageRecordInWindow(u, start, end, clockMs)) return;
     addUsageAggregate(agg, u);
   });
   return agg;
@@ -665,7 +683,8 @@ export interface HourlyBucketSlot {
 
 /**
  * 已到时钟整点边界的小时槽列表（用于今日/自定义趋势图）。
- * - 仅返回 hourEnd <= min(end, clock) 的小时；08:00 返回 00–08 共 8 槽，不返回未实现的 08–09。
+ * - 仅返回 hourEnd <= min(end, clock) 的小时；08:00 返回 00–08 共 8 槽，不返回未实现的 08–09
+ *   （即使 08–09 存在 live 增量桶，趋势槽也不提前出现，仍只 8 个已完成槽；09:00 后出现第 9 槽并合并 live+种子）。
  * - 某小时无任何已实现用量桶时 covered=false、数值均为 null、missingReason=缺测原因（不得以 0 填充）。
  * - 昨日/近 7/近 30 日等历史日仍按 history.daily 汇总；无分时桶时各槽 covered=false、数值 null。
  */
@@ -681,10 +700,12 @@ export function hourlyBucketsInRange(state: V4State, startIso: string, endIso: s
     const hourStartIso = toBeijingIso(cur);
     const hourEndIso = toBeijingIso(cur + HOUR_MS);
     const records = state.usage.filter((u) => {
-      if (!u.bucketStart || !u.bucketEnd) return false;
+      if (!u.bucketStart) return false;
       const bs = parseTime(u.bucketStart);
-      const be = parseTime(u.bucketEnd);
-      return bs >= cur && bs < cur + HOUR_MS && be <= clockMs;
+      if (!(bs >= cur && bs < cur + HOUR_MS)) return false;
+      if (u.live === true) return true;
+      if (!u.bucketEnd) return false;
+      return parseTime(u.bucketEnd) <= clockMs;
     });
     const hourNum = beijingParts(cur).hour;
     const label = `${String(hourNum).padStart(2, '0')}:00–${String(hourNum + 1).padStart(2, '0')}:00`;
@@ -763,7 +784,8 @@ export function requestStatsInWindow(state: V4State, startIso: string, endIso: s
 
 /**
  * 合并过去日历史（history.daily 整日）与今日已实现用量桶的聚合（供总览/分析）。
- * includeCurrentHour 参数保留签名兼容但已废弃：今日用量桶仅在 bucketEnd <= state.clock 时计入。
+ * 非 live 桶仅在 bucketEnd <= state.clock 时计入；live 增量桶立即可计入（右端可等于 end）。
+ * includeCurrentHour 参数保留签名兼容但已废弃。
  */
 export function aggregateUsageAndHistory(state: V4State, startIso: string, endIso: string, includeCurrentHour = false): UsageAggregate {
   void includeCurrentHour;
@@ -773,12 +795,7 @@ export function aggregateUsageAndHistory(state: V4State, startIso: string, endIs
   const clockMs = parseTime(state.clock);
   const agg = emptyUsageAggregate();
   state.usage.forEach((u) => {
-    if (!u.bucketStart || !u.bucketEnd) return;
-    const bs = parseTime(u.bucketStart);
-    const be = parseTime(u.bucketEnd);
-    if (be > clockMs) return; // 仅已实现小时桶
-    if (bs < start) return;
-    if (!(bs < end)) return;
+    if (!includeUsageRecordInWindow(u, start, end, clockMs)) return;
     addUsageAggregate(agg, u);
   });
   state.history.daily.forEach((d) => {

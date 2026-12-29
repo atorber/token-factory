@@ -37,6 +37,7 @@ import {
   usageInWindow,
   hourlyBucketsInRange,
   HOURLY_MISSING_REASON,
+  isUsageBucketRealized,
 } from './core';
 import { productionActions } from './production';
 import { schedulingSelectors, schedulingActions } from './scheduling';
@@ -526,32 +527,74 @@ export function runSelfCheck(): SelfCheckResult {
     });
 
     /* ---------------- 8. fresh 首笔调用口径（1200/400）与权限/审计 ---------------- */
-    check('ops 模拟调用：首笔输入 1000、命中 600、输出 200 → 处理量 1200、未命中 400（推进 09:00 后计入已实现桶）', () => {
+    check('ops 模拟调用：首笔 1000/600/200 → 处理量 1200/未命中 400；live 增量 08:00 即时可见且种子 08–09 不提前计入', () => {
       switchScenario('ops');
       resetScenario('ops');
       setRole('operator');
+      // 未调用时 08:00 基线：今日 8 亿/48,000，08–09 未计入，趋势 8 槽
+      const s0 = getState();
+      assert(overviewSummary(s0, 'today').processed === 800_000_000, `未调用今日 ${overviewSummary(s0, 'today').processed} ≠ 800,000,000`);
+      assert(usageInWindow(s0, T0800, T0900).processed === 0, '未调用时 08–09 不应计入');
+      assert(hourlyBucketsInRange(s0, T0000, T0800).length === 8, '未调用时今日应返回 8 个已完成槽');
+
       const res = schedulingActions.call('C02', 'PL01');
       assert(res.processed === 1200, `处理量 ${res.processed} ≠ 1200`);
       assert(res.missInput === 400, `未命中输入 ${res.missInput} ≠ 400`);
       assert(res.request.input === 1000 && res.request.hit === 600 && res.request.output === 200, '请求计量字段不符');
       assert(res.request.attempts.length === 1 && res.request.traceId.length > 0, '尝试或追踪号缺失');
-      // 调用写入当前小时桶（08–09，bucketEnd=09:00 > clock 08:00）：按已实现口径暂不计入
-      const at08 = usageInWindow(getState(), T0800, T0900);
-      assert(at08.processed === 0, `08:00 当前小时桶不应提前计入，实际 ${at08.processed}`);
-      advanceClock(T0900);
-      const s = getState();
-      const win = usageInWindow(s, T0800, T0900);
-      assert(win.processed === 100_001_200, `08–09 已实现处理量 ${win.processed} ≠ 100,001,200`);
-      assert(win.requests === 6001, `08–09 请求数 ${win.requests} ≠ 6001`);
-      const after = requestStatsInWindow(s, T0800, T0900);
-      assert(after.processed === 100_001_200 && after.requests === 6001, `请求统计 ${after.processed}/${after.requests}`);
-      assert(s.requests.filter((r) => r.requestId === res.requestId).length === 1, '请求不唯一');
+
+      // 现有 baseline 调度仍写非 live 当前小时桶：08:00 不提前计入（等 cc 写入独立 live 桶）
+      const nonLive08 = usageInWindow(getState(), T0800, T0900);
+      assert(nonLive08.processed === 0, `非 live 当前小时桶不应提前计入，实际 ${nonLive08.processed}`);
+
+      // 模拟 cc 新语义：将本次模拟调用写入的增量桶标记 live=true（不触碰种子 08–09 桶）
+      tx(
+        (draft) => {
+          const bucket = draft.usage.find(
+            (u) => u.bucketStart === T0800 && u.customerId === 'C02' && u.lineId === 'L01' && u.input === 1000,
+          );
+          if (!bucket) throw new Error('未找到模拟调用写入的 08–09 增量桶');
+          bucket.live = true;
+        },
+        { action: '自检：标记 live 用量桶', objectType: 'usage', objectId: 'live', permission: 'demo:control', skipAudit: true },
+      );
+      const s08 = getState();
+      const liveBucket = s08.usage.find((u) => u.bucketStart === T0800 && u.customerId === 'C02' && u.lineId === 'L01');
+      if (!liveBucket) throw new Error('未找到 live 增量桶');
+      assert(liveBucket.live === true && liveBucket.input === 1000 && liveBucket.hit === 600 && liveBucket.output === 200, 'live 增量桶内容不符');
+      assert(isUsageBucketRealized(s08, liveBucket), 'live 桶应立即可计入');
+      const seedBucket = s08.usage.find((u) => u.id === 'USE-20261229-08-L01');
+      assert(seedBucket && seedBucket.live !== true && !isUsageBucketRealized(s08, seedBucket), '种子 08–09 桶 08:00 时不应 realized');
+
+      // 08:00 live 即时可见：今日 800,001,200/48,001；08–09 窗口仅 live 1,200（种子 1 亿仍不计入）
+      const today08 = overviewSummary(s08, 'today');
+      assert(today08.processed === 800_001_200 && today08.requests === 48_001, `08:00 今日 ${today08.processed}/${today08.requests} ≠ 800,001,200/48,001`);
+      const win08 = usageInWindow(s08, T0800, T0900);
+      assert(win08.processed === 1200 && win08.requests === 1, `08:00 08–09 窗口 ${win08.processed}/${win08.requests} ≠ 1200/1（种子 1 亿不应计入）`);
+      const stats08 = requestStatsInWindow(s08, T0000, T0800);
+      assert(stats08.processed === 800_001_200 && stats08.requests === 48_001, `08:00 请求统计 ${stats08.processed}/${stats08.requests}`);
+      assert(today08.currentHour.processedTokens === 1200, `currentHour.processedTokens ${today08.currentHour.processedTokens} ≠ 1200`);
+      const slots08 = hourlyBucketsInRange(s08, T0000, T0800);
+      assert(slots08.length === 8 && !slots08.some((x) => x.hourStartIso === T0800), 'live 增量不应让 08–09 提前成为已完成趋势槽');
+      const uc08 = unitCostsForWindow(s08, T0800, T0900);
+      assert(uc08.processedTokens === 1200 && near(uc08.productionCost, 260) && near(uc08.totalCost, 310), `08:00 显式 08–09 仅含 live：${uc08.processedTokens}/${uc08.productionCost}/${uc08.totalCost}`);
       // 重看请求不增加处理量
-      const again = requestStatsInWindow(getState(), T0800, T0900);
-      assert(again.processed === after.processed, '重看请求导致处理量重复增加');
-      const callAudit = [...s.auditLogs].reverse().find((l) => l.action === '模拟调用');
+      const again08 = requestStatsInWindow(getState(), T0000, T0800);
+      assert(again08.processed === stats08.processed, '重看请求导致处理量重复增加');
+      assert(s08.requests.filter((r) => r.requestId === res.requestId).length === 1, '请求不唯一');
+
+      // 推进 09:00：种子 08–09 桶 realized（1 亿）+ live 1200 → 08–09 窗口 100,001,200/6,001；今日 900,001,200/54,001
+      advanceClock(T0900);
+      const s9 = getState();
+      const win9 = usageInWindow(s9, T0800, T0900);
+      assert(win9.processed === 100_001_200 && win9.requests === 6001, `09:00 08–09 窗口 ${win9.processed}/${win9.requests} ≠ 100,001,200/6,001`);
+      const today9 = overviewSummary(s9, 'today');
+      assert(today9.processed === 900_001_200 && today9.requests === 54_001, `09:00 今日 ${today9.processed}/${today9.requests} ≠ 900,001,200/54,001`);
+      const slots9 = hourlyBucketsInRange(s9, T0000, T0900);
+      assert(slots9.length === 9 && slots9[8].processed === 100_001_200 && slots9[8].requests === 6001, `09:00 第 9 槽 ${slots9.length}/${slots9[8]?.processed}/${slots9[8]?.requests}`);
+      const callAudit = [...s9.auditLogs].reverse().find((l) => l.action === '模拟调用');
       assert(callAudit && callAudit.actorId === 'U02' && callAudit.actorName === '李操作' && callAudit.result === '成功', `审计 ${callAudit?.actorId}/${callAudit?.actorName}/${callAudit?.result}`);
-      return `processed=1200 missInput=400 追踪号=${res.traceId}；推进 09:00 后 08–09 桶=100,001,200/6001`;
+      return 'live：08:00 今日 800,001,200/48,001、08–09 仅 1,200、趋势仍 8 槽；推进 09:00 后 08–09=100,001,200/6,001、今日 900,001,200/54,001';
     });
 
     check('权限：查看者不可写、不可见操作日志；操作员仅见本人日志；管理员管理用户', () => {
