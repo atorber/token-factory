@@ -80,8 +80,9 @@ type cert struct {
 type Binding struct {
 	v21.AgentBinding
 	HostFingerprint string      `json:"hostFingerprint"`
-	Health          string      `json:"health"` // v21.Health* axis (healthy/unknown/...)
-	Missed          int         `json:"missed"` // consecutive missed heartbeats
+	Health          string      `json:"health"`               // v21.Health* axis (healthy/unknown/...)
+	SchedState      string      `json:"schedState,omitempty"` // v21.Sched* axis (schedulable/cordoned/isolated/disabled)
+	Missed          int         `json:"missed"`               // consecutive missed heartbeats
 	cert            cert        // runtime only (revocation persists via State)
 	Audit           []AuditNote `json:"audit,omitempty"`
 }

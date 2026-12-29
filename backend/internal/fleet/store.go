@@ -6,24 +6,53 @@ import (
 	"sync"
 )
 
+// TaskEvent is an immutable, aggregate-ordered, sanitized event recorded by
+// fleet for audit and cross-module observability (05-architecture §5).
+type TaskEvent struct {
+	EventID       string         `json:"eventId"`
+	Type          string         `json:"type"`
+	SchemaVersion int            `json:"schemaVersion"`
+	FactoryID     string         `json:"factoryId"`
+	AggregateID   string         `json:"aggregateId"`
+	Revision      uint64         `json:"revision"`
+	OccurredAt    string         `json:"occurredAt"`
+	ActorID       string         `json:"actorId,omitempty"`
+	Reason        string         `json:"reason,omitempty"`
+	Payload       map[string]any `json:"payload,omitempty"`
+}
+
+// IdempRecord stores an HTTP write command's idempotency result inside the
+// opaque fleet blob (same key + digest replays; same key + diff digest → 409).
+type IdempRecord struct {
+	Scope     string          `json:"scope"`
+	Digest    string          `json:"digest"`
+	Status    int             `json:"status"`
+	Body      json.RawMessage `json:"body"`
+	CreatedAt string          `json:"createdAt"`
+}
+
 // state is the single mutable image of fleet-owned aggregates. It is guarded by
 // Store; nothing outside the Store ever sees a pointer into it.
 type state struct {
-	Bindings   map[string]*Binding       `json:"bindings"`
-	Bootstraps map[string]BootstrapState `json:"bootstraps"`
-	Operations []*Operation              `json:"operations"`
-	Children   map[string]*ChildTask     `json:"children"`
-	ChildOrder map[string][]string       `json:"childOrder"`
-	Seq        int64                     `json:"seq"`
+	Bindings    map[string]*Binding       `json:"bindings"`
+	Bootstraps  map[string]BootstrapState `json:"bootstraps"`
+	Operations  []*Operation              `json:"operations"`
+	Children    map[string]*ChildTask     `json:"children"`
+	ChildOrder  map[string][]string       `json:"childOrder"`
+	Events      []TaskEvent               `json:"events,omitempty"`
+	Idempotency map[string]IdempRecord    `json:"idempotency,omitempty"`
+	Seq         int64                     `json:"seq"`
 }
 
 func newState() *state {
 	return &state{
-		Bindings:   map[string]*Binding{},
-		Bootstraps: map[string]BootstrapState{},
-		Operations: []*Operation{},
-		Children:   map[string]*ChildTask{},
-		ChildOrder: map[string][]string{},
+		Bindings:    map[string]*Binding{},
+		Bootstraps:  map[string]BootstrapState{},
+		Operations:  []*Operation{},
+		Children:    map[string]*ChildTask{},
+		ChildOrder:  map[string][]string{},
+		Events:      []TaskEvent{},
+		Idempotency: map[string]IdempRecord{},
 	}
 }
 
@@ -122,6 +151,12 @@ func (s *Store) Restore(b []byte) error {
 	if nst.ChildOrder == nil {
 		nst.ChildOrder = map[string][]string{}
 	}
+	if nst.Events == nil {
+		nst.Events = []TaskEvent{}
+	}
+	if nst.Idempotency == nil {
+		nst.Idempotency = map[string]IdempRecord{}
+	}
 	s.mu.Lock()
 	s.st = nst
 	s.mu.Unlock()
@@ -141,4 +176,20 @@ func (s *Store) nextID(prefix string) string {
 func idAlloc(st *state, prefix string) string {
 	st.Seq++
 	return fmt.Sprintf("%s-%d", prefix, st.Seq)
+}
+
+// appendEvent appends a sanitized, aggregate-ordered event inside an Update tx.
+func appendEvent(st *state, factoryID, eventType, aggregateID string, revision uint64, actorID, reason, occurredAt string, payload map[string]any) {
+	st.Events = append(st.Events, TaskEvent{
+		EventID:       idAlloc(st, "evt"),
+		Type:          eventType,
+		SchemaVersion: 2,
+		FactoryID:     factoryID,
+		AggregateID:   aggregateID,
+		Revision:      revision,
+		OccurredAt:    occurredAt,
+		ActorID:       actorID,
+		Reason:        reason,
+		Payload:       payload,
+	})
 }

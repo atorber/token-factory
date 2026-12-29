@@ -24,8 +24,9 @@ type BindingView struct {
 	NodeID          string      `json:"nodeId"`
 	AgentID         string      `json:"agentId"`
 	Generation      int         `json:"generation"`
-	State           string      `json:"state"`  // takeover axis (v21.Takeover*)
-	Health          string      `json:"health"` // health axis (v21.Health*)
+	State           string      `json:"state"`                // takeover axis (v21.Takeover*)
+	Health          string      `json:"health"`               // health axis (v21.Health*)
+	SchedState      string      `json:"schedState,omitempty"` // scheduling axis (v21.Sched*)
 	Version         string      `json:"version"`
 	CertRef         string      `json:"certRef"`         // 凭据/证书引用别名（非秘密）
 	HostFingerprint string      `json:"hostFingerprint"` // 虚拟主机指纹引用
@@ -76,6 +77,7 @@ func (s *Service) cropBinding(b *Binding) *BindingView {
 		Generation:      b.Generation,
 		State:           b.State,
 		Health:          b.Health,
+		SchedState:      b.SchedState,
 		Version:         b.Version,
 		CertRef:         b.CertRef,
 		HostFingerprint: b.HostFingerprint,

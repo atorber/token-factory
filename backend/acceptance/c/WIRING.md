@@ -108,6 +108,26 @@ WAL/journal/恢复路径；`Store.NewPersistentStore(p)` 开库时加载、每�
    `TestConnection/SyncResources` 与 `/api/v1/compute/overview` 等读面经
    `internal/api` 测试回归，V2.0 读兼容不坏。
 
+### 7.1 V21-19/20 C 侧跨模块接缝（T Track 新增，登记待集成/F 接线）
+
+T Track 落地「真实任务状态 + 失败重试恢复 + V21-19/20 C 侧联动」。生产 `server.go/main.go`
+**未改动**（受本轮约束），以下接缝在 `clusters/seams.go` 定义，C 侧 HTTP 验收通过
+`With*` 注入断言闭环；集成/F 合并时按同一 `clusters.With*` 选项注入真实 B/D/E 适配器：
+
+| 接缝 | 契约方法 | 用途 | 生产状态 |
+|---|---|---|---|
+| `OperationProbe` | `ActiveOperationsForNodes(nodeIDs) []OperationRef` | V21-19 预览接入真实 fleet 任务 | 测试由 `fleet.Service.ActiveOperationsForNodes` 适配；main 未注入 |
+| `AgentRevoker` | `RevokeAgent(nodeID, reason) error` | V21-20 退租第 5 步注销 Agent | 由 `fleet.Service.RevokeAgent` 直接满足；main 已可注入 |
+| `EndpointProbe` | `AffectedEndpoints(clusterID, nodeIDs) []EndpointImpact` / `WithdrawTraffic(...)` | V21-19 端点影响 + V21-20 摘流 | 测试 stub；D routing 未接线 |
+| `LockProbe` | `ActiveLocks(clusterID, endpointIDs, nodeIDs) []LockImpact` | V21-19 有效锁定/保障缺口/不可迁移 | 测试 stub；E planning 未接线 |
+| `LeaseProbe` | `NodeLeases(nodeIDs) []LeaseRef` | V21-20 交还/账期租约引用 | 测试 stub；B inventory 未接线 |
+| `LeaseFeeder` | `NodeLeaseRefs(deviceIDs) ([]string, error)` | Reserve 填 `Placement.LeaseIDs` | 测试 stub；B inventory 未接线 |
+| `HandoverAdapter` | `RequestHandover(stepKey, nodeID, leaseIDs)` / `QueryHandoverReceipt(...)` | V21-20 第 6 步底座交还回执（超时→待核对） | `MockHandover`；真实底座协议未接线 |
+| `BillingHook` | `OnLeaseReturned(BillingHandoff) error` | V21-20 回执只生效一次 → B/E 账期/费用联动 | 测试 stub 计数；B/E 未接线 |
+
+对应 `clusters.Option`：`WithOperationProbe / WithAgentRevoker / WithEndpointProbe /
+WithLockProbe / WithLeaseProbe / WithLeaseFeeder / WithHandoverAdapter / WithBillingHook`。
+
 ## 8. 验证数字（本地 main HEAD + 接线提交）
 
 - `go build ./...`：绿（含 `-tags c`）。

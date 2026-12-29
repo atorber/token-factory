@@ -122,6 +122,20 @@ func (m *MockBootstrap) RegisterAgent(_ context.Context, nodeID, agentID string)
 	return nil
 }
 
+// InstallCount returns how many times InstallAgent ran for a node (test helper).
+func (m *MockBootstrap) InstallCount(nodeID string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.installs[nodeID]
+}
+
+// RegisterCount returns how many times RegisterAgent ran for a node (test helper).
+func (m *MockBootstrap) RegisterCount(nodeID string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.registrations[nodeID]
+}
+
 // ============ Service orchestration ============
 
 // Bootstrap drives the ordered bootstrap state machine (connect → verify_identity
@@ -199,7 +213,7 @@ func (s *Service) Bootstrap(spec BootstrapSpec) (BootstrapResult, error) {
 		if _, err := s.registerAgentInternal(spec.NodeID, bs.HostFingerprint, spec.AgentVersion); err != nil {
 			return BootstrapResult{}, err
 		}
-		bs.CompletedSteps = appendStep(bs.CompletedSteps, "register_agent", "revoke_bootstrap_cred")
+		bs.CompletedSteps = appendStep(bs.CompletedSteps, "register_agent")
 		bs.FailedStep = ""
 		bs.LastErrorCode = ""
 		s.persistBootstrap(bs)
@@ -207,11 +221,12 @@ func (s *Service) Bootstrap(spec BootstrapSpec) (BootstrapResult, error) {
 
 	// Revoke the temporary authorization after a completed registration (05 §2).
 	// Revocation is idempotent and recorded even when the checkpoint was partial.
-
 	var bnd *Binding
 	s.store.View(func(st *state) { bnd = st.Bindings[spec.NodeID] })
-	bs.CompletedSteps = appendStep(bs.CompletedSteps, "revoke_bootstrap_cred")
-	s.persistBootstrap(bs)
+	if !stringSet(bs.CompletedSteps)["revoke_bootstrap_cred"] {
+		bs.CompletedSteps = appendStep(bs.CompletedSteps, "revoke_bootstrap_cred")
+		s.persistBootstrap(bs)
+	}
 
 	return BootstrapResult{Binding: bnd, Completed: bs.CompletedSteps, Bootstrap: bs}, nil
 }
@@ -244,6 +259,12 @@ func (s *Service) registerAgentInternal(nodeID, fingerprint, agentVersion string
 			cert:            cert{Ref: "cert-" + nodeID + "-g0", IssuedAt: now, ExpiresAt: shiftRFC3339(now, certTTL)},
 		}
 		st.Bindings[nodeID] = b
+		appendEvent(st, s.factoryID, v21.EventAgentRegistered, nodeID, b.Revision, "system", "bootstrap", now, map[string]any{
+			"nodeId":     nodeID,
+			"generation": b.Generation,
+			"agentId":    b.AgentID,
+			"certRef":    b.CertRef,
+		})
 		out = b
 		return nil
 	})
@@ -267,6 +288,11 @@ func (s *Service) ReTakeover(nodeID, fingerprint, agentVersion string) (*Binding
 			old.State = v21.TakeoverRevoked
 			old.cert.Revoked = true
 			old.Audit = append(old.Audit, AuditNote{At: now, Generation: old.Generation, Kind: "revoke", Message: "重新接管，旧身份撤销并提升代次"})
+			appendEvent(st, s.factoryID, v21.EventAgentRevoked, nodeID, old.Revision+1, "system", "retakeover", now, map[string]any{
+				"nodeId":     nodeID,
+				"generation": old.Generation,
+				"reason":     "retakeover",
+			})
 		}
 		g := oldGen + 1
 		b := &Binding{
@@ -285,6 +311,12 @@ func (s *Service) ReTakeover(nodeID, fingerprint, agentVersion string) (*Binding
 			cert:            cert{Ref: fmt.Sprintf("cert-%s-g%d", nodeID, g), IssuedAt: now, ExpiresAt: shiftRFC3339(now, certTTL)},
 		}
 		st.Bindings[nodeID] = b
+		appendEvent(st, s.factoryID, v21.EventAgentRegistered, nodeID, b.Revision, "system", "retakeover", now, map[string]any{
+			"nodeId":     nodeID,
+			"generation": b.Generation,
+			"agentId":    b.AgentID,
+			"certRef":    b.CertRef,
+		})
 		out = b
 		return nil
 	})

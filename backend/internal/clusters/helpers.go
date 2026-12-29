@@ -60,7 +60,7 @@ func httpStatusForCode(code string) int {
 		return http.StatusForbidden
 	case v21.CodeNotFound:
 		return http.StatusNotFound
-	case v21.CodeRevisionConflict, v21.CodeIdempotencyConflict, v21.CodeCapacityConflict,
+	case v21.CodeRevisionConflict, v21.CodeIdempotencyConflict, codeDuplicate, v21.CodeCapacityConflict,
 		v21.CodeDeviceInUse, v21.CodeNodeAlreadyJoined, v21.CodeSupplyVersionStale, v21.CodeSellableZero:
 		return http.StatusConflict
 	case v21.CodeAdapterUnavailable, v21.CodeStoreUnavailable, v21.CodeUnavailable:

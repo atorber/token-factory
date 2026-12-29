@@ -273,3 +273,40 @@ func TestNoSecretsInBindings(t *testing.T) {
 		t.Fatal("unexpected secret-like field on binding")
 	}
 }
+
+func TestOperationReportStaleGenAndEvidenceSanitization(t *testing.T) {
+	svc, _, _, _ := newTestEnv(t)
+	_ = mustBootstrap(t, svc, "n1")
+	// Bump generation to 1 via ReTakeover so generation 0 is stale.
+	b1, err := svc.ReTakeover("n1", FakeFingerprint("n1"), "v2")
+	if err != nil || b1.Generation != 1 {
+		t.Fatalf("retakeover failed: %+v err=%v", b1, err)
+	}
+	op, err := svc.CreateOperation("drain", "v2", "", "usr-ops", []TargetRef{{Kind: "node", ID: "n1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = svc.StartOperation(op.ID)
+	// Stale generation report must be audit-only.
+	if err := svc.Report("n1", ReportResult{OperationID: op.ID, Step: "drain", Generation: 0, OK: true, Evidence: "stale"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.GetOperation(op.ID); got.Status != v21.OpRunning {
+		t.Fatalf("stale report mutated op status to %s", got.Status)
+	}
+	// Matching generation report completes op and redacts secret-bearing evidence.
+	if err := svc.Report("n1", ReportResult{OperationID: op.ID, Step: "drain", Generation: 1, OK: true, Evidence: "password=super-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	got := svc.GetOperation(op.ID)
+	if got.Status != v21.OpSucceeded {
+		t.Fatalf("expected succeeded, got %s", got.Status)
+	}
+	if got.Children[0].Receipt == nil || got.Children[0].Receipt.Evidence != "[redacted]" {
+		t.Fatalf("evidence not redacted: %+v", got.Children[0].Receipt)
+	}
+	// ActiveOperationsForNodes excludes terminal succeeded op.
+	if active := svc.ActiveOperationsForNodes([]string{"n1"}); len(active) != 0 {
+		t.Fatalf("expected 0 active ops after success, got %+v", active)
+	}
+}

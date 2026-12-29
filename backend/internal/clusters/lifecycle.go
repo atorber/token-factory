@@ -89,17 +89,17 @@ func (s *Service) CreateCluster(req CreateClusterReq) (*Cluster, error) {
 		st.Clusters[cid] = c
 		// Control nodes occupy first (role=control, no inference).
 		for _, nid := range req.ControlNodeIDs {
-			if st.MemberByNode[nid] != "" || !s.nodeJoinable(nid) {
-				c.SkippedNodes = append(c.SkippedNodes, nid) // conflict or unmanaged → not joined
+			if st.MemberByNode[nid] != "" || st.QuarantinedNodes[nid] != "" || !s.nodeJoinable(nid) {
+				c.SkippedNodes = append(c.SkippedNodes, nid) // conflict, quarantined, or unmanaged → not joined
 				continue
 			}
 			s.occupyMember(st, cid, nid, "control", now)
 		}
-		// Worker joins with per-node exclusivity + managed check (V21-07).
+		// Worker joins with per-node exclusivity + managed/quarantine check (V21-07/V21-20).
 		for _, j := range joins {
-			if st.MemberByNode[j.nodeID] != "" || !s.nodeJoinable(j.nodeID) {
-				// Another cluster already occupies this node, or it is not managed;
-				// the node is NOT joined to us (it stays in the factory pool).
+			if st.MemberByNode[j.nodeID] != "" || st.QuarantinedNodes[j.nodeID] != "" || !s.nodeJoinable(j.nodeID) {
+				// Another cluster already occupies this node, it is quarantined awaiting
+				// return receipt, or it is not managed; the node is NOT joined to us.
 				c.SkippedNodes = append(c.SkippedNodes, j.nodeID)
 				continue
 			}
@@ -141,7 +141,7 @@ func (s *Service) JoinNodes(clusterID string, nodeIDs []string) (*Cluster, error
 	err := s.store.Update(func(st *state) error {
 		c := st.Clusters[clusterID]
 		for _, j := range joins {
-			if st.MemberByNode[j.nodeID] != "" || !s.nodeJoinable(j.nodeID) {
+			if st.MemberByNode[j.nodeID] != "" || st.QuarantinedNodes[j.nodeID] != "" || !s.nodeJoinable(j.nodeID) {
 				c.SkippedNodes = append(c.SkippedNodes, j.nodeID)
 				continue
 			}
@@ -316,8 +316,8 @@ func (s *Service) adapterMissing(nodeID string) []string {
 }
 
 // ReconcileCluster replays a possibly-crashed cluster against its persisted UID:
-// it verifies the UID, retries only failed/verify members via the adapter, and
-// never creates a second cluster (V21-08).
+// it verifies the UID, retries only failed/verify members via the adapter (OUTSIDE
+// the write lock), and never creates a second cluster (V21-08).
 func (s *Service) ReconcileCluster(clusterID string) (*Cluster, error) {
 	var uid string
 	var retry []*Member
@@ -336,22 +336,33 @@ func (s *Service) ReconcileCluster(clusterID string) (*Cluster, error) {
 	if uid == "" {
 		return nil, &ClusterError{Code: v21.CodeNotFound, Message: "集群不存在: " + clusterID}
 	}
+	type memberJoinOutcome struct {
+		memberID string
+		nodeID   string
+		obs      ClusterObs
+		err      error
+	}
+	outcomes := make([]memberJoinOutcome, 0, len(retry))
+	for _, m := range retry {
+		obs, jerr := s.adapter.Join(uid, m.NodeID, m.Role)
+		outcomes = append(outcomes, memberJoinOutcome{memberID: m.ID, nodeID: m.NodeID, obs: obs, err: jerr})
+	}
 	var out *Cluster
 	err := s.store.Update(func(st *state) error {
 		c := st.Clusters[clusterID]
-		for _, m := range retry {
-			obs, jerr := s.adapter.Join(uid, m.NodeID, m.Role)
-			cur := st.Members[m.ID]
-			if cur == nil {
-				continue
-			}
-			if jerr != nil {
+		if c == nil {
+			return &ClusterError{Code: v21.CodeNotFound, Message: "集群不存在: " + clusterID}
+		}
+		for _, r := range outcomes {
+			cur := st.Members[r.memberID]
+			if cur == nil || r.err != nil {
 				continue // still verify; never fabricate success
 			}
 			cur.State = v21.MemberJoined
-			cur.ObservedUID = obs.MemberUID
-			cur.MissingCards = s.adapterMissing(m.NodeID)
-			cur.Ready = obs.NetworkOK && obs.DNSOK && obs.ImageOK && obs.StorageOK && obs.TimeSyncOK && obs.DevicePluginOK && obs.SchedProbeOK
+			cur.ObservedUID = r.obs.MemberUID
+			cur.MissingCards = s.adapterMissing(r.nodeID)
+			cur.Ready = r.obs.NetworkOK && r.obs.DNSOK && r.obs.ImageOK && r.obs.StorageOK && r.obs.TimeSyncOK && r.obs.DevicePluginOK && r.obs.SchedProbeOK
+			cur.UpdatedAt = s.now()
 		}
 		s.applyGates(st, c)
 		out = c
@@ -387,7 +398,8 @@ func (s *Service) LeaveNode(clusterID, nodeID string) (*Cluster, error) {
 		m.State = v21.MemberLeaving
 		if err := s.adapter.Leave(c.ClusterUID, nodeID); err != nil {
 			m.State = v21.MemberVerify
-			return &ClusterError{Code: v21.CodeAdapterUnavailable, Message: "退群未确认，转人工核对: " + err.Error()}
+			st.QuarantinedNodes[nodeID] = "leave_verify:" + clusterID
+			return &ClusterError{Code: v21.CodeAdapterUnavailable, Message: "退群未确认，转人工核对并禁止复用: " + err.Error()}
 		}
 		m.State = v21.MemberNotJoined
 		delete(st.MemberByNode, nodeID)
@@ -430,8 +442,16 @@ func (s *Service) transitionMember(clusterID, nodeID, to string, act func(*state
 }
 
 // UpgradeCluster rolls the cluster version; blocked while any member is
-// draining/verify (V21-19 C: 升级/退群前影响预览与任务 by D/E linkage).
+// draining/verify, drift is frozen, or wired V21-19 probes report active locks/ops.
 func (s *Service) UpgradeCluster(clusterID, version string) (*Cluster, error) {
+	impact := s.PreviewImpact(clusterID, "upgrade")
+	if impact.Blocked {
+		code := v21.CodeCapacityConflict
+		if len(impact.Reasons) == 1 && impact.Reasons[0] == "cluster_not_found" {
+			code = v21.CodeNotFound
+		}
+		return nil, &ClusterError{Code: code, Message: "影响预览阻断升级: " + joinComma(impact.Reasons)}
+	}
 	var out *Cluster
 	err := s.store.Update(func(st *state) error {
 		c := st.Clusters[clusterID]
@@ -447,6 +467,7 @@ func (s *Service) UpgradeCluster(clusterID, version string) (*Cluster, error) {
 			return &ClusterError{Code: v21.CodeAdapterUnavailable, Message: err.Error()}
 		}
 		c.K8sVersion = version
+		c.LastImpact = impact
 		c.UpdatedAt = s.now()
 		out = c
 		return nil
@@ -457,9 +478,19 @@ func (s *Service) UpgradeCluster(clusterID, version string) (*Cluster, error) {
 	return out, nil
 }
 
-// RetireCluster retires a cluster (blocked while an available resource group still
-// occupies its devices).
+// RetireCluster retires a cluster (blocked while an available resource group,
+// active placement, or wired V21-19 lock/endpoint/operation still occupies it).
 func (s *Service) RetireCluster(clusterID string) (*Cluster, error) {
+	impact := s.PreviewImpact(clusterID, "retire")
+	if impact.Blocked {
+		code := v21.CodeDeviceInUse
+		if len(impact.Reasons) == 1 && impact.Reasons[0] == "cluster_not_found" {
+			code = v21.CodeNotFound
+		} else if len(impact.ActiveLocks) > 0 {
+			code = v21.CodeCapacityConflict
+		}
+		return nil, &ClusterError{Code: code, Message: "影响预览阻断注销: " + joinComma(impact.Reasons)}
+	}
 	var out *Cluster
 	err := s.store.Update(func(st *state) error {
 		c := st.Clusters[clusterID]
@@ -475,6 +506,7 @@ func (s *Service) RetireCluster(clusterID string) (*Cluster, error) {
 			}
 		}
 		c.Status = v21.ClusterRetired
+		c.LastImpact = impact
 		c.UpdatedAt = s.now()
 		out = c
 		return nil

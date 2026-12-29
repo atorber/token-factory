@@ -104,15 +104,18 @@ func (s *Service) Candidates(groupID string) []string {
 }
 
 // availableIn returns the cluster's available device ids (ready members, healthy
-// nodes, excluding control-plane and device-plugin-missing cards).
+// nodes, not cordoned/quarantined, excluding control-plane and missing cards).
 func (s *Service) availableIn(st *state, clusterID string) []string {
 	c := st.Clusters[clusterID]
-	if c == nil || c.Status != v21.ClusterReadyS {
+	if c == nil || c.Status != v21.ClusterReadyS || c.EmergencyCordoned {
 		return nil
 	}
 	var out []string
 	for _, m := range st.Members {
-		if m.ClusterID != clusterID || m.Role == "control" || !m.Ready {
+		if m.ClusterID != clusterID || m.Role == "control" || !m.Ready || m.Cordoned {
+			continue
+		}
+		if st.QuarantinedNodes[m.NodeID] != "" {
 			continue
 		}
 		// 失联/故障节点先禁新增调度 (02-domain §2：失联标未知，不可分配).
@@ -170,6 +173,10 @@ func (s *Service) AssignDevices(groupID string, deviceIDs []string, from, to str
 				out = append(out, AssignResult{DeviceID: did, OK: false, Reason: "NOT_IN_CLUSTER: 卡不在该集群"})
 				continue
 			}
+			if s.deviceQuarantined(st, g.ClusterID, did) {
+				out = append(out, AssignResult{DeviceID: did, OK: false, Reason: "PENDING_RECONCILE: 节点待核对/退租中，禁止复用"})
+				continue
+			}
 			if prev := st.GroupDevices[did]; prev != nil && prev.State == GDassigned {
 				if prev.ClusterGroupID == groupID {
 					out = append(out, AssignResult{DeviceID: did, OK: false, Reason: "ALREADY_ASSIGNED: 已在该组"})
@@ -205,6 +212,15 @@ func (s *Service) AssignDevices(groupID string, deviceIDs []string, from, to str
 func (s *Service) deviceInCluster(st *state, clusterID, deviceID string) bool {
 	for _, m := range st.Members {
 		if m.ClusterID == clusterID && contains(m.Cards, deviceID) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) deviceQuarantined(st *state, clusterID, deviceID string) bool {
+	for _, m := range st.Members {
+		if m.ClusterID == clusterID && contains(m.Cards, deviceID) && st.QuarantinedNodes[m.NodeID] != "" {
 			return true
 		}
 	}
