@@ -53,6 +53,10 @@ type Service struct {
 	// bindingSupply resolves a binding to its stable physical supply identity
 	// (binding → endpoint → lineRevision → placement closure, C3/DIFF-4).
 	bindingSupply func(ServiceBinding) EndpointSupply
+	// attempts is the D-track immutable attempt-provenance collection (V21-21).
+	// The default is the in-memory adapter; a durable store slot may back it when
+	// one lands (列集成清单).
+	attempts dstore.CollectionStore[AttemptAttribution]
 }
 
 // Option customizes a Service. New keeps a frozen three-argument signature; the
@@ -124,6 +128,13 @@ func WithSupplyResolver(fn func(ServiceBinding) EndpointSupply) Option {
 	return func(s *Service) { s.bindingSupply = fn }
 }
 
+// WithAttemptStore injects the D-track immutable attempt-provenance collection
+// (V21-21). The default is an in-memory adapter; a durable store slot may back it
+// when one lands (listed as an integration TODO).
+func WithAttemptStore(c dstore.CollectionStore[AttemptAttribution]) Option {
+	return func(s *Service) { s.attempts = c }
+}
+
 // New constructs the routing service. db must satisfy platform.M3Store
 // (*store.Store), authz platform.Authorizer (identity.Service), upstream
 // platform.UpstreamAdapter (routing.MockUpstream or an integration adapter).
@@ -153,6 +164,9 @@ func New(db platform.M3Store, authz platform.Authorizer, upstream platform.Upstr
 	}
 	if s.bindingSupply == nil {
 		s.bindingSupply = func(ServiceBinding) EndpointSupply { return EndpointSupply{} }
+	}
+	if s.attempts == nil {
+		s.attempts = dstore.NewCollection[AttemptAttribution](nil)
 	}
 	return s
 }
