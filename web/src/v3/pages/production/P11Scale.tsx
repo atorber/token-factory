@@ -7,7 +7,8 @@ import { fmtInt, fmtRmbInt } from '../../format';
 import { AlertBar, Drawer, EmptyState, KeyValue, LoadingButton, Tag } from '../../shell/ui';
 import { Icon } from '../../components/Icon';
 import {
-  capacityRatio, chipLabelOfLine, lineModelLabel, modelVersionLabel,
+  capacityRatio, chipLabelOfLine, demandDept, guaranteeDept, imageFrameworkText, imageRuntimeText,
+  lineImageSnapshot, lineModelLabel, modelVersionLabel,
   projectLine, serviceCapacityWithLine, serviceLabel, serviceShort,
 } from './shared';
 
@@ -64,6 +65,8 @@ export function ScaleLineDrawer({ lineId, context, notify, navigate, onClose, re
   const recipe = line ? state.recipes.find((r) => r.id === line.recipeId) || null : null;
   const svc = line?.serviceId ? state.services.find((s) => s.id === line.serviceId) || null : null;
   const demand = context.demand ? state.demands.find((d) => d.id === context.demand) || null : null;
+  const imgSnap = line ? lineImageSnapshot(state, line) : null;
+  const imgCheck = recipe ? selectors.validateRecipeImage(state, recipe) : { ok: false, reason: '配方不存在' };
 
   const [dir, setDir] = useState<'add' | 'remove'>('add');
   const [selectedAdd, setSelectedAdd] = useState<string[]>([]);
@@ -140,7 +143,7 @@ export function ScaleLineDrawer({ lineId, context, notify, navigate, onClose, re
   const svcForImpact = svc || (svcId ? state.services.find((s) => s.id === svcId) || null : null);
   const willSched = line.status === 'running' && !fault.faulted && endpointOk && projection.availableUnits > 0;
   const svcImpact = svcForImpact ? serviceCapacityWithLine(state, svcForImpact.id, line.id, projection, willSched) : null;
-  const ledgerForSvc = svcForImpact ? selectors.computeLedger(state, { serviceId: svcForImpact.id }) as { totalLInput: number; totalLOutput: number; guarantees: Array<{ id: string; appId: string; status: string }> } : null;
+  const ledgerForSvc = svcForImpact ? selectors.computeLedger(state, { serviceId: svcForImpact.id }) as { totalLInput: number; totalLOutput: number; guarantees: Array<{ id: string; appId: string; dept?: string; status: string }> } : null;
   const gapBeforeIn = ledgerForSvc && svcImpact ? Math.max(ledgerForSvc.totalLInput - svcImpact.beforeInput, 0) : 0;
   const gapBeforeOut = ledgerForSvc && svcImpact ? Math.max(ledgerForSvc.totalLOutput - svcImpact.beforeOutput, 0) : 0;
   const gapAfterIn = ledgerForSvc && svcImpact ? Math.max(ledgerForSvc.totalLInput - svcImpact.afterInput, 0) : 0;
@@ -346,7 +349,7 @@ export function ScaleLineDrawer({ lineId, context, notify, navigate, onClose, re
     <Drawer
       open
       title="产线扩缩容"
-      subtitle={`${line.id} · ${modelVersionLabel(state, line.modelId, line.versionId)} · ${recipe?.chipLabel || chipLabelOfLine(state, line)} · ${line.topology === 'pd' ? 'PD 分离' : '混合'} · 集群 ${line.clusterId}`}
+      subtitle={`${line.id} · ${modelVersionLabel(state, line.modelId, line.versionId)} · ${recipe?.chipLabel || chipLabelOfLine(state, line)} · ${line.topology === 'pd' ? 'PD 分离' : '混合'} · 集群 ${line.clusterId}${imgSnap ? ` · 镜像 ${imgSnap.imageId}（${imageFrameworkText(imgSnap)} / ${imageRuntimeText(imgSnap)}）` : ''}`}
       onClose={() => { if (!busy) onClose(); }}
       width={650}
       testId="scale-line-drawer"
@@ -356,7 +359,7 @@ export function ScaleLineDrawer({ lineId, context, notify, navigate, onClose, re
         <div data-testid="scale-context">
           <AlertBar tone="info">
             {demand
-              ? <>来自需求 <button className="v3-link" onClick={() => { onClose(); navigate(`/planning/demands?demand=${demand.id}`); }}>{demand.id} {demand.name}</button> 的扩产请求：模型 {modelVersionLabel(state, demand.modelId, demand.versionId)} · 服务 {serviceShort(state, demand.serviceId)} · 需求 {fmtInt(demand.input)} / {fmtInt(demand.output)} Token/s，待解除缺口后返回需求重新评估并开通。</>
+              ? <>来自需求 <button className="v3-link" onClick={() => { onClose(); navigate(`/planning/demands?demand=${demand.id}`); }}>{demand.id} {demand.name}</button>（部门 {demandDept(state, demand)}）的扩产请求：模型 {modelVersionLabel(state, demand.modelId, demand.versionId)} · 服务 {serviceShort(state, demand.serviceId)} · 需求 {fmtInt(demand.input)} / {fmtInt(demand.output)} Token/s，待解除缺口后返回需求重新评估并开通。</>
               : <>跳转上下文：服务 {context.service || '—'} · 模型 {context.model || '—'}{context.demand ? ` · 需求 ${context.demand}` : ''}。</>}
           </AlertBar>
         </div>
@@ -376,7 +379,17 @@ export function ScaleLineDrawer({ lineId, context, notify, navigate, onClose, re
         </div>
       )}
 
-      {error && <AlertBar tone="err">{error}</AlertBar>}
+      {error && <div data-testid="scale-error"><AlertBar tone="err">{error}</AlertBar></div>}
+      {!success && dir === 'add' && !imgCheck.ok && (
+        <div data-testid="scale-image-warning">
+          <AlertBar tone="warn">
+            <strong>镜像复核未通过：</strong>{imgCheck.reason}。扩容新增节点将被底座拒绝并保持原供给不变；缩容、停止、下线不受影响，可改选其他配方的产线或先启用/改选镜像。
+          </AlertBar>
+        </div>
+      )}
+      {dir === 'remove' && !imgCheck.ok && (
+        <AlertBar tone="info">当前配方镜像复核未通过（{imgCheck.reason}），但缩容不校验镜像：仍可移出节点转闲置，原运行状态不受影响。</AlertBar>
+      )}
       {!success && !pending && (state.faults.warmupFail || state.faults.weightUnreachable) && (
         <AlertBar tone="warn">演示开关已开启（{state.faults.warmupFail ? '预热失败' : '权重地址不可用'}）：确认扩容会在对应步骤失败并保留原供给；失败后可“清理失败占用”，关闭开关后重试成功。</AlertBar>
       )}
@@ -535,7 +548,7 @@ export function ScaleLineDrawer({ lineId, context, notify, navigate, onClose, re
               {svcForImpact && (
                 <div className="v3-help" style={{ marginTop: 8 }}>
                   {serviceLabel(state, svcForImpact.id)} 可用：{fmtInt(svcImpact?.beforeInput ?? 0)} / {fmtInt(svcImpact?.beforeOutput ?? 0)} → <strong>{fmtInt(svcImpact?.afterInput ?? 0)} / {fmtInt(svcImpact?.afterOutput ?? 0)}</strong> Token/s。
-                  {activeGuarantees.length > 0 ? ` 受影响保障：${activeGuarantees.map((g) => `${g.id}（${g.appId}）`).join('、')}；当日最大已保障 L = ${fmtInt(ledgerForSvc?.totalLInput ?? 0)} / ${fmtInt(ledgerForSvc?.totalLOutput ?? 0)}，缺口 ${fmtInt(gapBeforeIn)} / ${fmtInt(gapBeforeOut)} → ${fmtInt(gapAfterIn)} / ${fmtInt(gapAfterOut)}。` : ' 当前服务暂无生效保障。'}
+                  {activeGuarantees.length > 0 ? ` 受影响保障：${activeGuarantees.map((g) => `${g.id}（${guaranteeDept(state, g)}）`).join('、')}；当日最大已保障 L = ${fmtInt(ledgerForSvc?.totalLInput ?? 0)} / ${fmtInt(ledgerForSvc?.totalLOutput ?? 0)}，缺口 ${fmtInt(gapBeforeIn)} / ${fmtInt(gapBeforeOut)} → ${fmtInt(gapAfterIn)} / ${fmtInt(gapAfterOut)}。` : ' 当前服务暂无生效保障。'}
                   {ratioBefore && ratioAfter && ratioBefore.type === 'capacity' && (
                     <div>按产能分配比例：{ratioBefore.ratio} → {ratioAfter.ratio}（当前 {ratioBefore.text}；变更后 {ratioAfter.text}）</div>
                   )}

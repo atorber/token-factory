@@ -9,8 +9,9 @@ import {
 } from '../../shell/ui';
 import { Icon } from '../../components/Icon';
 import {
-  StatusTag, StatusTag as _S, evalTightest, freeNodeIdsForLine, grantForDemand, guaranteePeriodLabel,
-  guaranteesForDemand, minAllocatable, modelVersionLabel, appLabel, serviceShort, supplyStatus, todayOf, serviceLabel,
+  StatusTag, evalTightest, freeNodeIdsForLine, grantForDemand, guaranteePeriodLabel,
+  guaranteesForDemand, minAllocatable, modelVersionLabel, serviceShort, supplyStatus, todayOf, serviceLabel,
+  demandDept, guaranteeDept, grantDept, formatGrantId, TestAlias,
 } from './shared';
 
 /* ==================== 表单模型与校验 ==================== */
@@ -18,7 +19,7 @@ import {
 interface DemandForm {
   name: string;
   dept: string;
-  appId: string;
+  deptIsCustom: boolean;
   modelId: string;
   versionId: string;
   serviceId: string;
@@ -49,23 +50,33 @@ function compatibleServices(state: V3State, modelId: string, versionId: string) 
   return state.services.filter((s) => s.modelId === modelId && s.versionId === versionId);
 }
 
+const BASE_DEPTS = ['客服部', '产品部', '办公室'];
+
+function deptOptions(state: V3State): string[] {
+  const set = new Set<string>(BASE_DEPTS);
+  for (const d of state.demands) { const v = demandDept(state, d); if (v) set.add(v); }
+  for (const g of state.grants) { const v = grantDept(state, g); if (v) set.add(v); }
+  for (const g of state.guarantees) { const v = guaranteeDept(state, g); if (v) set.add(v); }
+  return Array.from(set);
+}
+
 function defaultForm(state: V3State): DemandForm {
   const today = todayOf(state);
   const m = state.models[0];
   const v = m?.versions[0];
   const svc = m && v ? compatibleServices(state, m.id, v.id)[0] : undefined;
-  const firstApp = state.apps[0];
   return {
-    name: '', dept: firstApp?.dept || '', appId: firstApp?.id || '',
+    name: '', dept: '', deptIsCustom: false,
     modelId: m?.id || '', versionId: v?.id || '', serviceId: svc?.id || '',
     mode: 'guarantee', startDate: today, endDate: today, dailyStart: '00:00', dailyEnd: '24:00',
     input: '', output: '', hitRatePct: '70', concurrency: '', contextLen: '', qualityNote: '',
   };
 }
 
-function demandFromRecord(d: DemandRecord): DemandForm {
+function demandFromRecord(state: V3State, d: DemandRecord): DemandForm {
+  const dept = demandDept(state, d);
   return {
-    name: d.name, dept: d.dept, appId: d.appId, modelId: d.modelId, versionId: d.versionId, serviceId: d.serviceId,
+    name: d.name, dept, deptIsCustom: !deptOptions(state).includes(dept), modelId: d.modelId, versionId: d.versionId, serviceId: d.serviceId,
     mode: d.mode, startDate: d.startDate, endDate: d.endDate, dailyStart: d.dailyStart, dailyEnd: d.dailyEnd,
     input: String(d.input), output: String(d.output), hitRatePct: String(d.hitRatePct),
     concurrency: d.concurrency !== undefined ? String(d.concurrency) : '',
@@ -79,7 +90,7 @@ function validateDemandForm(state: V3State, f: DemandForm): { errors: string[]; 
   const errors: string[] = [];
   const add = (field: string, msg: string) => { fieldErrors[field] = msg; errors.push(msg); };
   if (!f.name.trim()) add('name', '请填写需求名称');
-  if (!f.appId || !state.apps.some((a) => a.id === f.appId)) add('appId', '请选择有效的业务应用');
+  if (!f.dept.trim()) add('dept', '请选择或填写需求部门');
   if (!f.modelId || !state.models.some((m) => m.id === f.modelId)) add('modelId', '请选择模型');
   const model = state.models.find((m) => m.id === f.modelId);
   if (!f.versionId || !model?.versions.some((v) => v.id === f.versionId)) add('versionId', '请选择模型版本');
@@ -106,7 +117,7 @@ function validateDemandForm(state: V3State, f: DemandForm): { errors: string[]; 
     errors,
     fieldErrors,
     payload: {
-      name: f.name.trim(), dept: f.dept.trim() || undefined, appId: f.appId, modelId: f.modelId, versionId: f.versionId,
+      name: f.name.trim(), dept: f.dept.trim(), modelId: f.modelId, versionId: f.versionId,
       serviceId: f.serviceId, mode: f.mode, input, output, hitRatePct: hit,
       startDate: f.startDate, endDate: f.endDate, dailyStart: f.dailyStart, dailyEnd: f.dailyEnd,
       concurrency: f.concurrency ? Number(f.concurrency) : undefined,
@@ -117,9 +128,10 @@ function validateDemandForm(state: V3State, f: DemandForm): { errors: string[]; 
 }
 
 function fillSampleForm(state: V3State, setForm: (f: DemandForm) => void) {
-  const ex = state.formExamples.demand as Partial<DemandForm> & { input?: number; output?: number };
+  const ex = state.formExamples.demand as Partial<DemandForm> & { input?: number; output?: number; dept?: string; serviceId?: string };
   const today = todayOf(state);
-  const app = state.apps.find((a) => a.id === ex.appId) || state.apps.find((a) => a.name === '智能办公') || state.apps[0];
+  const dept = ex.dept || '办公室';
+  const demoExact = ex.serviceId === 'S01' && dept === '办公室';
   let modelId = ex.modelId || state.models[0]?.id || '';
   let versionId = ex.versionId || state.models.find((m) => m.id === modelId)?.versions[0]?.id || '';
   if (!state.models.some((m) => m.id === modelId)) {
@@ -127,13 +139,14 @@ function fillSampleForm(state: V3State, setForm: (f: DemandForm) => void) {
     versionId = state.models[0]?.versions[0]?.id || '';
   }
   let svc = state.services.find((s) => s.id === ex.serviceId && s.modelId === modelId && s.versionId === versionId);
+  if (!svc && ex.serviceId) svc = state.services.find((s) => s.id === ex.serviceId);
+  if (svc) { modelId = svc.modelId; versionId = svc.versionId; }
   if (!svc) svc = state.services.find((s) => s.modelId === modelId && s.versionId === versionId) || state.services[0];
   if (svc) { modelId = svc.modelId; versionId = svc.versionId; }
-  const demoExact = ex.appId === 'A03' && ex.serviceId === 'S01';
   setForm({
-    name: demoExact ? `${app?.name || '智能办公'} S01 时段保障` : (ex.name || '样例需求'),
-    dept: app?.dept || ex.dept || '',
-    appId: app?.id || '',
+    name: demoExact ? `${dept} S01 时段保障` : (ex.name || '样例需求'),
+    dept,
+    deptIsCustom: !deptOptions(state).includes(dept),
     modelId, versionId, serviceId: svc?.id || '',
     mode: 'guarantee',
     startDate: today, endDate: today, dailyStart: '09:00', dailyEnd: '18:00',
@@ -153,11 +166,10 @@ function DemandFields({
   const versions = model?.versions || [];
   const err = (k: string) => fieldErrors?.[k] ? <span className="v3-error-text" data-testid={`${idPrefix}-err-${k}`}>{fieldErrors[k]}</span> : null;
   const set = (patch: Partial<DemandForm>) => setForm((prev) => ({ ...prev, ...patch }));
+  const depts = deptOptions(state);
+  const deptSelectValue = form.deptIsCustom ? '__custom__' : (depts.includes(form.dept) ? form.dept : (form.dept ? '__custom__' : ''));
+  const showDeptCustom = form.deptIsCustom || deptSelectValue === '__custom__';
 
-  const onApp = (appId: string) => {
-    const app = state.apps.find((a) => a.id === appId);
-    set({ appId, dept: app?.dept || form.dept });
-  };
   const onModel = (modelId: string) => {
     const m = state.models.find((x) => x.id === modelId);
     const versionId = m?.versions[0]?.id || '';
@@ -174,20 +186,40 @@ function DemandFields({
       <div className="v3-field">
         <label className="v3-label" htmlFor={`${idPrefix}-name`}>需求名称<span className="req">*</span></label>
         <input id={`${idPrefix}-name`} className="v3-input" data-testid={`${idPrefix}-name`} value={form.name} disabled={disabled}
-          placeholder="如：智能办公 S01 时段保障" onChange={(e) => set({ name: e.target.value })} />
+          placeholder="如：办公室 S01 时段保障" onChange={(e) => set({ name: e.target.value })} />
         {err('name')}
       </div>
       <div className="v3-field">
-        <label className="v3-label" htmlFor={`${idPrefix}-app`}>业务应用<span className="req">*</span></label>
-        <select id={`${idPrefix}-app`} className="v3-select" data-testid={`${idPrefix}-app`} value={form.appId} disabled={disabled} onChange={(e) => onApp(e.target.value)}>
-          <option value="">请选择应用</option>
-          {state.apps.map((a) => <option key={a.id} value={a.id}>{a.name}（{a.id}）· {a.dept}</option>)}
+        <label className="v3-label" htmlFor={`${idPrefix}-dept`}>部门<span className="req">*</span></label>
+        <select
+          id={`${idPrefix}-dept`}
+          className="v3-select"
+          data-testid={`${idPrefix}-dept`}
+          value={deptSelectValue}
+          disabled={disabled}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === '__custom__') set({ deptIsCustom: true, dept: '' });
+            else set({ deptIsCustom: false, dept: v });
+          }}
+        >
+          <option value="">请选择部门</option>
+          {depts.map((d) => <option key={d} value={d}>{d}</option>)}
+          <option value="__custom__">自定义部门…</option>
         </select>
-        {err('appId')}
-      </div>
-      <div className="v3-field">
-        <label className="v3-label" htmlFor={`${idPrefix}-dept`}>部门</label>
-        <input id={`${idPrefix}-dept`} className="v3-input" data-testid={`${idPrefix}-dept`} value={form.dept} disabled={disabled} onChange={(e) => set({ dept: e.target.value })} />
+        {showDeptCustom && (
+          <input
+            id={`${idPrefix}-dept-custom`}
+            className="v3-input"
+            style={{ marginTop: 6 }}
+            data-testid={`${idPrefix}-dept-custom`}
+            value={form.dept}
+            disabled={disabled}
+            placeholder="输入自定义部门名称"
+            onChange={(e) => set({ dept: e.target.value, deptIsCustom: true })}
+          />
+        )}
+        {err('dept')}
       </div>
       <div className="v3-field">
         <label className="v3-label">模式<span className="req">*</span></label>
@@ -195,7 +227,7 @@ function DemandFields({
           <option value="guarantee">保障模式（开通后写入时段保障）</option>
           <option value="shared">共享模式（不写保障，仅用共享余量）</option>
         </select>
-        <span className="v3-help">{form.mode === 'guarantee' ? '开通时复用应用已有授权，只锁定一次并写入一份保障；缺口时拒绝开通。' : '共享需求不占用/锁定资源，也不写入保障记录。'}</span>
+        <span className="v3-help">{form.mode === 'guarantee' ? '开通时复用部门已有授权，只锁定一次并写入一份保障；缺口时拒绝开通。' : '共享需求不占用/锁定资源，也不写入保障记录。'}</span>
       </div>
       <div className="v3-field">
         <label className="v3-label" htmlFor={`${idPrefix}-model`}>模型<span className="req">*</span></label>
@@ -400,7 +432,7 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
 
   function openChange(g: GuaranteeRecord, d: DemandRecord) {
     setChangeGuaranteeId(g.id);
-    setChangeForm(demandFromRecord(d));
+    setChangeForm(demandFromRecord(state, d));
     setChangeBaseVersion(d.version);
     setChangeErrors({});
     setChangeError('');
@@ -412,16 +444,16 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
   }
 
   // 筛选列表
-  const depts = useMemo(() => Array.from(new Set(state.demands.map((d) => d.dept).filter(Boolean))), [state.demands]);
+  const depts = useMemo(() => Array.from(new Set(state.demands.map((d) => demandDept(state, d)).filter(Boolean))), [state]);
   const filtered = useMemo(() => {
     return state.demands.filter((d) => {
-      if (deptFilter && d.dept !== deptFilter) return false;
+      if (deptFilter && demandDept(state, d) !== deptFilter) return false;
       if (modelFilter && d.modelId !== modelFilter) return false;
       if (dateFilter && !(d.startDate <= dateFilter && dateFilter <= d.endDate)) return false;
       if (statusFilter && d.status !== statusFilter) return false;
       return true;
     }).slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.id.localeCompare(a.id)));
-  }, [state.demands, deptFilter, modelFilter, dateFilter, statusFilter]);
+  }, [state, deptFilter, modelFilter, dateFilter, statusFilter]);
   const pageSize = 8;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageItems = filtered.slice((Math.min(page, totalPages) - 1) * pageSize, Math.min(page, totalPages) * pageSize);
@@ -527,7 +559,7 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
     notify(
       data.idempotent
         ? `需求 ${data.demand.id} 已开通（幂等：未重复写入保障，仍为 ${data.guarantee.id}）`
-        : `已开通需求 ${data.demand.id}：锁定一次并写入保障 ${data.guarantee.id}（${fmtInt(data.guarantee.input)} / ${fmtInt(data.guarantee.output)}，每日 ${data.guarantee.dailyStart}–${data.guarantee.dailyEnd}）；应用原授权保留供窗口外使用`,
+        : `已开通需求 ${data.demand.id}：锁定一次并写入保障 ${data.guarantee.id}（部门 ${demandDept(state, data.demand)}，${fmtInt(data.guarantee.input)} / ${fmtInt(data.guarantee.output)}，每日 ${data.guarantee.dailyStart}–${data.guarantee.dailyEnd}）；部门原授权保留供窗口外使用`,
       'ok',
     );
   };
@@ -547,7 +579,7 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
     setEndTarget(null);
     notify(
       data.releasedGuaranteeId
-        ? `已结束需求 ${data.demand.id}，释放保障 ${data.releasedGuaranteeId}；应用原共享授权保留`
+        ? `已结束需求 ${data.demand.id}，释放保障 ${data.releasedGuaranteeId}；部门原共享授权保留`
         : `已结束需求 ${data.demand.id}`,
       'ok',
     );
@@ -609,7 +641,9 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
         actions={(
           <>
             <button className="v3-btn ghost" onClick={() => navigate('/capacity/ledger')} data-testid="btn-go-ledger">查看产能台账</button>
-            <button className="v3-btn primary" onClick={openCreate} data-testid="btn-create-demand"><Icon name="plus" size={16} />新建需求</button>
+            <TestAlias aliasTestId="btn-new-demand">
+              <button className="v3-btn primary" onClick={openCreate} data-testid="btn-create-demand"><Icon name="plus" size={16} />新建需求</button>
+            </TestAlias>
           </>
         )}
       />
@@ -645,7 +679,7 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
             <EmptyState
               icon="clipboard"
               title="还没有生产需求"
-              desc={<span>录入在线推理需求后先做只读评估，定位最紧窗口与缺口；再决定去扩产或开通时段保障。<br />也可以从演示样例一键填入演示二需求（A03 · S01 · 今日 09:00–18:00 · 120,000 / 24,000）。</span>}
+              desc={<span>录入在线推理需求后先做只读评估，定位最紧窗口与缺口；再决定去扩产或开通时段保障。<br />也可以从演示样例一键填入演示二需求（办公室 · S01 · 今日 09:00–18:00 · 120,000 / 24,000）。</span>}
               action={<button className="v3-btn primary" onClick={openCreate}><Icon name="plus" size={16} />新建需求</button>}
             />
           ) : filtered.length === 0 ? (
@@ -676,8 +710,13 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
                       return (
                         <tr key={d.id} data-testid={`demand-row-${d.id}`}>
                           <td>
-                            <div className="v3-strong">{d.name}</div>
-                            <div className="v3-muted v3-small">{d.id} · {d.dept} · {appLabel(state, d.appId)}</div>
+                            <button
+                              className="v3-link v3-strong"
+                              style={{ textAlign: 'left' }}
+                              data-testid="demand-row"
+                              onClick={() => openDetail(d.id)}
+                            >{d.name}</button>
+                            <div className="v3-muted v3-small">{d.id} · 部门 {demandDept(state, d)}</div>
                           </td>
                           <td>
                             <div>{modelVersionLabel(state, d.modelId, d.versionId)}</div>
@@ -706,16 +745,24 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
                           <td>
                             <div className="v3-row-actions">
                               <button className="v3-btn ghost sm" onClick={() => openDetail(d.id)} data-testid={`btn-demand-detail-${d.id}`}>详情</button>
-                              <LoadingButton className="v3-btn ghost sm" busy={evalBusy && detailId === d.id} onClick={() => runEvaluate(d.id)} data-testid={`btn-evaluate-${d.id}`}>评估</LoadingButton>
+                              <TestAlias aliasTestId="btn-evaluate-demand">
+                                <LoadingButton className="v3-btn ghost sm" busy={evalBusy && detailId === d.id} onClick={() => runEvaluate(d.id)} data-testid={`btn-evaluate-${d.id}`}>评估</LoadingButton>
+                              </TestAlias>
                               <button className="v3-btn ghost sm" onClick={() => goExpand(d)} data-testid={`btn-expand-${d.id}`}>去扩产</button>
                               {d.mode === 'guarantee' && d.status !== 'active' && d.status !== 'ended' && (
-                                <button className="v3-btn primary sm" onClick={() => { setActivateError(''); setActivateTarget(d.id); }} data-testid={`btn-activate-${d.id}`}>开通</button>
+                                <TestAlias aliasTestId="btn-activate-demand">
+                                  <button className="v3-btn primary sm" onClick={() => { setActivateError(''); setActivateTarget(d.id); }} data-testid={`btn-activate-${d.id}`}>开通</button>
+                                </TestAlias>
                               )}
                               {d.guaranteeId && grants.length >= 0 && d.status !== 'ended' && (
-                                <button className="v3-btn ghost sm" onClick={() => { const g = grants.find((x) => x.id === d.guaranteeId); if (g) openChange(g, d); }} data-testid={`btn-change-${d.id}`}>变更</button>
+                                <TestAlias aliasTestId="btn-change-demand">
+                                  <button className="v3-btn ghost sm" onClick={() => { const g = grants.find((x) => x.id === d.guaranteeId); if (g) openChange(g, d); }} data-testid={`btn-change-${d.id}`}>变更</button>
+                                </TestAlias>
                               )}
                               {d.status !== 'ended' && (d.guaranteeId || d.status === 'active') && (
-                                <button className="v3-btn ghost sm" onClick={() => { setEndError(''); setEndTarget(d.id); }} data-testid={`btn-end-${d.id}`}>结束</button>
+                                <TestAlias aliasTestId="btn-end-demand">
+                                  <button className="v3-btn ghost sm" onClick={() => { setEndError(''); setEndTarget(d.id); }} data-testid={`btn-end-${d.id}`}>结束</button>
+                                </TestAlias>
                               )}
                             </div>
                           </td>
@@ -744,7 +791,7 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
               fillSampleForm(state, setCreateForm);
               setCreateErrors({});
               setCreateError('');
-              notify('已填入演示二样例：A03 智能办公 · S01 · 今日 09:00–18:00 · 输入 120,000 / 命中 70% / 输出 24,000', 'ok');
+              notify('已填入演示二样例：办公室 · S01 · 今日 09:00–18:00 · 输入 120,000 / 命中 70% / 输出 24,000', 'ok');
             }}>一键填入样例</button>
             <button className="v3-btn ghost" onClick={() => setCreateOpen(false)} disabled={createBusy}>取消</button>
             <LoadingButton busy={createBusy} onClick={submitCreate} data-testid="btn-submit-demand">创建需求</LoadingButton>
@@ -762,7 +809,7 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
       <Drawer
         open={!!detailDemand}
         title={detailDemand ? <span>{detailDemand.name} <StatusTag status={detailDemand.status} label={({ draft: '草稿', pending_eval: '待评估', gap: '有缺口', deliverable: '可交付', pending_activation: '待开通', active: '已开通/生效', ended: '已结束' } as Record<string, string>)[detailDemand.status] || detailDemand.status} /></span> : '需求详情'}
-        subtitle={detailDemand ? `${detailDemand.id} · v${detailDemand.version} · ${detailDemand.dept} · ${appLabel(state, detailDemand.appId)} · ${serviceLabel(state, detailDemand.serviceId)}` : undefined}
+        subtitle={detailDemand ? `${detailDemand.id} · v${detailDemand.version} · 部门 ${demandDept(state, detailDemand)} · ${serviceLabel(state, detailDemand.serviceId)}` : undefined}
         onClose={() => setDetailId(null)}
         width={760}
         testId="demand-detail-drawer"
@@ -808,7 +855,8 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
         confirmTestId="btn-confirm-activate"
       >
         {activateDemand && (() => {
-          const grant = grantForDemand(state, activateDemand.appId, activateDemand.serviceId);
+          const dept = demandDept(state, activateDemand);
+          const grant = grantForDemand(state, dept, activateDemand.serviceId);
           const evalNow = activateDemand.evalResult || selectors.evaluateDemandRecord(state, activateDemand);
           const gap = !evalNow.feasible;
           return (
@@ -821,21 +869,21 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
               )}
               {!grant && (
                 <AlertBar tone="warn">
-                  应用尚未授权该服务，开通会被拒绝（NO_GRANT）；请先前往 <button className="v3-link" onClick={() => navigate('/services/apps')}>业务应用 P13</button> 完成授权。
+                  部门尚未授权该服务，开通会被拒绝（NO_GRANT）；请先前往 <button className="v3-link" onClick={() => navigate('/services/bindings')}>模型服务 P12</button> 为部门完成授权。
                 </AlertBar>
               )}
               <KeyValue
                 items={[
-                  { label: '影响对象', value: `${activateDemand.id} ${activateDemand.name} · ${appLabel(state, activateDemand.appId)}` },
+                  { label: '影响对象', value: `${activateDemand.id} ${activateDemand.name} · 部门 ${dept}` },
                   { label: '模型服务', value: serviceLabel(state, activateDemand.serviceId) },
                   { label: '资源锁定', value: `${fmtInt(activateDemand.input)} / ${fmtInt(activateDemand.output)} Token/s（每日 ${activateDemand.dailyStart}–${activateDemand.dailyEnd}，${activateDemand.startDate} 至 ${activateDemand.endDate}）` },
-                  { label: '复用授权', value: grant ? `${grant.id}（${grant.mode === 'shared' ? '共享模式' : '保障模式'}）` : '无有效授权' },
+                  { label: '复用授权', value: grant ? `${formatGrantId(state, grant.id, dept)}（${grant.mode === 'shared' ? '共享模式' : '保障模式'}）` : '无有效授权' },
                   { label: '保障变化', value: activateDemand.guaranteeId ? `已关联 ${activateDemand.guaranteeId}（幂等不重复写）` : '新写 1 份时段保障；只锁定一次' },
-                  { label: '窗口外使用', value: `保留应用原共享模式授权供窗口外使用` },
+                  { label: '窗口外使用', value: `保留部门原共享模式授权供窗口外使用` },
                 ]}
               />
               <AlertBar tone="info">
-                开通动作只写入一份保障记录并复用 A03 等应用原有授权；重复提交幂等返回同一保障。评估结果不占用资源。
+                开通动作只写入一份保障记录并复用部门原有授权；重复提交幂等返回同一保障。评估结果不占用资源。
               </AlertBar>
             </>
           );
@@ -857,16 +905,17 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
       >
         {endDemandTarget && (() => {
           const gs = guaranteesForDemand(state, endDemandTarget.id);
-          const grant = grantForDemand(state, endDemandTarget.appId, endDemandTarget.serviceId);
+          const dept = demandDept(state, endDemandTarget);
+          const grant = grantForDemand(state, dept, endDemandTarget.serviceId);
           return (
             <>
               {endError && <AlertBar tone="err">{endError}</AlertBar>}
               <KeyValue
                 items={[
-                  { label: '影响对象', value: `${endDemandTarget.id} ${endDemandTarget.name} · ${appLabel(state, endDemandTarget.appId)}` },
+                  { label: '影响对象', value: `${endDemandTarget.id} ${endDemandTarget.name} · 部门 ${dept}` },
                   { label: '保障释放', value: gs.length ? gs.map((g) => g.id).join('、') : '无关联保障（共享需求）' },
                   { label: '资源变化', value: gs.length ? `释放 ${gs.reduce((s, g) => s + g.input, 0).toLocaleString('en-US')} / ${gs.reduce((s, g) => s + g.output, 0).toLocaleString('en-US')} Token/s 已保障量，恢复为剩余可分配 S` : '不释放保障' },
-                  { label: '授权保留', value: grant ? `${grant.id} 保留（${grant.mode === 'shared' ? '共享模式' : '保障模式'}），窗口外仍可共享调用` : '无有效授权' },
+                  { label: '授权保留', value: grant ? `${formatGrantId(state, grant.id, dept)} 保留（${grant.mode === 'shared' ? '共享模式' : '保障模式'}），窗口外仍可共享调用` : '无有效授权' },
                 ]}
               />
               <div className="v3-help">结束后需求不可再评估/变更/开通；如需恢复需新建需求。</div>
@@ -887,7 +936,7 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
           <>
             <button className="v3-btn ghost" onClick={() => setChangeGuaranteeId(null)} disabled={changeBusy}>取消</button>
             <button className="v3-btn ghost" data-testid="btn-refill-change" onClick={() => {
-              if (changeDemandRecord) { setChangeForm(demandFromRecord(changeDemandRecord)); setChangeErrors({}); setChangeError(''); }
+              if (changeDemandRecord) { setChangeForm(demandFromRecord(state, changeDemandRecord)); setChangeErrors({}); setChangeError(''); }
             }} disabled={changeBusy}>重置为当前值</button>
             <LoadingButton busy={changeBusy} onClick={submitChange} data-testid="btn-change-confirm">确认变更（整体生效）</LoadingButton>
           </>
@@ -900,7 +949,7 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
               <AlertBar tone="warn">表单校验：{changeValidation.errors.join('；')}</AlertBar>
             )}
             <AlertBar tone="info">
-              变更动作从原保障记录进入；确认后在目标时窗先扣回本应用原保障 {changeGuarantee.id} 再评估新分配，版本 v{changeBaseVersion}→v{changeBaseVersion + 1} 整体生效。版本冲突或不可行将失败并保留原保障。
+              变更动作从原保障记录进入（部门 {guaranteeDept(state, changeGuarantee)}）；确认后在目标时窗先扣回本部门原保障 {changeGuarantee.id} 再评估新分配，版本 v{changeBaseVersion}→v{changeBaseVersion + 1} 整体生效。版本冲突或不可行将失败并保留原保障。
             </AlertBar>
             <div className="v3-card" style={{ marginBottom: 14 }}>
               <div className="v3-card-h"><div className="v3-card-title">变更前后影响</div></div>
@@ -911,11 +960,11 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
                     <KeyValue
                       cols={1}
                       items={[
-                        { label: '保障记录', value: `${changeGuarantee.id} · ${changeGuarantee.status === 'active' ? '生效中' : changeGuarantee.status}` },
+                        { label: '保障记录', value: `${changeGuarantee.id} · 部门 ${guaranteeDept(state, changeGuarantee)} · ${changeGuarantee.status === 'active' ? '生效中' : changeGuarantee.status}` },
                         { label: '双维量', value: `${fmtInt(changeGuarantee.input)} / ${fmtInt(changeGuarantee.output)} Token/s` },
                         { label: '时段', value: guaranteePeriodLabel(changeGuarantee) },
-                        { label: '替换本应用原保障后可分配', value: beforeEval ? `${fmtInt(minAllocatable(beforeEval).sInput)} / ${fmtInt(minAllocatable(beforeEval).sOutput)}（缺口 ${fmtInt(beforeEval.gapInput)} / ${fmtInt(beforeEval.gapOutput)}）` : '—' },
-                        { label: '原授权', value: (() => { const gr = grantForDemand(state, changeDemandRecord.appId, changeDemandRecord.serviceId); return gr ? `${gr.id}（${gr.mode === 'shared' ? '共享模式保留' : '保障模式'}）` : '无有效授权'; })() },
+                        { label: '替换本部门原保障后可分配', value: beforeEval ? `${fmtInt(minAllocatable(beforeEval).sInput)} / ${fmtInt(minAllocatable(beforeEval).sOutput)}（缺口 ${fmtInt(beforeEval.gapInput)} / ${fmtInt(beforeEval.gapOutput)}）` : '—' },
+                        { label: '原授权', value: (() => { const gr = grantForDemand(state, demandDept(state, changeDemandRecord), changeDemandRecord.serviceId); return gr ? `${formatGrantId(state, gr.id, guaranteeDept(state, changeGuarantee))}（${gr.mode === 'shared' ? '共享模式保留' : '保障模式'}）` : '无有效授权'; })() },
                       ]}
                     />
                   </div>
@@ -926,9 +975,10 @@ export default function ProductionDemandPage({ navigate, notify, query }: PagePr
                         cols={1}
                         items={[
                           { label: '需求名称', value: changeValidation.payload.name as string },
+                          { label: '部门', value: changeValidation.payload.dept as string },
                           { label: '双维量', value: `${fmtInt(changeValidation.payload.input as number)} / ${fmtInt(changeValidation.payload.output as number)} Token/s` },
                           { label: '时段', value: `${changeValidation.payload.startDate} 至 ${changeValidation.payload.endDate} · 每日 ${changeValidation.payload.dailyStart}–${changeValidation.payload.dailyEnd}` },
-                          { label: '替换本应用原保障后可分配', value: `${fmtInt(minAllocatable(changePreviewEval).sInput)} / ${fmtInt(minAllocatable(changePreviewEval).sOutput)}` },
+                          { label: '替换本部门原保障后可分配', value: `${fmtInt(minAllocatable(changePreviewEval).sInput)} / ${fmtInt(minAllocatable(changePreviewEval).sOutput)}` },
                           { label: '缺口 / 可行性', value: changePreviewEval.feasible ? <Tag tone="ok">无缺口，可整体生效</Tag> : <Tag tone="err">缺口 {fmtInt(changePreviewEval.gapInput)} / {fmtInt(changePreviewEval.gapOutput)}，将失败保留原保障</Tag> },
                         ]}
                       />
@@ -957,8 +1007,9 @@ function DemandDetailContent({
   onEvaluate: () => void; evalBusy: boolean; onActivate: () => void; onEnd: () => void; onExpand: () => void;
   onOpenChange: (g: GuaranteeRecord) => void;
 }) {
+  const dept = demandDept(state, demand);
   const guarantees = guaranteesForDemand(state, demand.id);
-  const grant = grantForDemand(state, demand.appId, demand.serviceId);
+  const grant = grantForDemand(state, dept, demand.serviceId);
   const supply = supplyStatus(state, demand.serviceId);
   const evalResult = demand.evalResult;
   const tight = evalTightest(evalResult, demand.input, demand.output);
@@ -974,15 +1025,15 @@ function DemandDetailContent({
       )}
       {demand.status === 'active' && (
         <AlertBar tone="ok">
-          已开通：保障 {demand.guaranteeId || '—'} 生效中；复用应用原授权 {grant?.id || '—'} 并保留原共享模式供窗口外使用。到期（每日 {demand.dailyEnd}）后自动恢复原共享模式。
+          已开通：保障 {demand.guaranteeId || '—'} 生效中；复用部门原授权 {grant?.id || '—'} 并保留原共享模式供窗口外使用。到期（每日 {demand.dailyEnd}）后自动恢复原共享模式。
         </AlertBar>
       )}
       {demand.status === 'ended' && (
-        <AlertBar tone="info">需求已结束；关联保障已释放，应用原共享授权保留。</AlertBar>
+        <AlertBar tone="info">需求已结束；关联保障已释放，部门原共享授权保留。</AlertBar>
       )}
       {demand.mode === 'guarantee' && demand.status !== 'active' && demand.status !== 'ended' && !grant && (
         <AlertBar tone="warn">
-          应用尚未授权该服务，开通会被拒绝（NO_GRANT）。请先在 <button className="v3-link" onClick={() => navigate('/services/apps')}>业务应用 P13</button> 完成授权。
+          部门尚未授权该服务，开通会被拒绝（NO_GRANT）。请先在 <button className="v3-link" onClick={() => navigate('/services/bindings')}>模型服务 P12</button> 为该部门完成授权。
         </AlertBar>
       )}
 
@@ -991,7 +1042,7 @@ function DemandDetailContent({
         items={[
           { label: '需求号', value: demand.id },
           { label: '状态', value: <StatusTag status={demand.status} label={statusLabel} /> },
-          { label: '部门 / 应用', value: `${demand.dept} · ${appLabel(state, demand.appId)}` },
+          { label: '需求部门', value: dept },
           { label: '模型版本', value: modelVersionLabel(state, demand.modelId, demand.versionId) },
           { label: '模型服务', value: serviceLabel(state, demand.serviceId) },
           { label: '模式', value: <Tag tone={demand.mode === 'guarantee' ? 'info' : 'ghost'}>{demand.mode === 'guarantee' ? '保障模式' : '共享模式'}</Tag> },
@@ -1005,7 +1056,7 @@ function DemandDetailContent({
       />
 
       <div style={{ height: 16 }} />
-      <div className="v3-section-title">关联保障记录（与 P10/P13 共用同一记录）</div>
+      <div className="v3-section-title">关联保障记录（与 P10 共用同一记录）</div>
       {guarantees.length === 0 ? (
         <div className="v3-muted" style={{ marginBottom: 14 }}>
           {demand.mode === 'shared' ? '共享模式需求不写入保障记录，直接使用共享余量。' : '尚未开通保障；评估无缺口后可开通，开通只锁定一次并写入一份保障。'}
@@ -1032,10 +1083,13 @@ function DemandDetailContent({
                   <div style={{ height: 8 }} />
                   <KeyValue
                     items={[
-                      { label: '双维量', value: `${fmtInt(g.input)} / ${fmtInt(g.output)} Token/s` },
+                      { label: '部门', value: guaranteeDept(state, g) },
+                      { label: '服务', value: serviceShort(state, g.serviceId) },
+                      { label: '原需求', value: g.demandId ? `${g.demandId} · ${state.demands.find((x) => x.id === g.demandId)?.name || '—'}` : '—（授权直接保障）' },
                       { label: '时段', value: guaranteePeriodLabel(g) },
+                      { label: '双维量', value: `${fmtInt(g.input)} / ${fmtInt(g.output)} Token/s` },
                       { label: '借用许可', value: g.allowBorrow ? '允许借用' : '禁止借用' },
-                      { label: '授权 / 版本', value: `${g.grantId} · v${g.version}${grant?.mode === 'shared' ? '（原共享授权保留）' : ''}` },
+                      { label: '授权 / 版本', value: `${formatGrantId(state, g.grantId, guaranteeDept(state, g))} · v${g.version}${grant?.mode === 'shared' ? '（原共享授权保留）' : ''}` },
                     ]}
                   />
                 </div>
@@ -1055,7 +1109,7 @@ function DemandDetailContent({
         <>
           <AlertBar tone={evalResult.feasible ? 'ok' : 'warn'}>
             <strong>{evalResult.feasible ? '可交付' : '存在缺口'}：</strong>{evalResult.summary}
-            <div className="v3-help">评估时间 {evalResult.evaluatedAt.replace('T', ' ').replace('+08:00', '')} · 替换本应用原保障后最小可分配 {fmtInt(minAlloc.sInput)} / {fmtInt(minAlloc.sOutput)} Token/s</div>
+            <div className="v3-help">评估时间 {evalResult.evaluatedAt.replace('T', ' ').replace('+08:00', '')} · 替换本部门原保障后最小可分配 {fmtInt(minAlloc.sInput)} / {fmtInt(minAlloc.sOutput)} Token/s</div>
           </AlertBar>
           {tight.win && (
             <div className="v3-alert info" style={{ marginTop: 8 }}>

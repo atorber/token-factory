@@ -12,8 +12,9 @@ import {
 } from '../../shell/ui';
 import { Icon } from '../../components/Icon';
 import {
-  StatusTag, appLabel, guaranteePeriodLabel, freeNodeIdsForLine, lineModelLabel, modelVersionLabel,
+  StatusTag, guaranteePeriodLabel, freeNodeIdsForLine, lineModelLabel, modelVersionLabel,
   serviceLabel, serviceShort, supplyStatus, todayOf, yesterdayOf,
+  demandDept, guaranteeDept, lenderDept, borrowerDept, grantDept, formatGrantId,
 } from './shared';
 import { guaranteeCoversAt, labelStatus } from '../../mock/selectors';
 
@@ -210,13 +211,14 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
   );
   const cur = ledger.current || ledger.windows[0] || null;
   const curGuaranteeIds = cur?.activeGuaranteeIds || [];
-  const serviceGuarantees = state.guarantees.filter((g) => g.serviceId === effectiveService);
+  const serviceGuarantees = ledger.guarantees;
   const activeGuarantees = serviceGuarantees.filter((g) => g.status === 'active');
   const currentGuarantees = activeGuarantees.filter((g) => curGuaranteeIds.includes(g.id) || (cur && guaranteeCoversAt(g, parseMs(`${cur.date}T${cur.start === '24:00' ? '00:00' : cur.start}:00+08:00`))));
-  const borrows = state.borrows.filter((b) => b.serviceId === effectiveService);
+  const borrows = ledger.borrows;
   const linesOfService = (svc?.lineIds || []).map((id) => state.lines.find((l) => l.id === id)).filter(Boolean) as LineRecord[];
   const supply = supplyStatus(state, effectiveService);
-  const parts = currentGuarantees.map((g) => ({ g, app: state.apps.find((a) => a.id === g.appId) }));
+  const xfDeptUsage = state.realtimeUsage['客服部'] || Object.values(state.realtimeUsage)[0] || { input: 0, output: 0 };
+  const parts = currentGuarantees.map((g) => ({ g, dept: guaranteeDept(state, g) }));
 
   const gapValue = cur ? Math.max(cur.gInput, cur.gOutput) : 0;
   const hasGap = !!cur && (cur.gInput > 0 || cur.gOutput > 0);
@@ -260,7 +262,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
     const evalEnd = endDate || addDays(todayStr, 6);
     if (evalEnd < evalStart) return { error: '结束日期不早于开始日期' } as const;
     const res = selectors.evaluateDemand(state, {
-      appId: adjustTarget.appId, modelId: svcObj.modelId, versionId: svcObj.versionId, serviceId: adjustTarget.serviceId,
+      dept: guaranteeDept(state, adjustTarget), modelId: svcObj.modelId, versionId: svcObj.versionId, serviceId: adjustTarget.serviceId,
       input, output, hitRatePct: adjustTarget.hitRatePct, startDate: evalStart, endDate: evalEnd,
       dailyStart: adjStart, dailyEnd: adjEnd,
     }, adjustTarget.id);
@@ -405,7 +407,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
               style={{ textAlign: 'left', cursor: 'pointer' }}
               data-testid="ledger-s"
               onClick={() => setGapOpen(true)}
-              title="点击查看具体服务、剩余与受影响应用"
+              title="点击查看具体服务、剩余与受影响部门"
             >
               <div className="v3-metric-label">剩余 S（Token/s） · 点击查看分配</div>
               <div className="v3-metric-value" data-testid="ledger-s-input" style={{ color: (cur?.sInput ?? 0) <= 0 ? 'var(--v3-orange)' : undefined }}>{fmtInt(cur?.sInput ?? 0)}</div>
@@ -417,9 +419,9 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
               style={{ textAlign: 'left', cursor: 'pointer', borderColor: hasGap ? 'var(--v3-red)' : undefined, background: hasGap ? '#fff7f6' : undefined }}
               data-testid="ledger-gap"
               onClick={() => setGapOpen(true)}
-              title="点击查看缺口服务与受影响应用"
+              title="点击查看缺口服务与受影响部门"
             >
-              <div className="v3-metric-label" style={{ color: hasGap ? 'var(--v3-red)' : undefined }}>缺口 G（Token/s） · 点击查看受影响应用</div>
+              <div className="v3-metric-label" style={{ color: hasGap ? 'var(--v3-red)' : undefined }}>缺口 G（Token/s） · 点击查看受影响部门</div>
               <div className="v3-metric-value" data-testid="ledger-g-input" style={{ color: hasGap ? 'var(--v3-red)' : undefined }}>{fmtInt(cur?.gInput ?? 0)}</div>
               <div className="v3-metric-sub">输出 <span data-testid="ledger-g-output">{fmtInt(cur?.gOutput ?? 0)}</span> · max(L−C, 0)</div>
             </button>
@@ -428,8 +430,8 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
           {hasGap && (
             <AlertBar tone="err">
               <strong>当前窗口存在保障缺口 {fmtInt(cur?.gInput ?? 0)} / {fmtInt(cur?.gOutput ?? 0)} Token/s：</strong>
-              {parts.length ? `受影响应用：${parts.map((p) => `${p.app?.name || p.g.appId}（${p.g.appId}）`).join('、')}` : '服务可用供给低于已保障量'}。
-              <button className="v3-link" onClick={() => setGapOpen(true)} data-testid="ledger-gap-link">查看具体服务与受影响应用 →</button>
+              {parts.length ? `受影响部门：${parts.map((p) => `${p.dept}（${p.g.id}）`).join('、')}` : '服务可用供给低于已保障量'}。
+              <button className="v3-link" onClick={() => setGapOpen(true)} data-testid="ledger-gap-link">查看具体服务与受影响部门 →</button>
             </AlertBar>
           )}
           {noRemaining && (
@@ -461,7 +463,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
             <div className="v3-card-h">
               <div>
                 <div className="v3-card-title">逐窗台账（C / L / S / G）</div>
-                <div className="v3-card-desc">按每日时段、保障起止与跨日边界切窗；当前窗口高亮。点击缺口值可查看受影响应用。</div>
+                <div className="v3-card-desc">按每日时段、保障起止与跨日边界切窗；当前窗口高亮。点击缺口值可查看受影响部门。</div>
               </div>
             </div>
             <div className="v3-card-b">
@@ -502,7 +504,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
                             </td>
                             <td>{w.activeGuaranteeIds.length ? w.activeGuaranteeIds.map((id) => {
                               const g = state.guarantees.find((x) => x.id === id);
-                              return <Tag key={id} tone="info">{id}{g ? ` · ${g.appId}` : ''}</Tag>;
+                              return <Tag key={id} tone="info">{id}{g ? ` · ${guaranteeDept(state, g)}` : ''}</Tag>;
                             }) : <span className="v3-muted">—</span>}</td>
                           </tr>
                         );
@@ -607,20 +609,21 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
         <div className="v3-card" data-testid="ledger-tab-panel-guarantees">
           <div className="v3-card-h">
             <div>
-              <div className="v3-card-title">保障记录（与 P09 / P13 共用同一记录，不重复增加）</div>
+              <div className="v3-card-title">部门保障记录（与 P09 共用同一记录，不重复增加）</div>
               <div className="v3-card-desc">调整保障先排除自身重评，不可行拒绝并保留旧记录；释放保障同步结束关联需求；同一需求不会生成第二份保障。</div>
             </div>
           </div>
           <div className="v3-card-b">
             {serviceGuarantees.length === 0 ? (
-              <EmptyState icon="shield" title="暂无保障记录" desc="可在 P09 生产需求开通保障，或在 P13 业务应用授权服务时配置保障。" action={<button className="v3-btn primary" onClick={() => navigate('/planning/demands')}>前往生产需求</button>} />
+              <EmptyState icon="shield" title="暂无保障记录" desc="可在 P09 生产需求开通保障，或由部门授权服务时配置保障。" action={<button className="v3-btn primary" onClick={() => navigate('/planning/demands')}>前往生产需求</button>} />
             ) : (
               <div className="v3-table-wrap">
                 <table className="v3-table" data-testid="ledger-guarantees-table">
                   <thead>
                     <tr>
                       <th>保障号</th>
-                      <th>应用</th>
+                      <th>部门</th>
+                      <th>服务</th>
                       <th>原需求</th>
                       <th>分配产线</th>
                       <th>开始 / 结束时间</th>
@@ -641,20 +644,26 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
                       const statusLabel = g.status === 'active'
                         ? (coveredNow ? '生效中（当前窗口覆盖）' : (extract || g.startDate > cur?.date || (g.endDate && cur?.date && cur.date > g.endDate) ? '生效中（当前窗口外）' : '生效中'))
                         : labelStatus(g.status);
-                      const app = state.apps.find((a) => a.id === g.appId);
                       const service = state.services.find((s) => s.id === g.serviceId);
                       return (
                         <tr key={g.id} data-testid={`guarantee-row-${g.id}`}>
                           <td>
                             <div className="v3-strong">{g.id}</div>
-                            <div className="v3-muted v3-small">v{g.version} · {g.grantId}</div>
+                            <div className="v3-muted v3-small">v{g.version} · {formatGrantId(state, g.grantId, guaranteeDept(state, g))}</div>
                           </td>
-                          <td>{app ? app.name : g.appId}<div className="v3-muted v3-small">{g.appId} · {app?.dept || '—'}</div></td>
+                          <td>
+                            <div className="v3-strong">{guaranteeDept(state, g)}</div>
+                            <div className="v3-muted v3-small">{g.mode === 'guarantee' ? '保障模式' : g.mode}</div>
+                          </td>
+                          <td>
+                            <div>{service ? `${service.displayName}` : g.serviceId}</div>
+                            <div className="v3-muted v3-small">{service ? `${service.id} · ${service.callId}` : g.serviceId}</div>
+                          </td>
                           <td>
                             {demand ? (
                               <>
                                 <button className="v3-link" onClick={() => navigate(`/planning/demands?demand=${demand.id}`)} data-testid={`guarantee-demand-${g.id}`}>{demand.id} · {demand.name}</button>
-                                <div className="v3-muted v3-small">模式 {demand.mode === 'guarantee' ? '保障' : '共享'} · {demand.status === 'active' ? '已开通' : labelStatus(demand.status)}</div>
+                                <div className="v3-muted v3-small">部门 {demandDept(state, demand)} · 模式 {demand.mode === 'guarantee' ? '保障' : '共享'} · {demand.status === 'active' ? '已开通' : labelStatus(demand.status)}</div>
                               </>
                             ) : <span className="v3-muted">—（授权直接保障）</span>}
                           </td>
@@ -695,7 +704,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
               </div>
             )}
             <div className="v3-help" style={{ marginTop: 10 }}>
-              记录总数 {serviceGuarantees.length} 条（生效 {serviceGuarantees.filter((g) => g.status === 'active').length} 条）；开通需求时只锁定一次并写入 1 份保障，窗口外沿用应用原共享授权，不会重复增加保障记录。
+              记录总数 {serviceGuarantees.length} 条（生效 {serviceGuarantees.filter((g) => g.status === 'active').length} 条）；开通需求时只锁定一次并写入 1 份保障，窗口外沿用部门原共享授权，不会重复增加保障记录。
             </div>
           </div>
         </div>
@@ -706,7 +715,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
           {state.faults.guaranteeRecover && (
             <div data-testid="borrow-recover-alert">
               <AlertBar tone="warn">
-                <strong>保障流量回升：</strong>已停止新增借用（A01 maxBorrow = 0 / 0）；活动借用置为“回收中”，不新增保障（保障记录仍为 {serviceGuarantees.length} 条）；流式请求完成后归还。推进模拟时钟 ≥15 分钟自动归还。
+                <strong>保障流量回升：</strong>已停止新增借用（客服部 maxBorrow = 0 / 0）；活动借用置为“回收中”，不新增保障（保障记录仍为 {serviceGuarantees.length} 条）；流式请求完成后归还。推进模拟时钟 ≥15 分钟自动归还。
               </AlertBar>
             </div>
           )}
@@ -714,7 +723,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
             <div className="v3-card-h">
               <div>
                 <div className="v3-card-title">借用上限（M09）</div>
-                <div className="v3-card-desc">借用仅在原应用显式允许、无保障缺口时开放；借出量不增加 S，也不重复记作新保障。A01 可借上限 30,000 / 6,000；A02 禁借（未开启借用许可）。</div>
+                <div className="v3-card-desc">借用仅在部门显式允许、无保障缺口时开放；借出量不增加 S，也不重复记作新保障。客服部可借上限 30,000 / 6,000；产品部禁借（未开启借用许可）。</div>
               </div>
             </div>
             <div className="v3-card-b">
@@ -722,7 +731,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
                 <table className="v3-table" data-testid="ledger-borrow-caps-table">
                   <thead>
                     <tr>
-                      <th>应用</th>
+                      <th>部门</th>
                       <th>保障 / 未使用</th>
                       <th className="num">可借上限 输入/输出</th>
                       <th className="num">在借 / 回收中</th>
@@ -731,24 +740,18 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
                     </tr>
                   </thead>
                   <tbody>
-                    {Array.from(new Set(state.grants.filter((g) => g.serviceId === effectiveService && g.status === 'active').map((g) => g.appId))).map((appId) => {
-                      const app = state.apps.find((a) => a.id === appId);
-                      const bc = selectors.computeBorrowCap(state, appId, effectiveService) as unknown as {
-                        maxBorrowInput: number; maxBorrowOutput: number; unusedInput: number; unusedOutput: number;
-                        guaranteeInput: number; guaranteeOutput: number; activeBorrowInput: number; activeBorrowOutput: number;
-                        reclaimingInput: number; reclaimingOutput: number; availableNowInput: number; availableNowOutput: number;
-                        allowBorrow: boolean; stopNewBorrow: boolean; reason: string; guaranteeId: string | null;
-                      };
+                    {Array.from(new Set(state.grants.filter((g) => g.serviceId === effectiveService && g.status === 'active').map((g) => grantDept(state, g)))).map((dept) => {
+                      const bc = selectors.computeBorrowCap(state, dept, effectiveService);
                       return (
-                        <tr key={appId} data-testid={`borrow-cap-${appId}`}>
+                        <tr key={dept} data-testid={`borrow-cap-${dept}`} data-dept={dept}>
                           <td>
-                            <div className="v3-strong">{app?.name || appId}</div>
-                            <div className="v3-muted v3-small">{appId} · {app?.dept || '—'}</div>
+                            <div className="v3-strong">{dept}</div>
+                            <div className="v3-muted v3-small">授权 {formatGrantId(state, state.grants.find((g) => g.serviceId === effectiveService && g.status === 'active' && grantDept(state, g) === dept)?.id, dept)}</div>
                           </td>
                           <td>
                             {bc.guaranteeId ? <>{fmtInt(bc.guaranteeInput)} / {fmtInt(bc.guaranteeOutput)}<div className="v3-muted v3-small">未使用 {fmtInt(bc.unusedInput)} / {fmtInt(bc.unusedOutput)}</div></> : <span className="v3-muted">无生效保障</span>}
                           </td>
-                          <td className="num" data-testid={`borrow-max-${appId}`}>
+                          <td className="num" data-testid={`borrow-max-${dept}`}>
                             <span className="v3-strong">{fmtInt(bc.maxBorrowInput)} / {fmtInt(bc.maxBorrowOutput)}</span>
                           </td>
                           <td className="num">
@@ -762,13 +765,13 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
                               : bc.stopNewBorrow
                                 ? <Tag tone="warn">停止新增借用</Tag>
                                 : <Tag tone="ok">允许借用</Tag>}
-                            <div className="v3-muted v3-small">{!bc.allowBorrow && bc.guaranteeId ? '原应用未开启借用许可（A02 禁借）' : bc.reason}</div>
+                            <div className="v3-muted v3-small">{!bc.allowBorrow && bc.guaranteeId ? `${dept} 未开启借用许可（禁借）` : bc.reason}</div>
                           </td>
                         </tr>
                       );
                     })}
                     {state.grants.filter((g) => g.serviceId === effectiveService && g.status === 'active').length === 0 && (
-                      <tr><td colSpan={6}><span className="v3-muted">该服务暂无有效授权应用。</span></td></tr>
+                      <tr><td colSpan={6}><span className="v3-muted">该服务暂无有效授权部门。</span></td></tr>
                     )}
                   </tbody>
                 </table>
@@ -780,21 +783,21 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
           <div className="v3-card">
             <div className="v3-card-h">
               <div>
-                <div className="v3-card-title">借用记录</div>
-                <div className="v3-card-desc">借出方（仅 A01 允许）、借入方、实际占用与回收结果 active / reclaiming / returned；回收中显示进度，保障记录不重复增加。</div>
+                <div className="v3-card-title">部门借用记录</div>
+                <div className="v3-card-desc">借出部门（客服部）、借入部门、实际占用与回收结果 active / reclaiming / returned；回收中显示进度，保障记录不重复增加。</div>
               </div>
             </div>
             <div className="v3-card-b">
               {borrows.length === 0 ? (
-                <EmptyState icon="repeat" title="暂无借用记录" desc="当允许借用的保障存在未使用余量且服务无缺口时，可由应用借用；原应用需求回升时停止新增借用并回收。" />
+                <EmptyState icon="repeat" title="暂无借用记录" desc="当允许借用的保障存在未使用余量且服务无缺口时，可由部门借用；原部门需求回升时停止新增借用并回收。" />
               ) : (
                 <div className="v3-table-wrap">
                   <table className="v3-table" data-testid="ledger-borrows-table">
                     <thead>
                       <tr>
                         <th>借用号</th>
-                        <th>借出方</th>
-                        <th>借入方</th>
+                        <th>借出部门</th>
+                        <th>借入部门</th>
                         <th className="num">实际占用 输入/输出</th>
                         <th>状态</th>
                         <th>回收结果 / 进度</th>
@@ -803,15 +806,15 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
                     </thead>
                     <tbody>
                       {borrows.map((b: BorrowRecord) => {
-                        const lender = state.apps.find((a) => a.id === b.lenderAppId);
-                        const borrower = state.apps.find((a) => a.id === b.borrowerAppId);
+                        const lDept = lenderDept(state, b);
+                        const bDept = borrowerDept(state, b);
                         const elapsedMin = b.reclaimStartedAt ? Math.max(0, (parseMs(state.clock) - parseMs(b.reclaimStartedAt)) / 60000) : 0;
                         const pct = b.status === 'reclaiming' ? Math.min(100, Math.round((elapsedMin / 15) * 100)) : b.status === 'returned' ? 100 : 0;
                         return (
                           <tr key={b.id} data-testid={`borrow-row-${b.id}`}>
-                            <td><span className="v3-strong">{b.id}</span><div className="v3-muted v3-small">保障 {b.lenderGuaranteeId} · 授权 {b.borrowerGrantId}</div></td>
-                            <td>{lender?.name || b.lenderAppId}<div className="v3-muted v3-small">{b.lenderAppId}</div></td>
-                            <td>{borrower?.name || b.borrowerAppId}<div className="v3-muted v3-small">{b.borrowerAppId}</div></td>
+                            <td><span className="v3-strong">{b.id}</span><div className="v3-muted v3-small">保障 {b.lenderGuaranteeId} · 授权 {formatGrantId(state, b.borrowerGrantId, bDept)}</div></td>
+                            <td><span className="v3-strong">{lDept}</span><div className="v3-muted v3-small">借出部门</div></td>
+                            <td><span className="v3-strong">{bDept}</span><div className="v3-muted v3-small">借入部门 · {serviceShort(state, b.serviceId)}</div></td>
                             <td className="num">
                               {fmtInt(b.input)} / {fmtInt(b.output)}
                               <div className="v3-muted v3-small">未归还 {fmtInt(Math.max(b.input - b.returnedInput, 0))} / {fmtInt(Math.max(b.output - b.returnedOutput, 0))}</div>
@@ -821,7 +824,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
                               {state.faults.guaranteeRecover && b.status !== 'returned' && <div className="v3-muted v3-small">保障流量回升：停止新增借用</div>}
                             </td>
                             <td>
-                              {b.status === 'active' && <div>借出中，待原应用需求回升后回收；不新增保障。</div>}
+                              {b.status === 'active' && <div>借出中，待原部门需求回升后回收；不新增保障。</div>}
                               {b.status === 'reclaiming' && (
                                 <>
                                   <div className="v3-strong">回收中：已停止新增借用，流式请求完成后归还</div>
@@ -847,7 +850,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
                 </div>
               )}
               <div className="v3-help" style={{ marginTop: 10 }}>
-                保障记录 {serviceGuarantees.length} 条不因借用新增；A01 实时用量 {fmtInt(state.realtimeUsage.A01?.input ?? 0)} / {fmtInt(state.realtimeUsage.A01?.output ?? 0)} Token/s（保障 50,000 / 10,000）。
+                保障记录 {serviceGuarantees.length} 条不因借用新增；客服部实时用量 {fmtInt(xfDeptUsage.input)} / {fmtInt(xfDeptUsage.output)} Token/s（保障 50,000 / 10,000）。
               </div>
             </div>
           </div>
@@ -882,17 +885,18 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
         {supply.pendingConfirm && (
           <AlertBar tone="warn">共享上限/基线待确认：{supply.reasons.join('；')}。暂停新增保障，避免超额承诺。</AlertBar>
         )}
-        <div className="v3-section-title" style={{ marginTop: 14 }}>受影响应用（当前窗口生效保障）</div>
+        <div className="v3-section-title" style={{ marginTop: 14 }}>受影响部门（当前窗口生效保障）</div>
         {parts.length === 0 ? (
           <div className="v3-muted">当前窗口没有生效保障记录；若 S=0 表示剩余可分配为 0，无法新增保障。</div>
         ) : (
           <div className="v3-table-wrap">
             <table className="v3-table">
-              <thead><tr><th>应用</th><th>保障记录</th><th>来源需求</th><th className="num">输入 / 输出</th><th>当前覆盖</th></tr></thead>
+              <thead><tr><th>部门</th><th>服务</th><th>保障记录</th><th>来源需求</th><th className="num">输入 / 输出</th><th>当前覆盖</th></tr></thead>
               <tbody>
-                {parts.map(({ g, app }) => (
+                {parts.map(({ g, dept }) => (
                   <tr key={g.id}>
-                    <td>{app?.name || g.appId}<div className="v3-muted v3-small">{g.appId} · {app?.dept || '—'}</div></td>
+                    <td>{dept}</td>
+                    <td>{serviceShort(state, g.serviceId)}<div className="v3-muted v3-small">{g.mode === 'guarantee' ? '保障模式' : g.mode}</div></td>
                     <td>{g.id}</td>
                     <td>{g.demandId ? <button className="v3-link" onClick={() => { setGapOpen(false); navigate(`/planning/demands?demand=${g.demandId}`); }}>{g.demandId}</button> : <span className="v3-muted">授权直接保障</span>}</td>
                     <td className="num">{fmtInt(g.input)} / {fmtInt(g.output)}</td>
@@ -905,7 +909,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
         )}
         {(hasGap || noRemaining) && parts.length > 0 && (
           <AlertBar tone="err">
-            当前窗口可用 C 低于已保障 L，受影响应用：{parts.map((p) => `${p.app?.name || p.g.appId}（${p.g.appId}）`).join('、')}；请扩产或调整/释放保障，不能超额承诺。
+            当前窗口可用 C 低于已保障 L，受影响部门：{parts.map((p) => `${p.dept}（${p.g.id}）`).join('、')}；请扩产或调整/释放保障，不能超额承诺。
           </AlertBar>
         )}
         <div className="v3-section-title" style={{ marginTop: 14 }}>产线可用与故障/停机原因</div>
@@ -951,7 +955,7 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
           <>
             {adjError && <AlertBar tone="err">{adjError}</AlertBar>}
             <AlertBar tone="info">
-              {adjustTarget.id} · {appLabel(state, adjustTarget.appId)} · {serviceShort(state, adjustTarget.serviceId)}；调整前先排除自身保障重新评估，不可行将拒绝并保留旧记录。
+              {adjustTarget.id} · 部门 {guaranteeDept(state, adjustTarget)} · {serviceShort(state, adjustTarget.serviceId)}；调整前先排除自身保障重新评估，不可行将拒绝并保留旧记录。
             </AlertBar>
             <div className="v3-form-grid">
               <div className="v3-field">
@@ -1012,11 +1016,11 @@ export default function CapacityLedgerPage({ navigate, notify, query }: PageProp
             {releaseError && <AlertBar tone="err">{releaseError}</AlertBar>}
             <KeyValue
               items={[
-                { label: '影响对象', value: `${releaseTarget.id} · ${appLabel(state, releaseTarget.appId)} · ${serviceShort(state, releaseTarget.serviceId)}` },
+                { label: '影响对象', value: `${releaseTarget.id} · 部门 ${guaranteeDept(state, releaseTarget)} · ${serviceShort(state, releaseTarget.serviceId)}` },
                 { label: '释放保障', value: `${fmtInt(releaseTarget.input)} / ${fmtInt(releaseTarget.output)} Token/s（每日 ${releaseTarget.dailyStart}–${releaseTarget.dailyEnd}）` },
                 { label: '资源变化', value: `剩余可分配 S 增加上述已保障量；容量重新可分配` },
                 { label: '关联需求', value: releaseTarget.demandId ? `${releaseTarget.demandId} 同步置为已结束` : '无' },
-                { label: '授权保留', value: '应用原有授权仍有效（共享模式可继续使用共享余量）' },
+                { label: '授权保留', value: '部门原有授权仍有效（共享模式可继续使用共享余量）' },
               ]}
             />
             <div className="v3-help">释放不删除记录（状态置为已释放），因此保障记录仍是同一条，不会新增副本。</div>

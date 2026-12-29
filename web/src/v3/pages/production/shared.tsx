@@ -1,6 +1,7 @@
 import React from 'react';
-import type { DemandEvalResult, DemandEvalWindow, GuaranteeRecord, LineRecord, NodeRecord, V3State } from '../../mock/types';
-import { computeLineCapacity, computeServiceCapacity, lineFaultInfo, previewPolicy } from '../../mock/selectors';
+import type { BorrowRecord, DemandEvalResult, DemandEvalWindow, DemandRecord, GuaranteeRecord, GrantRecord, ImageVersion, LineRecord, NodeRecord, RecipeRecord, V3State } from '../../mock/types';
+import { computeLineCapacity, computeServiceCapacity, imageVersionById, lineFaultInfo, previewPolicy } from '../../mock/selectors';
+import { borrowerDeptOf, deptOfDemand, deptOfGrant, deptOfGuarantee, lenderDeptOf, resolveDept } from '../../mock/depts';
 import { parseMs, toShDay, addDays } from '../../mock/time';
 import { fmtInt, fmtRmbInt } from '../../format';
 import { Tag } from '../../shell/ui';
@@ -28,9 +29,124 @@ export function modelVersionLabel(state: V3State, modelId: string, versionId: st
   return `${m.name} ${v?.version || versionId}`;
 }
 
-export function appLabel(state: V3State, appId: string): string {
-  const a = state.apps.find((x) => x.id === appId);
-  return a ? `${a.name}（${appId}）` : appId;
+export function demandDept(state: V3State, d: { dept?: string; appId?: string }): string {
+  return deptOfDemand(d as DemandRecord, state.apps);
+}
+
+export function guaranteeDept(state: V3State, g: { dept?: string; appId?: string }): string {
+  return deptOfGuarantee(g as GuaranteeRecord, state.apps);
+}
+
+export function grantDept(state: V3State, g: { dept?: string; appId?: string }): string {
+  return deptOfGrant(g as GrantRecord, state.apps);
+}
+
+export function lenderDept(state: V3State, b: { lenderDept?: string; lenderAppId?: string }): string {
+  return lenderDeptOf(b as BorrowRecord, state.apps);
+}
+
+export function borrowerDept(state: V3State, b: { borrowerDept?: string; borrowerAppId?: string }): string {
+  return borrowerDeptOf(b as BorrowRecord, state.apps);
+}
+
+/** 部门（或旧 appId）在指定服务上的有效授权。 */
+export function grantForServiceDept(state: V3State, deptOrAppId: string, serviceId: string) {
+  const dept = resolveDept(deptOrAppId, state.apps);
+  return state.grants.find((g) => g.status === 'active' && g.serviceId === serviceId && deptOfGrant(g, state.apps) === dept) || null;
+}
+
+export const IMAGE_STATUS_LABEL: Record<string, string> = {
+  draft: '草稿', valid: '已校验', invalid: '校验失败', enabled: '已启用', disabled: '已停用', missing: '未选择',
+};
+
+export interface RecipeImageSnapshot {
+  recipeId: string;
+  recipeVersion: string;
+  chipLabel: string;
+  imageId: string;
+  imageName: string;
+  imageTag: string;
+  imageVersion: string;
+  repoUrl: string;
+  framework: string;
+  frameworkVersion: string;
+  runtime: string;
+  runtimeVersion: string;
+  imageRef: string;
+  status: string;
+  statusLabel: string;
+  image: ImageVersion | null;
+}
+
+function imageLabelText(image: ImageVersion | null, recipe?: Partial<RecipeRecord> | null): string {
+  if (image) return `${image.id} · ${image.name} · ${image.repoUrl}:${image.tag}（镜像版本 ${image.version}）`;
+  if (recipe?.imageRef) return `${recipe.imageVersionId || '—'} · ${recipe.imageRef}`;
+  return '未选择推理镜像';
+}
+
+/** 配方/产线镜像快照：优先取配方已锁定的镜像引用与派生字段；镜像记录仅用于展示名称、tag 与当前状态。 */
+export function recipeImageSnapshot(state: V3State, recipe: Partial<RecipeRecord> | null | undefined, recipeVersionOverride?: number): RecipeImageSnapshot {
+  const image = imageVersionById(state, recipe?.imageVersionId);
+  const status = image?.status || (recipe?.imageVersionId ? 'missing' : 'missing');
+  return {
+    recipeId: recipe?.id || '—',
+    recipeVersion: String(recipeVersionOverride ?? recipe?.version ?? '—'),
+    chipLabel: recipe?.chipLabel || '—',
+    imageId: recipe?.imageVersionId || '—',
+    imageName: image?.name || (recipe?.imageRef || '未选择推理镜像'),
+    imageTag: image?.tag || (recipe?.imageRef || '—'),
+    imageVersion: recipe?.imageVersionId ? (image?.version || '—') : '—',
+    repoUrl: image?.repoUrl || '—',
+    framework: recipe?.engine || image?.engine || '—',
+    frameworkVersion: recipe?.engineVersion || image?.engineVersion || '',
+    runtime: recipe?.runtime || image?.runtime || '—',
+    runtimeVersion: recipe?.runtimeVersion || image?.runtimeVersion || '',
+    imageRef: image ? `${image.id} · ${image.name} · ${image.repoUrl}:${image.tag}（镜像版本 ${image.version}）` : imageLabelText(image, recipe),
+    status,
+    statusLabel: IMAGE_STATUS_LABEL[status] || (image ? image.status : '未选择'),
+    image,
+  };
+}
+
+export function lineImageSnapshot(state: V3State, line: Pick<LineRecord, 'recipeId' | 'recipeVersion'>): RecipeImageSnapshot {
+  const recipe = state.recipes.find((r) => r.id === line.recipeId) || null;
+  return recipeImageSnapshot(state, recipe, line.recipeVersion);
+}
+
+/** 旧兼容授权 ID 仅按部门展示，避免界面出现旧编号。 */
+export function formatGrantId(state: V3State, grantId: string | null | undefined, dept?: string): string {
+  if (!grantId) return '—';
+  const m = /^GR-A0\d-(.+)$/.exec(grantId);
+  if (!m) return grantId;
+  let d = dept || '';
+  if (!d) {
+    for (const a of state.apps) if (grantId.includes(`-${a.id}-`)) { d = a.dept || ''; break; }
+  }
+  return d ? `GR-${d}-${m[1]}` : grantId;
+}
+
+export function imageFrameworkText(s: Pick<RecipeImageSnapshot, 'framework' | 'frameworkVersion'>): string {
+  return `${s.framework || '—'}${s.frameworkVersion ? ` ${s.frameworkVersion}` : ''}`;
+}
+
+export function imageRuntimeText(s: Pick<RecipeImageSnapshot, 'runtime' | 'runtimeVersion'>): string {
+  return `${s.runtime || '—'}${s.runtimeVersion ? ` ${s.runtimeVersion}` : ''}`;
+}
+
+/** 点击别名包裹：外层带新 testid，内层保留原 testid；el.click() 外层时转发到内层按钮。 */
+export function TestAlias({ aliasTestId, children }: { aliasTestId: string; children: React.ReactNode }) {
+  return (
+    <span
+      data-testid={aliasTestId}
+      style={{ display: 'inline-flex' }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          const child = e.currentTarget.firstElementChild as HTMLElement | null;
+          if (child) child.click();
+        }
+      }}
+    >{children}</span>
+  );
 }
 
 export function serviceLabel(state: V3State, serviceId: string): string {
@@ -54,8 +170,8 @@ export function chipLabelOfLine(state: V3State, line: LineRecord): string {
   return recipe?.chipLabel || '—';
 }
 
-export function grantForDemand(state: V3State, appId: string, serviceId: string) {
-  return state.grants.find((g) => g.appId === appId && g.serviceId === serviceId && g.status === 'active') || null;
+export function grantForDemand(state: V3State, deptOrAppId: string, serviceId: string) {
+  return grantForServiceDept(state, deptOrAppId, serviceId);
 }
 
 export function guaranteesForDemand(state: V3State, demandId: string): GuaranteeRecord[] {
