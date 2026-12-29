@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { PageProps } from '../../contract';
-import { useV3Store } from '../../mock';
+import { useV3Store, validateRecipeImage } from '../../mock';
 import type { BaselineRecord, RecipeRecord, V3State } from '../../mock/types';
 import {
   AlertBar, ConfirmDialog, Drawer, EmptyState, FilterBar, KeyValue, LoadingButton, PageHeader, Tag,
@@ -148,7 +148,9 @@ function publishBlockFor(state: V3State, b: BaselineRecord, recipe: RecipeRecord
   const version = model?.versions.find((v) => v.id === recipe.versionId);
   if (!version || version.status !== 'valid') return '配方模型版本未通过校验，不能发布；请先在 P06 完成模拟校验';
   const spec = state.deviceCatalog.find((d) => d.vendor === recipe.vendor && d.model === recipe.chipModel);
-  if (!spec || !spec.engines.includes(recipe.engine)) return '配方机型与引擎不兼容，不能发布；请改版重选兼容环境';
+  if (!spec || !spec.engines.includes(recipe.engine)) return '配方机型与推理框架不兼容，不能发布；请改版重选兼容环境';
+  const imgCheck = validateRecipeImage(state, recipe);
+  if (!imgCheck.ok) return `底座拒绝发布：${imgCheck.reason}`;
   return '';
 }
 
@@ -264,6 +266,8 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
   const formRecipeOptions = state.recipes.filter((r) => r.status !== 'disabled');
   const formModel = formRecipe ? state.models.find((m) => m.id === formRecipe.modelId) : undefined;
   const formVersion = formModel && formRecipe ? formModel.versions.find((v) => v.id === formRecipe.versionId) : undefined;
+  const formImage = formRecipe?.imageVersionId ? state.imageVersions.find((x) => x.id === formRecipe.imageVersionId) || null : null;
+  const formImageCheck = formRecipe ? validateRecipeImage(state, formRecipe) : { ok: true, reason: '' };
 
   function changeFormRecipe(recipeId: string) {
     const r = state.recipes.find((x) => x.id === recipeId);
@@ -360,6 +364,10 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
     ? state.baselines.find((b) => b.id === selectedBaselineId) || null
     : null;
   const selectedRecipe = selectedBaseline ? state.recipes.find((r) => r.id === selectedBaseline.recipeId) : undefined;
+  const selectedImage = selectedRecipe?.imageVersionId
+    ? state.imageVersions.find((x) => x.id === selectedRecipe.imageVersionId) || null
+    : null;
+  const selectedImageCheck = selectedRecipe ? validateRecipeImage(state, selectedRecipe) : { ok: true, reason: '' };
   const selectedEffective = selectedBaseline
     ? state.baselines.find((b) => b.recipeId === selectedBaseline.recipeId && b.recipeVersion === selectedBaseline.recipeVersion && b.status === 'published')
     : undefined;
@@ -524,6 +532,7 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
                   <tr>
                     <th>基线编号</th>
                     <th>配方 / 版本</th>
+                    <th>机型 / 推理框架 / 镜像</th>
                     <th>测试规模</th>
                     <th className="num">输入吞吐 (Token/s)</th>
                     <th className="num">命中率</th>
@@ -547,6 +556,22 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
                         </td>
                         <td>
                           {b.recipeId} · {r ? r.name : '配方不存在'} <span className="v3-muted">v{b.recipeVersion}</span>
+                        </td>
+                        <td>
+                          {r ? (
+                            <div className="v3-small">
+                              <div>{r.chipLabel}</div>
+                              <div className="v3-text-2">{r.engine} {r.engineVersion} · {r.runtime || '—'} {r.runtimeVersion || ''}</div>
+                              <div className="v3-text-2">
+                                {r.imageVersionId ? (() => {
+                                  const img = state.imageVersions.find((x) => x.id === r.imageVersionId);
+                                  return img
+                                    ? <span>{img.id} · 版本 {img.version} · tag <span className="m-mono">{img.tag}</span>{img.status !== 'enabled' && <Tag tone="warn">镜像{img.status === 'disabled' ? '已停用' : '不可用'}</Tag>}</span>
+                                    : <span className="m-mono">{r.imageVersionId}（不存在）</span>;
+                                })() : <span className="v3-muted">未选择镜像</span>}
+                              </div>
+                            </div>
+                          ) : <span className="v3-muted">—</span>}
                         </td>
                         <td>{fmtScale(b.testScale)}</td>
                         <td className="num">{fmtInt(b.inputThroughput)}</td>
@@ -632,8 +657,12 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
                 ))}
               </select>
               {formRecipe && (
-                <div className="v3-help">
+                <div className="v3-help" data-testid="baseline-form-image-context">
                   配方状态：{formRecipe.status} · 模型版本 {formVersion ? `${formVersion.version}（${formVersion.status === 'valid' ? '可用' : formVersion.status === 'pending' ? '待校验' : formVersion.status === 'invalid' ? '校验失败' : '停用'}）` : '—'}
+                  {' · '}机型 {formRecipe.chipLabel}（{formRecipe.vendor} / {formRecipe.chipModel}）
+                  {' · '}推理框架 {formRecipe.engine} {formRecipe.engineVersion}
+                  {' · '}运行环境 {formRecipe.runtime || '—'} {formRecipe.runtimeVersion || ''}
+                  {' · '}推理镜像 {formRecipe.imageVersionId ? (formImage ? `${formImage.id} ${formImage.name}（版本 ${formImage.version} · tag ${formImage.tag} · ${formImage.status === 'disabled' ? '已停用' : formImage.status === 'enabled' ? '已启用' : formImage.status}）` : `${formRecipe.imageVersionId}（不存在）`) : '未选择'}
                 </div>
               )}
             </div>
@@ -666,7 +695,12 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
           )}
           {formRecipe && formVersion && formVersion.status !== 'valid' && (
             <AlertBar tone="warn">
-              配方模型版本当前不可用：可保存基线草稿，但发布前需先在 P06 完成模型版本校验并确保引擎兼容。
+              配方模型版本当前不可用：可保存基线草稿，但发布前需先在 P06 完成模型版本校验并确保推理框架兼容。
+            </AlertBar>
+          )}
+          {formRecipe && !formImageCheck.ok && (
+            <AlertBar tone="err">
+              <span data-testid="baseline-form-image-invalid">配方推理镜像校验未通过（可保存基线草稿，但发布/替换将被底座拒绝）：{formImageCheck.reason}</span>
             </AlertBar>
           )}
         </DrawerSection>
@@ -997,6 +1031,15 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
           <>
             <NoteBar note={detailNote} />
 
+            {selectedRecipe && !selectedImageCheck.ok && (
+              <AlertBar tone={selectedBaseline.status === 'published' ? 'warn' : 'err'}>
+                <span data-testid="baseline-image-warning">
+                  配方推理镜像校验未通过：{selectedImageCheck.reason}
+                  {selectedBaseline.status === 'published' ? '（已发布基线/旧产线快照保留；重新发布或替换基线前需修复镜像引用）' : '（发布/替换将被底座拒绝）'}
+                </span>
+              </AlertBar>
+            )}
+
             {selectedBaseline.status === 'published' && (
               <AlertBar tone="ok">
                 当前有效基线（配方 {selectedBaseline.recipeId} v{selectedBaseline.recipeVersion}），已自动发布配方；可供 P11 创建产线选择。
@@ -1105,6 +1148,24 @@ export default function BaselinesPage({ navigate, notify, query }: PageProps) {
                   { label: '状态', value: <span className="m-row"><Tag tone={selectedBaseline.status === 'published' ? 'ok' : selectedBaseline.status === 'draft' ? 'warn' : 'ghost'}>{selectedBaseline.status === 'published' ? '已发布' : selectedBaseline.status === 'draft' ? '草稿' : selectedBaseline.status === 'replaced' ? '被替换' : '停用'}</Tag>{selectedEffective?.id === selectedBaseline.id && <Tag tone="brand">当前有效</Tag>}</span> },
                   { label: '配方 / 版本', value: selectedRecipe ? `${selectedRecipe.id} · ${selectedRecipe.name}（v${selectedBaseline.recipeVersion}）` : `${selectedBaseline.recipeId}（配方不存在）` },
                   { label: '模型 / 版本', value: `${selectedBaseline.modelId} · ${selectedBaseline.versionId}` },
+                  { label: '配方机型', value: selectedRecipe ? `${selectedRecipe.chipLabel}（${selectedRecipe.vendor} / ${selectedRecipe.chipModel}）` : '—' },
+                  { label: '推理框架', value: selectedRecipe ? `${selectedRecipe.engine} ${selectedRecipe.engineVersion}` : '—' },
+                  { label: '运行环境', value: selectedRecipe ? `${selectedRecipe.runtime || '—'} ${selectedRecipe.runtimeVersion || ''}`.trim() : '—' },
+                  {
+                    label: '推理镜像（版本 + tag）',
+                    value: selectedRecipe ? (
+                      selectedRecipe.imageVersionId ? (
+                        <span data-testid="baseline-image-context">
+                          {selectedImage ? (
+                            <>
+                              <span className="m-mono">{selectedImage.id}</span> · {selectedImage.name} · 版本 {selectedImage.version} · tag <span className="m-mono">{selectedImage.tag}</span>
+                              {selectedImage.status !== 'enabled' && <Tag tone="warn">镜像{selectedImage.status === 'disabled' ? '已停用' : selectedImage.status === 'draft' ? '草稿' : selectedImage.status === 'invalid' ? '校验失败' : '未启用'}</Tag>}
+                            </>
+                          ) : <span><span className="m-mono">{selectedRecipe.imageVersionId}</span>（镜像不存在）</span>}
+                        </span>
+                      ) : <span className="v3-muted">未选择推理镜像</span>
+                    ) : '—',
+                  },
                   { label: '拓扑', value: topologyLabel(selectedBaseline.topology) },
                   { label: '测试规模', value: fmtScale(selectedBaseline.testScale) },
                   { label: '输入吞吐', value: `${fmtInt(selectedBaseline.inputThroughput)} Token/s` },

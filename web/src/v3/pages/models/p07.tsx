@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { PageProps } from '../../contract';
-import { useV3Store } from '../../mock';
-import type { ModelVersion, RecipeRecord, V3State } from '../../mock/types';
+import { useV3Store, validateRecipeImage, normalizeVendor, normalizeChipModel } from '../../mock';
+import type { ImageVersion, ModelVersion, RecipeRecord, V3State } from '../../mock/types';
 import {
   AlertBar, ConfirmDialog, Drawer, EmptyState, FilterBar, KeyValue, LoadingButton, Modal, PageHeader, Tag,
 } from '../../shell/ui';
@@ -29,9 +29,7 @@ interface RecipeFormState {
   description: string;
   vendor: string;
   chipModel: string;
-  engine: string;
-  engineVersion: string;
-  imageRef: string;
+  imageVersionId: string | null;
   topology: 'mixed' | 'pd';
   mixed: RoleFields;
   pd: {
@@ -82,6 +80,8 @@ function parseIntField(v: string, min = 1): number | null {
   return n;
 }
 
+const RECIPE_DRAFT_KEY = 'tf.v3.recipeDraft';
+
 function buildRecipeForm(state: V3State, prefillModelId?: string, prefillVersionId?: string): RecipeFormState {
   const device = state.deviceCatalog[0] || {
     vendor: 'NVIDIA', model: 'H800', chipLabel: 'NVIDIA H800', cards: 8, hourlyRate: 80, engines: ['vLLM'],
@@ -95,17 +95,15 @@ function buildRecipeForm(state: V3State, prefillModelId?: string, prefillVersion
   }
   const maxContext = Math.min(32768, model?.maxContext ?? 32768);
   const cards = device.cards || 8;
-  const engine = device.engines[0] || 'vLLM';
   return {
     name: '',
     modelId: model?.id || '',
     versionId: version?.id || '',
     description: '',
-    vendor: device.vendor,
-    chipModel: device.model,
-    engine,
-    engineVersion: '0.6.3',
-    imageRef: `mock://images/${engine.toLowerCase()}-demo`,
+    // 先选机型（厂商 + 具体加速卡型号）→ 再从匹配的已启用镜像中选择。
+    vendor: '',
+    chipModel: '',
+    imageVersionId: null,
     topology: 'mixed',
     mixed: defaultRoleFields(cards),
     pd: {
@@ -122,6 +120,114 @@ function buildRecipeForm(state: V3State, prefillModelId?: string, prefillVersion
   };
 }
 
+function roleFieldsFrom(m: RecipeRecord['roleSpec']['mixed'] | undefined, cards: number): RoleFields {
+  if (!m) return defaultRoleFields(cards);
+  return {
+    nodesPerUnit: String(m.nodesPerUnit),
+    cardsPerNode: String(m.cardsPerNode),
+    tp: String(m.tp),
+    pp: String(m.pp),
+    dp: String(m.dp),
+    replicas: String(m.replicas),
+  };
+}
+
+function machineForImage(state: V3State, img: ImageVersion | null | undefined): { vendor: string; chipModel: string } {
+  if (!img) return { vendor: '', chipModel: '' };
+  const spec = state.deviceCatalog.find((d) => normalizeVendor(d.vendor) === normalizeVendor(img.vendor) && normalizeChipModel(d.model) === normalizeChipModel(img.chipModel));
+  return spec ? { vendor: spec.vendor, chipModel: spec.model } : { vendor: img.vendor, chipModel: img.chipModel };
+}
+
+function buildRecipeFormFromRecipe(state: V3State, r: RecipeRecord): RecipeFormState {
+  const img = r.imageVersionId ? state.imageVersions.find((x) => x.id === r.imageVersionId) : null;
+  const machine = img ? machineForImage(state, img) : { vendor: r.vendor, chipModel: r.chipModel };
+  const cards = state.deviceCatalog.find((d) => d.vendor === machine.vendor && d.model === machine.chipModel)?.cards || 8;
+  return {
+    name: r.name,
+    modelId: r.modelId,
+    versionId: r.versionId,
+    description: r.description || '',
+    vendor: machine.vendor,
+    chipModel: machine.chipModel,
+    imageVersionId: r.imageVersionId ?? null,
+    topology: r.topology,
+    mixed: roleFieldsFrom(r.roleSpec.mixed, cards),
+    pd: r.roleSpec.pd ? {
+      prefill: roleFieldsFrom(r.roleSpec.pd.prefill, cards),
+      decode: roleFieldsFrom(r.roleSpec.pd.decode, cards),
+      kvSupportedUnits: String(r.roleSpec.pd.kvSupportedUnits),
+      interconnect: '',
+    } : {
+      prefill: defaultRoleFields(cards),
+      decode: defaultRoleFields(cards),
+      kvSupportedUnits: '1',
+      interconnect: '',
+    },
+    precision: r.inference.precision,
+    maxConcurrency: String(r.inference.maxConcurrency),
+    maxContext: String(r.inference.maxContext),
+    kvCache: r.inference.kvCache,
+    gpuMemUtil: String(r.inference.gpuMemUtil),
+  };
+}
+
+function normalizeDraftForm(raw: unknown, state: V3State): RecipeFormState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as { form?: Partial<RecipeFormState> } | Partial<RecipeFormState>;
+  const f = (obj as { form?: Partial<RecipeFormState> }).form || (obj as Partial<RecipeFormState>);
+  if (!f || typeof f !== 'object') return null;
+  const base = buildRecipeForm(state, f.modelId, f.versionId);
+  const vendor = typeof f.vendor === 'string' ? f.vendor : '';
+  const chipModel = typeof f.chipModel === 'string' ? f.chipModel : '';
+  const rawImage = typeof f.imageVersionId === 'string' && f.imageVersionId ? f.imageVersionId : null;
+  let imageVersionId = rawImage;
+  if (imageVersionId) {
+    const img = state.imageVersions.find((x) => x.id === imageVersionId);
+    if (!img) imageVersionId = null;
+  }
+  return {
+    ...base,
+    ...f,
+    vendor,
+    chipModel,
+    imageVersionId,
+    mixed: { ...base.mixed, ...(f.mixed || {}) },
+    pd: {
+      ...base.pd,
+      ...(f.pd || {}),
+      prefill: { ...base.pd.prefill, ...((f.pd && f.pd.prefill) || {}) },
+      decode: { ...base.pd.decode, ...((f.pd && f.pd.decode) || {}) },
+    },
+    description: typeof f.description === 'string' ? f.description : '',
+  } as RecipeFormState;
+}
+
+function readStoredDraft(state: V3State): RecipeFormState | null {
+  try {
+    const raw = window.sessionStorage.getItem(RECIPE_DRAFT_KEY);
+    if (!raw) return null;
+    return normalizeDraftForm(JSON.parse(raw), state);
+  } catch {
+    return null;
+  }
+}
+
+function storeDraft(form: RecipeFormState) {
+  try {
+    window.sessionStorage.setItem(RECIPE_DRAFT_KEY, JSON.stringify({ form, savedAt: Date.now() }));
+  } catch {
+    // 忽略 sessionStorage 不可用
+  }
+}
+
+function clearStoredDraft() {
+  try {
+    window.sessionStorage.removeItem(RECIPE_DRAFT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 function buildTemplateDiffRows(state: V3State, tplId: string | undefined, newR: RecipeRecord): DiffRow[] {
   const tpl = state.recipeTemplates.find((t) => t.id === tplId);
   if (!tpl) return [];
@@ -129,8 +235,9 @@ function buildTemplateDiffRows(state: V3State, tplId: string | undefined, newR: 
     ['source', '来源', '预置模板', '自定义（复制自模板）'],
     ['model', '模型版本', '—（模板未绑定模型）', `${newR.modelId} ${newR.versionId}`],
     ['chip', '机型', `${tpl.chipLabel} ${tpl.vendor}`, `${newR.chipLabel} ${newR.vendor}`],
-    ['engine', '引擎', `${tpl.engine} ${tpl.engineVersion}`, `${newR.engine} ${newR.engineVersion}`],
-    ['image', '镜像引用', tpl.imageRef, newR.imageRef],
+    ['engine', '推理框架', `${tpl.engine} ${tpl.engineVersion}`, `${newR.engine} ${newR.engineVersion}`],
+    ['image', '推理镜像', `${tpl.imageVersionId || '—'} · ${tpl.imageRef}`, `${newR.imageVersionId || '—'} · ${newR.imageRef}`],
+    ['runtime', '运行环境', `${tpl.runtime || '—'} ${tpl.runtimeVersion || ''}`, `${newR.runtime || '—'} ${newR.runtimeVersion || ''}`],
     ['topology', '拓扑', tpl.topology === 'pd' ? 'PD 分离' : 'PD 混合', newR.topology === 'pd' ? 'PD 分离' : 'PD 混合'],
     ['roleSpec', '角色规格', JSON.stringify(tpl.roleSpec), JSON.stringify(newR.roleSpec)],
     ['precision', '精度', tpl.inference.precision, newR.inference.precision],
@@ -227,9 +334,12 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   const [detailNote, setDetailNote] = useState<Note>(null);
 
   const [newRecipeOpen, setNewRecipeOpen] = useState(false);
+  const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [recipeForm, setRecipeForm] = useState<RecipeFormState>(() => buildRecipeForm(state));
   const [formError, setFormError] = useState('');
   const [envNotice, setEnvNotice] = useState('');
+
+  const editingRecipe = editingRecipeId ? state.recipes.find((r) => r.id === editingRecipeId) || null : null;
 
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareA, setCompareA] = useState('');
@@ -257,8 +367,31 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     }
   }
 
-  function openNewRecipe(prefillModelId?: string, prefillVersionId?: string) {
-    setRecipeForm(buildRecipeForm(state, prefillModelId, prefillVersionId));
+  function applyImageOverride(form: RecipeFormState, imageVersionId?: string | null): RecipeFormState {
+    if (!imageVersionId) return form;
+    const img = state.imageVersions.find((x) => x.id === imageVersionId);
+    if (!img) return form;
+    const machine = machineForImage(state, img);
+    return { ...form, vendor: machine.vendor, chipModel: machine.chipModel, imageVersionId: img.id };
+  }
+
+  function openNewRecipe(prefillModelId?: string, prefillVersionId?: string, prefillImageVersionId?: string | null, restoreDraft = true) {
+    let initial = buildRecipeForm(state, prefillModelId, prefillVersionId);
+    if (restoreDraft) {
+      const stored = readStoredDraft(state);
+      if (stored) initial = stored;
+    }
+    if (prefillImageVersionId) initial = applyImageOverride(initial, prefillImageVersionId);
+    setEditingRecipeId(null);
+    setRecipeForm(initial);
+    setFormError('');
+    setEnvNotice(restoreDraft && readStoredDraft(state) ? '已恢复上次未保存的配方草稿；继续填写或保存草稿。' : '');
+    setNewRecipeOpen(true);
+  }
+
+  function openEditDraft(r: RecipeRecord) {
+    setEditingRecipeId(r.id);
+    setRecipeForm(buildRecipeFormFromRecipe(state, r));
     setFormError('');
     setEnvNotice('');
     setNewRecipeOpen(true);
@@ -266,9 +399,11 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
 
   function closeNewRecipe() {
     setNewRecipeOpen(false);
+    setEditingRecipeId(null);
     setFormError('');
     setEnvNotice('');
-    clearQueryKeys(['action', 'modelId', 'versionId']);
+    clearStoredDraft();
+    clearQueryKeys(['action', 'modelId', 'versionId', 'new', 'imageVersionId']);
   }
 
   useEffect(() => {
@@ -277,13 +412,30 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
       setSelectedRecipeId(id);
       setDetailNote(null);
     }
+    const newFlag = query.get('new') || query.get('action') === 'new';
     const mid = query.get('modelId');
     const vid = query.get('versionId');
-    if (mid && !id) {
-      setRecipeForm(buildRecipeForm(state, mid, vid || undefined));
+    const ivid = query.get('imageVersionId');
+    if (!id && (mid || newFlag)) {
+      let initial = buildRecipeForm(state, mid || undefined, vid || undefined);
+      const stored = readStoredDraft(state);
+      if (stored) initial = stored;
+      if (ivid) initial = applyImageOverride(initial, ivid);
+      setEditingRecipeId(null);
+      setRecipeForm(initial);
       setFormError('');
-      setEnvNotice('');
+      setEnvNotice(stored ? '已恢复上次未保存的配方草稿；继续填写或保存草稿。' : '');
       setNewRecipeOpen(true);
+    } else if (!id && !mid && !newFlag) {
+      // 从推理镜像页返回（或刷新）时恢复 sessionStorage 中的配方草稿。
+      const stored = readStoredDraft(state);
+      if (stored) {
+        setEditingRecipeId(null);
+        setRecipeForm(stored);
+        setFormError('');
+        setEnvNotice('已恢复上次未保存的配方草稿；继续填写或保存草稿。');
+        setNewRecipeOpen(true);
+      }
     }
     // 仅在 query 变化时同步；state 读取为当时最新值
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -293,10 +445,17 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     () => Array.from(new Set([...state.deviceCatalog.map((d) => d.model), ...state.recipes.map((r) => r.chipModel)])),
     [state.deviceCatalog, state.recipes],
   );
-  const engines = useMemo(
-    () => Array.from(new Set([...state.deviceCatalog.flatMap((d) => d.engines), ...state.recipes.map((r) => r.engine)])),
-    [state.deviceCatalog, state.recipes],
-  );
+  const recipeFrameworkKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of state.recipes) set.add(`${r.engine}||${r.engineVersion}`);
+    for (const img of state.imageVersions) set.add(`${img.engine}||${img.engineVersion}`);
+    return Array.from(set);
+  }, [state.recipes, state.imageVersions]);
+  const [engineFilterName, engineFilterVersion] = useMemo(() => {
+    if (!engineFilter) return ['', ''];
+    const [e, v] = engineFilter.split('||');
+    return [e || '', v || ''];
+  }, [engineFilter]);
 
   const filteredRecipes = useMemo(() => {
     const key = q.trim().toLowerCase();
@@ -304,13 +463,15 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
       if (sourceFilter && r.source !== sourceFilter) return false;
       if (modelFilter && r.modelId !== modelFilter) return false;
       if (chipFilter && r.chipModel !== chipFilter) return false;
-      if (engineFilter && r.engine !== engineFilter) return false;
+      if (engineFilterName && r.engine !== engineFilterName) return false;
+      if (engineFilterVersion && r.engineVersion !== engineFilterVersion) return false;
       if (topoFilter && r.topology !== topoFilter) return false;
       if (statusFilter && r.status !== statusFilter) return false;
       if (!key) return true;
-      return [r.id, r.name, r.modelId, r.versionId, r.chipLabel, r.engine, r.description || ''].join(' ').toLowerCase().includes(key);
+      const img = r.imageVersionId ? state.imageVersions.find((x) => x.id === r.imageVersionId) : null;
+      return [r.id, r.name, r.modelId, r.versionId, r.chipLabel, r.engine, r.engineVersion, r.runtime || '', r.runtimeVersion || '', img?.name || '', img?.tag || '', img?.version || '', r.description || ''].join(' ').toLowerCase().includes(key);
     });
-  }, [state.recipes, q, sourceFilter, modelFilter, chipFilter, engineFilter, topoFilter, statusFilter]);
+  }, [state.recipes, state.imageVersions, q, sourceFilter, modelFilter, chipFilter, engineFilterName, engineFilterVersion, topoFilter, statusFilter]);
 
   const clearFilters = () => {
     setQ(''); setSourceFilter(''); setModelFilter(''); setChipFilter(''); setEngineFilter(''); setTopoFilter(''); setStatusFilter('');
@@ -333,10 +494,6 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   const selectedVersion = selectedModel && selectedRecipe
     ? selectedModel.versions.find((v) => v.id === selectedRecipe.versionId)
     : undefined;
-  const selectedSpec = selectedRecipe
-    ? state.deviceCatalog.find((d) => d.vendor === selectedRecipe.vendor && d.model === selectedRecipe.chipModel)
-    : undefined;
-  const selectedEngineOk = !!(selectedRecipe && selectedSpec && selectedSpec.engines.includes(selectedRecipe.engine));
   const selectedTemplate = selectedRecipe?.templateId
     ? state.recipeTemplates.find((t) => t.id === selectedRecipe.templateId)
     : undefined;
@@ -345,13 +502,43 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     : undefined;
   const selectedBaselines = selectedRecipe ? baselinesForRecipe(state, selectedRecipe.id) : [];
   const selectedLines = selectedRecipe ? linesForRecipe(state, selectedRecipe.id) : [];
+  const selectedImage = selectedRecipe?.imageVersionId
+    ? state.imageVersions.find((x) => x.id === selectedRecipe.imageVersionId) || null
+    : null;
+  const selectedImageCheck = selectedRecipe ? validateRecipeImage(state, selectedRecipe) : { ok: true, reason: '' };
+  const selectedHasBaseline = !!selectedRecipe && (
+    selectedBaselines.some((b) => b.recipeVersion === selectedRecipe.version && b.status !== 'disabled')
+    || !!selectedEffective
+  );
+  const selectedReferencedByLine = selectedRecipe
+    ? selectedLines.some((l) => l.status !== 'offline')
+    : false;
+  const selectedImageLocked = !!selectedRecipe && (
+    selectedRecipe.status !== 'draft' || selectedHasBaseline || selectedReferencedByLine
+  );
 
   /* ---------- 新建自定义配方（草稿） ---------- */
 
   const formModel = state.models.find((m) => m.id === recipeForm.modelId) || null;
   const formVersion = formModel ? formModel.versions.find((v) => v.id === recipeForm.versionId) || null : null;
   const formDevice = state.deviceCatalog.find((d) => d.vendor === recipeForm.vendor && d.model === recipeForm.chipModel) || null;
-  const formEngineOk = !!(formDevice && formDevice.engines.includes(recipeForm.engine));
+  const formImage = recipeForm.imageVersionId
+    ? state.imageVersions.find((x) => x.id === recipeForm.imageVersionId) || null
+    : null;
+  const formCompatImages = formDevice
+    ? selectors.compatibleImages(state, { vendor: formDevice.vendor, chipModel: formDevice.model })
+    : [];
+  const formImageMatches = !!(formImage && formDevice
+    && formImage.status === 'enabled'
+    && normalizeVendor(formImage.vendor) === normalizeVendor(formDevice.vendor)
+    && normalizeChipModel(formImage.chipModel) === normalizeChipModel(formDevice.model));
+  const formImageUsable = formImageMatches && (!formDevice || formDevice.engines.includes(formImage!.engine));
+  const editingHasBaseline = !!(editingRecipe
+    && state.baselines.some((b) => b.recipeId === editingRecipe.id && b.recipeVersion === editingRecipe.version && b.status !== 'disabled'));
+  const editingReferencedByLine = !!(editingRecipe
+    && state.lines.some((l) => l.recipeId === editingRecipe.id && l.status !== 'offline'));
+  const editingImageLocked = !!(editingRecipe
+    && (editingRecipe.status !== 'draft' || editingHasBaseline || editingReferencedByLine));
 
   const mixedNodeTotal = (parseIntField(recipeForm.mixed.nodesPerUnit) ?? 0) * (parseIntField(recipeForm.mixed.replicas) ?? 0);
   const mixedCardTotal = mixedNodeTotal * (parseIntField(recipeForm.mixed.cardsPerNode) ?? 0);
@@ -400,30 +587,64 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
   function changeDevice(value: string) {
     const [vendor, chipModel] = value.split('|');
     const spec = state.deviceCatalog.find((d) => d.vendor === vendor && d.model === chipModel);
-    if (!spec) return;
-    const engineOkNow = spec.engines.includes(recipeForm.engine);
+    if (!spec) {
+      setRecipeForm((prev) => ({ ...prev, vendor: '', chipModel: '', imageVersionId: null }));
+      setEnvNotice('已清除机型；请选择厂商及具体加速卡型号后再选择匹配的已启用推理镜像。');
+      return;
+    }
+    let clearedImageId: string | null = null;
     setRecipeForm((prev) => {
-      const engineOk = spec.engines.includes(prev.engine);
-      const nextEngine = engineOk ? prev.engine : spec.engines[0];
+      const cur = prev.imageVersionId ? state.imageVersions.find((x) => x.id === prev.imageVersionId) : null;
+      const keep = !!(cur
+        && cur.status === 'enabled'
+        && normalizeVendor(cur.vendor) === normalizeVendor(spec.vendor)
+        && normalizeChipModel(cur.chipModel) === normalizeChipModel(spec.model));
+      if (!keep && prev.imageVersionId) clearedImageId = prev.imageVersionId;
       return {
         ...prev,
         vendor: spec.vendor,
         chipModel: spec.model,
-        engine: nextEngine,
-        imageRef: engineOk ? prev.imageRef : `mock://images/${nextEngine.toLowerCase()}-demo`,
+        imageVersionId: keep ? prev.imageVersionId : null,
       };
     });
-    if (engineOkNow) {
-      setEnvNotice(`已切换机型为 ${spec.chipLabel}，当前引擎 ${recipeForm.engine} 仍兼容；请确认镜像引用与引擎版本适配。`);
+    if (clearedImageId) {
+      setEnvNotice(`已切换机型为 ${spec.chipLabel}，原镜像 ${clearedImageId} 不兼容，已清空镜像选择与推理框架/运行环境派生字段；请重新选择匹配且已启用的镜像。`);
     } else {
-      setEnvNotice(`已切换机型为 ${spec.chipLabel}，原引擎 ${recipeForm.engine} 不兼容，已重置为 ${spec.engines[0]}；请重选兼容环境与镜像。`);
+      setEnvNotice(`已切换机型为 ${spec.chipLabel}；请从匹配该机型且已启用的推理镜像中选择。`);
     }
+  }
+
+  function changeImage(imageVersionId: string) {
+    if (!imageVersionId) {
+      setRecipeForm((prev) => ({ ...prev, imageVersionId: null }));
+      setEnvNotice('已清除推理镜像选择，推理框架与运行环境派生字段已清空；可保存草稿，但提交评测/发布前需选择已启用且匹配的镜像。');
+      return;
+    }
+    const img = state.imageVersions.find((x) => x.id === imageVersionId) || null;
+    setRecipeForm((prev) => ({ ...prev, imageVersionId }));
+    if (img) {
+      setEnvNotice(`已选择推理镜像 ${img.id}（${img.repoUrl}:${img.tag}），自动带出推理框架 ${img.engine} ${img.engineVersion} 与运行环境 ${img.runtime} ${img.runtimeVersion}（只读）。`);
+    }
+  }
+
+  function gotoImagesRegister() {
+    storeDraft(recipeForm);
+    navigate('/models/images?returnTo=%2Fmodels%2Frecipes');
   }
 
   function fillRecipeSample() {
     const ex = state.formExamples.recipe as Record<string, unknown>;
     const tplId = String(ex.templateId || 'TPL-R01');
     const tpl = state.recipeTemplates.find((t) => t.id === tplId) || state.recipeTemplates[0];
+    let pickedImage: ImageVersion | null = null;
+    if (tpl) {
+      const machine = { vendor: tpl.vendor, chipModel: tpl.chipModel };
+      const compat = selectors.compatibleImages(state, machine);
+      pickedImage = (tpl.imageVersionId ? compat.find((x) => x.id === tpl.imageVersionId) : undefined) || compat[0] || null;
+    } else {
+      pickedImage = state.imageVersions.find((x) => x.status === 'enabled') || null;
+    }
+    const machine = pickedImage ? machineForImage(state, pickedImage) : (tpl ? { vendor: tpl.vendor, chipModel: tpl.chipModel } : { vendor: '', chipModel: '' });
     setRecipeForm((prev) => {
       const model = state.models.find((m) => m.id === prev.modelId) || state.models[0] || null;
       let versionId = prev.versionId;
@@ -438,11 +659,9 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
         modelId: model?.id || prev.modelId,
         versionId,
         description: tpl?.description || '示例配方（预置模板参数适配）',
-        vendor: tpl?.vendor || prev.vendor,
-        chipModel: tpl?.chipModel || prev.chipModel,
-        engine: String(ex.engine || tpl?.engine || prev.engine),
-        engineVersion: tpl?.engineVersion || prev.engineVersion,
-        imageRef: tpl?.imageRef || prev.imageRef,
+        vendor: machine.vendor || prev.vendor,
+        chipModel: machine.chipModel || prev.chipModel,
+        imageVersionId: pickedImage?.id || null,
         topology: tpl?.topology || 'mixed',
         mixed: tpl?.roleSpec.mixed ? {
           nodesPerUnit: String(tpl.roleSpec.mixed.nodesPerUnit),
@@ -480,7 +699,9 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
       };
     });
     setFormError('');
-    setEnvNotice('');
+    setEnvNotice(pickedImage
+      ? `已填入样例：机型 ${pickedImage.vendor} ${pickedImage.chipModel}，推理镜像 ${pickedImage.id}（${pickedImage.engine} ${pickedImage.engineVersion} · ${pickedImage.runtime} ${pickedImage.runtimeVersion}），派生字段只读。`
+      : '已填入样例参数，但当前机型暂无匹配且已启用的推理镜像，请先登记并启用镜像。');
   }
 
   function validateRecipeForm(): string[] {
@@ -488,9 +709,12 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     if (!recipeForm.name.trim()) errs.push('请填写配方名称');
     if (!formModel) errs.push('请选择模型');
     if (!formVersion) errs.push('请选择模型版本');
-    if (!formDevice) errs.push('请选择厂商及机型');
-    else if (!formDevice.engines.includes(recipeForm.engine)) {
-      errs.push(`引擎 ${recipeForm.engine} 与机型 ${formDevice.chipLabel} 不兼容（可选：${formDevice.engines.join('/')}）`);
+    if (!formDevice) errs.push('请选择厂商及机型（厂商 + 具体加速卡型号）');
+    if (recipeForm.imageVersionId && !formImage) errs.push('所选推理镜像版本已不存在，请重新选择镜像或清除镜像选择');
+    else if (formImage && formImage.status !== 'enabled') {
+      errs.push(`所选推理镜像 ${formImage.id} 当前状态为“${formImage.status}”，请改选已启用镜像；草稿也可先保存`);
+    } else if (formImage && formDevice && !formImageMatches) {
+      errs.push(`所选推理镜像 ${formImage.id} 与机型 ${formDevice.chipLabel} 不匹配，请重新选择`);
     }
     if (recipeForm.topology === 'mixed') {
       for (const f of ROLE_FIELD_META) {
@@ -555,6 +779,51 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     if (recipeForm.topology === 'pd' && recipeForm.pd.interconnect.trim()) {
       description = `${description ? `${description}\n` : ''}互联要求：${recipeForm.pd.interconnect.trim()}`;
     }
+    const inference = {
+      precision: recipeForm.precision,
+      maxConcurrency: ri(recipeForm.maxConcurrency),
+      maxContext: ri(recipeForm.maxContext),
+      kvCache: recipeForm.kvCache,
+      gpuMemUtil: Number(recipeForm.gpuMemUtil),
+    };
+
+    if (editingRecipe) {
+      const rid = editingRecipe.id;
+      const res = await run('edit-recipe', () => actions.updateRecipe({
+        recipeId: rid,
+        patch: {
+          name: recipeForm.name.trim(),
+          modelId: formModel.id,
+          versionId: formVersion.id,
+          vendor: formDevice.vendor,
+          chipModel: formDevice.model,
+          imageVersionId: recipeForm.imageVersionId || null,
+          topology: recipeForm.topology,
+          roleSpec,
+          inference,
+          description,
+        },
+      }));
+      if (!res) return;
+      if (!res.ok) {
+        setFormError(res.error || '保存配方草稿失败');
+        notify(res.error || '保存配方草稿失败', 'err');
+        return;
+      }
+      const saved = res.data as RecipeRecord;
+      setNewRecipeOpen(false);
+      setEditingRecipeId(null);
+      setSelectedRecipeId(saved.id);
+      clearStoredDraft();
+      clearQueryKeys(['action', 'modelId', 'versionId', 'new', 'imageVersionId']);
+      setDetailNote({
+        tone: 'ok',
+        msg: `已保存配方草稿 ${saved.id} ${saved.name}（草稿）。推理框架/运行环境由镜像 ${saved.imageVersionId || '未选择'} 派生；提交评测前需选择已启用且匹配的推理镜像，并在 P08 发布 QA 基线后投产。`,
+      });
+      notify(`已保存配方草稿 ${saved.id}`, 'ok');
+      return;
+    }
+
     const res = await run('create-recipe', () => {
       ensureModelSeq();
       return actions.createRecipe({
@@ -563,18 +832,10 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
         versionId: formVersion.id,
         vendor: formDevice.vendor,
         chipModel: formDevice.model,
-        engine: recipeForm.engine,
-        engineVersion: recipeForm.engineVersion.trim() || '1.0.0',
-        imageRef: recipeForm.imageRef.trim(),
+        imageVersionId: recipeForm.imageVersionId || null,
         topology: recipeForm.topology,
         roleSpec,
-        inference: {
-          precision: recipeForm.precision,
-          maxConcurrency: ri(recipeForm.maxConcurrency),
-          maxContext: ri(recipeForm.maxContext),
-          kvCache: recipeForm.kvCache,
-          gpuMemUtil: Number(recipeForm.gpuMemUtil),
-        },
+        inference,
         description,
       });
     });
@@ -585,17 +846,27 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
       return;
     }
     const created = res.data as RecipeRecord;
+    let finalRecipe = created;
+    if (!created.imageVersionId) {
+      // 底座 workaround：createRecipe 无镜像时会回退默认推理框架；通过 updateRecipe 清空派生字段，保证“清除镜像即清空派生”。
+      const cleared = actions.updateRecipe({ recipeId: created.id, patch: { imageVersionId: null } });
+      if (cleared.ok && cleared.data) finalRecipe = cleared.data as RecipeRecord;
+    }
     setNewRecipeOpen(false);
-    setSelectedRecipeId(created.id);
-    clearQueryKeys(['action', 'modelId', 'versionId']);
+    clearStoredDraft();
+    setSelectedRecipeId(finalRecipe.id);
+    clearQueryKeys(['action', 'modelId', 'versionId', 'new', 'imageVersionId']);
     const versionWarn = formVersion.status !== 'valid'
       ? `模型版本 ${formVersion.version} 当前状态为“${modelVersionStatusLabel(formVersion.status)}”，可保存草稿但暂不能提交评测；`
       : '';
+    const imageWarn = !finalRecipe.imageVersionId
+      ? '未选择推理镜像：草稿可保存，但提交评测/发布前需选择已启用且匹配的镜像；'
+      : '';
     setDetailNote({
       tone: 'ok',
-      msg: `已保存配方 ${created.id} ${created.name}（草稿，无基线）。${versionWarn}投产前需在 P08 录入并发布该配方版本的 QA 基线。`,
+      msg: `已保存配方 ${finalRecipe.id} ${finalRecipe.name}（草稿，无基线）。${versionWarn}${imageWarn}投产前需在 P08 录入并发布该配方版本的 QA 基线。`,
     });
-    notify(`已保存配方 ${created.id} 为草稿`, 'ok');
+    notify(`已保存配方 ${finalRecipe.id} 为草稿`, 'ok');
   }
 
   /* ---------- 复制（模板 / 已有配方） ---------- */
@@ -818,7 +1089,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     else if (selectedRecipe.status === 'disabled') submitEvalBlock = '配方已停用，请复制或改版为新配方';
     else if (selectedRecipe.status === 'pending_eval') submitEvalBlock = '已提交评测，待评测；可点击“模拟评测通过”';
     else if (selectedVersion?.status !== 'valid') submitEvalBlock = '模型版本未通过校验，不能提交评测；请先在 P06 完成校验';
-    else if (!selectedEngineOk) submitEvalBlock = '配方环境不兼容：机型与引擎不匹配';
+    else if (!selectedImageCheck.ok) submitEvalBlock = `推理镜像校验未通过：${selectedImageCheck.reason}`;
 
     if (selectedRecipe.status === 'pending_eval') approveBlock = '';
     else if (selectedRecipe.status === 'draft') approveBlock = '需先提交评测';
@@ -827,6 +1098,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
 
     if (selectedRecipe.status === 'published') publishBlock = '已发布';
     else if (selectedRecipe.status === 'disabled') publishBlock = '配方已停用，不能发布';
+    else if (!selectedImageCheck.ok) publishBlock = `推理镜像校验未通过：${selectedImageCheck.reason}`;
     else if (!selectedEffective) publishBlock = '无有效基线，禁止发布。需先在 P08 录入并发布该配方版本的 QA 基线。';
 
     if (selectedRecipe.status === 'disabled') disableBlock = '配方已停用。';
@@ -852,7 +1124,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
     <div className="v3-page" data-testid="page-P07">
       <PageHeader
         title="生产配方"
-        subtitle={<span>P07 · 预置/自定义配方，按机型/引擎/拓扑组织部署规格；无有效 QA 基线不可发布，复制参数后需独立 QA。</span>}
+        subtitle={<span>P07 · 预置/自定义配方，先选机型再从匹配的已启用推理镜像选择并只读派生推理框架/运行环境；无有效 QA 基线不可发布，复制或改版需独立 QA。</span>}
         actions={(
           <>
             <button
@@ -901,9 +1173,12 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
               <option value="">全部机型</option>
               {chips.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
-            <select className="v3-select" value={engineFilter} onChange={(e) => setEngineFilter(e.target.value)} aria-label="引擎">
-              <option value="">全部引擎</option>
-              {engines.map((e) => <option key={e} value={e}>{e}</option>)}
+            <select className="v3-select" value={engineFilter} onChange={(e) => setEngineFilter(e.target.value)} aria-label="推理框架" data-testid="recipe-filter-framework">
+              <option value="">全部推理框架</option>
+              {recipeFrameworkKeys.map((key) => {
+                const [e, v] = key.split('||');
+                return <option key={key} value={key}>{e}{v ? ` ${v}` : ''}</option>;
+              })}
             </select>
             <select className="v3-select" value={topoFilter} onChange={(e) => setTopoFilter(e.target.value)} aria-label="拓扑">
               <option value="">全部拓扑</option>
@@ -954,7 +1229,9 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
                     <th>来源</th>
                     <th>模型版本</th>
                     <th>机型</th>
-                    <th>引擎</th>
+                    <th>推理框架</th>
+                    <th>运行环境</th>
+                    <th>推理镜像（版本 + tag）</th>
                     <th>拓扑</th>
                     <th>状态</th>
                     <th>有效基线</th>
@@ -976,7 +1253,29 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
                         <td><Tag tone={r.source === 'preset' ? 'brand' : 'ghost'}>{recipeSourceLabel(r)}</Tag></td>
                         <td>{recipeModelLabel(state, r)}</td>
                         <td>{r.chipLabel}</td>
-                        <td>{r.engine}</td>
+                        <td>{r.engine} <span className="m-tag-muted">{r.engineVersion}</span></td>
+                        <td>{r.runtime ? `${r.runtime} ${r.runtimeVersion || ''}`.trim() : '—'}</td>
+                        <td>
+                          {r.imageVersionId ? (
+                            <span>
+                              {(() => {
+                                const img = state.imageVersions.find((x) => x.id === r.imageVersionId);
+                                if (!img) return <span className="m-mono">{r.imageVersionId}</span>;
+                                return (
+                                  <span>
+                                    <span className="m-mono">{img.id}</span> · {img.name}
+                                    <div className="v3-small v3-text-2">
+                                      版本 {img.version} · tag <span className="m-mono">{img.tag}</span>
+                                      {img.status !== 'enabled' && <Tag tone="warn" >镜像{img.status === 'disabled' ? '已停用' : img.status === 'draft' ? '草稿' : img.status === 'invalid' ? '校验失败' : '未启用'}</Tag>}
+                                    </div>
+                                  </span>
+                                );
+                              })()}
+                            </span>
+                          ) : (
+                            <span className="v3-muted">未选择镜像</span>
+                          )}
+                        </td>
                         <td>{topologyLabel(r.topology)}</td>
                         <td><RecipeStatusTag status={r.status} /></td>
                         <td>{eff ? <Tag tone="ok">{eff.code}</Tag> : (r.baselineId ? <Tag tone="ghost">{r.baselineId}</Tag> : <span className="v3-muted">无</span>)}</td>
@@ -1015,7 +1314,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
                       <Tag tone="brand">预置</Tag>
                     </div>
                     <div className="m-tpl-meta">
-                      机型 {tpl.chipLabel}（{tpl.vendor}） · 引擎 {tpl.engine} {tpl.engineVersion} · 拓扑 {topologyLabel(tpl.topology)} · 镜像 <span className="m-mono">{tpl.imageRef}</span>
+                      机型 {tpl.chipLabel}（{tpl.vendor} / {tpl.chipModel}） · 推理框架 {tpl.engine} {tpl.engineVersion} · 运行环境 {tpl.runtime || '—'} {tpl.runtimeVersion || ''} · 推理镜像 {tpl.imageVersionId || '—'} · 拓扑 {topologyLabel(tpl.topology)} · <span className="m-mono">{tpl.imageRef}</span>
                     </div>
                     <div className="m-tpl-desc">{tpl.description}</div>
                     {reco && (
@@ -1038,18 +1337,20 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
         </div>
       </div>
 
-      {/* 新建自定义配方抽屉 */}
+      {/* 新建 / 编辑配方草稿抽屉 */}
       <Drawer
         open={newRecipeOpen}
-        title="新建自定义配方"
-        subtitle="分区填写：基础 → 环境 → 角色 → 推理；保存为草稿，投产前需通过评测并在 P08 发布 QA 基线。"
+        title={editingRecipe ? `编辑配方草稿 · ${editingRecipe.id}` : '新建自定义配方'}
+        subtitle={editingRecipe
+          ? '仅草稿配方可原地编辑；先选机型再从匹配的已启用推理镜像选择（自动带出只读推理框架/运行环境）；镜像被锁定请改版（生成新版本需重新 QA）。'
+          : '分区填写：基础 → 环境（先选机型 → 选推理镜像并只读派生推理框架/运行环境） → 角色 → 推理；保存为草稿，投产前需通过评测并在 P08 发布 QA 基线。'}
         onClose={closeNewRecipe}
         width={720}
         testId="recipe-form"
         footer={(
           <>
-            <button className="v3-btn ghost" onClick={closeNewRecipe} disabled={busyKey === 'create-recipe'}>取消</button>
-            <LoadingButton busy={busyKey === 'create-recipe'} onClick={() => void submitNewRecipe()} data-testid="btn-save-recipe-draft">保存草稿</LoadingButton>
+            <button className="v3-btn ghost" onClick={closeNewRecipe} disabled={busyKey === 'create-recipe' || busyKey === 'edit-recipe'}>取消</button>
+            <LoadingButton busy={busyKey === 'create-recipe' || busyKey === 'edit-recipe'} onClick={() => void submitNewRecipe()} data-testid="btn-save-recipe-draft">{editingRecipe ? '保存草稿修改' : '保存草稿'}</LoadingButton>
           </>
         )}
       >
@@ -1128,70 +1429,94 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
             </AlertBar>
           )}
           {formVersion && formVersion.status === 'valid' && (
-            <AlertBar tone="ok">模型版本 {formVersion.version} 已通过校验（可用），提交评测时将校验引擎与机型兼容性。</AlertBar>
+            <AlertBar tone="ok">模型版本 {formVersion.version} 已通过校验（可用），提交评测时将校验推理镜像是否启用且与机型/推理框架匹配。</AlertBar>
           )}
         </DrawerSection>
 
-        <DrawerSection title="环境" desc="厂商及机型、引擎与版本、镜像引用；切换机型后会校验引擎兼容性并提示重选兼容环境。">
+        <DrawerSection title="环境" desc="先选机型（厂商 + 具体加速卡型号），再从匹配机型且已启用的推理镜像中选择；选中后自动带出并只读展示推理框架（名称+版本）与运行环境（CUDA/CANN 含版本）。切换机型清空不兼容镜像及派生字段；清除镜像清空派生字段。">
+          {editingImageLocked && (
+            <AlertBar tone="warn">
+              <span data-testid="recipe-image-locked">推理镜像引用已锁定：该配方已提交评测/已发布/已有基线或被产线引用，不可原地修改机型与镜像；改版将生成新版本并需重新 QA（旧版本保留原镜像/基线/在用产线）。</span>
+            </AlertBar>
+          )}
           <div className="v3-form-grid">
             <div className="v3-field">
-              <label className="v3-label">厂商 / 机型<span className="req">*</span></label>
+              <label className="v3-label">厂商 / 具体加速卡型号<span className="req">*</span></label>
               <select
                 className="v3-select"
                 name="device"
+                data-testid="recipe-machine-select"
                 value={formDevice ? `${formDevice.vendor}|${formDevice.model}` : ''}
                 onChange={(e) => changeDevice(e.target.value)}
+                disabled={editingImageLocked}
               >
-                <option value="">请选择机型</option>
+                <option value="">请选择厂商及机型（如 NVIDIA H800 / 华为昇腾 910B）</option>
                 {state.deviceCatalog.map((d) => (
                   <option key={`${d.vendor}|${d.model}`} value={`${d.vendor}|${d.model}`}>
-                    {d.vendor} · {d.model}（{d.chipLabel}，{d.cards} 卡/台）
+                    {d.vendor === 'Ascend' ? '华为昇腾' : d.vendor} · {d.model}（{d.chipLabel}，{d.cards} 卡/台）
                   </option>
                 ))}
               </select>
+              <div className="v3-help">先选机型，才会列出该机型匹配且已启用的推理镜像。</div>
             </div>
             <div className="v3-field">
-              <label className="v3-label">引擎<span className="req">*</span></label>
+              <label className="v3-label">推理镜像版本<span className="req">*</span></label>
               <select
                 className="v3-select"
-                name="engine"
-                value={recipeForm.engine}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setRecipeForm((f) => ({ ...f, engine: next }));
-                  setEnvNotice(`已选择引擎 ${next}；请确认引擎版本与镜像引用适配 ${formDevice?.chipLabel || '当前机型'}。`);
-                }}
+                name="imageVersionId"
+                data-testid="recipe-image-select"
+                value={recipeForm.imageVersionId || ''}
+                onChange={(e) => changeImage(e.target.value)}
+                disabled={!formDevice || editingImageLocked}
               >
-                {(formDevice?.engines || []).map((eng) => <option key={eng} value={eng}>{eng}</option>)}
-                {formDevice && !formDevice.engines.includes(recipeForm.engine) && (
-                  <option value={recipeForm.engine}>{recipeForm.engine}（不兼容）</option>
+                <option value="">
+                  {!formDevice ? '请先选择机型' : (formCompatImages.length === 0 ? '无匹配且已启用的推理镜像' : '请选择推理镜像（清除可选此项）')}
+                </option>
+                {formCompatImages.map((img) => (
+                  <option key={img.id} value={img.id}>
+                    {img.engine} {img.engineVersion} · {img.runtime} {img.runtimeVersion} · {img.id} {img.name}
+                  </option>
+                ))}
+                {formImage && !formCompatImages.some((x) => x.id === formImage.id) && (
+                  <option value={formImage.id}>
+                    {formImage.engine} {formImage.engineVersion} · {formImage.runtime} {formImage.runtimeVersion} · {formImage.id}（当前不可用）
+                  </option>
                 )}
               </select>
-              {formDevice && !formEngineOk && (
-                <div className="v3-error-text">引擎 {recipeForm.engine} 与机型 {formDevice.chipLabel} 不兼容，可选：{formDevice.engines.join(' / ')}</div>
-              )}
+              <div className="v3-help">仅列出已启用且匹配当前机型的镜像版本；选项显示推理框架名+版本与运行环境。</div>
             </div>
             <div className="v3-field">
-              <label className="v3-label">引擎版本</label>
-              <input
-                className="v3-input"
-                name="engineVersion"
-                placeholder="如 0.6.3"
-                value={recipeForm.engineVersion}
-                onChange={(e) => setRecipeForm((f) => ({ ...f, engineVersion: e.target.value }))}
-              />
+              <label className="v3-label">推理框架（名称 + 版本，只读）</label>
+              <div className="v3-input m-row" data-testid="recipe-engine-readonly" style={{ minHeight: 36, alignItems: 'center', background: 'var(--v3-fill)' }}>
+                {formImage ? <span><strong>{formImage.engine}</strong> {formImage.engineVersion}</span> : <span className="v3-muted">—（选择推理镜像后自动带出）</span>}
+              </div>
             </div>
             <div className="v3-field">
-              <label className="v3-label">镜像引用</label>
-              <input
-                className="v3-input m-mono"
-                name="imageRef"
-                placeholder="mock://images/vllm-demo"
-                value={recipeForm.imageRef}
-                onChange={(e) => setRecipeForm((f) => ({ ...f, imageRef: e.target.value }))}
-              />
+              <label className="v3-label">运行环境（CUDA/CANN + 版本，只读）</label>
+              <div className="v3-input m-row" data-testid="recipe-runtime-readonly" style={{ minHeight: 36, alignItems: 'center', background: 'var(--v3-fill)' }}>
+                {formImage ? <span><strong>{formImage.runtime}</strong> {formImage.runtimeVersion}</span> : <span className="v3-muted">—（选择推理镜像后自动带出）</span>}
+              </div>
             </div>
           </div>
+
+          {formDevice && formCompatImages.length === 0 && (
+            <AlertBar tone="warn">
+              <span data-testid="recipe-no-compatible-image">机型 {formDevice.chipLabel} 暂无匹配且已启用的推理镜像：可先保存草稿，但提交评测/发布前需登记并启用匹配的镜像。</span>
+              <div style={{ marginTop: 6 }}>
+                <button className="v3-btn sm" data-testid="btn-goto-images" onClick={gotoImagesRegister}>
+                  <Icon name="plus" size={14} />去登记推理镜像
+                </button>
+              </div>
+            </AlertBar>
+          )}
+          {formImage && formDevice && !formImageUsable && (
+            <AlertBar tone="warn">
+              当前所选镜像 {formImage.id} 不匹配机型或未启用（状态：{formImage.status}）；请清除或改选匹配且已启用的镜像；提交评测/发布将被阻断。
+            </AlertBar>
+          )}
+          {formImage && !formImageMatches && !formDevice && (
+            <AlertBar tone="warn">请选择与镜像 {formImage.id} 匹配的机型，或重新选择匹配机型的镜像。</AlertBar>
+          )}
           {envNotice && <div className="m-msg warn">{envNotice}</div>}
         </DrawerSection>
 
@@ -1386,7 +1711,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
             </div>
           </div>
           <AlertBar tone="info">
-            保存后为草稿：模型版本未通过校验也可保存；提交评测要求版本“可用”且引擎与机型兼容，发布投产要求存在有效已发布基线。
+            保存后为草稿：模型版本未通过校验、未选择镜像也可保存草稿；提交评测要求模型版本“可用”且推理镜像已启用并匹配机型/推理框架，发布投产要求存在有效已发布基线。
           </AlertBar>
         </DrawerSection>
       </Drawer>
@@ -1418,13 +1743,14 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
           <div className="m-subcard dim">
             <div className="v3-strong">{copyTemplate.id.replace(/^TPL-/, '')} · {copyTemplate.name}</div>
             <div className="v3-small v3-text-2">{copyTemplate.description}</div>
-            <div className="v3-small v3-text-2">机型 {copyTemplate.chipLabel} · 引擎 {copyTemplate.engine} {copyTemplate.engineVersion} · 拓扑 {topologyLabel(copyTemplate.topology)}；复制时上下文按所选模型上限适配（min(模板上下文, 模型上限)）。</div>
+            <div className="v3-small v3-text-2">机型 {copyTemplate.chipLabel}（{copyTemplate.vendor} / {copyTemplate.chipModel}） · 推理框架 {copyTemplate.engine} {copyTemplate.engineVersion} · 运行环境 {copyTemplate.runtime || '—'} {copyTemplate.runtimeVersion || ''} · 预置镜像 {copyTemplate.imageVersionId || '—'}（<span className="m-mono">{copyTemplate.imageRef}</span>） · 拓扑 {topologyLabel(copyTemplate.topology)}；复制时上下文按所选模型上限适配（min(模板上下文, 模型上限)）。</div>
           </div>
         )}
         {copySourceRecipe && (
           <div className="m-subcard dim">
             <div className="v3-strong">{copySourceRecipe.id} · {copySourceRecipe.name}（v{copySourceRecipe.version}）</div>
-            <div className="v3-small v3-text-2">状态 {copySourceRecipe.status} · 有效基线 {copySourceRecipe.baselineId || '无'} · {copySourceRecipe.chipLabel} / {copySourceRecipe.engine} / {topologyLabel(copySourceRecipe.topology)}</div>
+            <div className="v3-small v3-text-2">状态 {copySourceRecipe.status} · 有效基线 {copySourceRecipe.baselineId || '无'} · {copySourceRecipe.chipLabel} / 推理框架 {copySourceRecipe.engine} {copySourceRecipe.engineVersion} / 运行环境 {copySourceRecipe.runtime || '—'} {copySourceRecipe.runtimeVersion || ''} / 推理镜像 {copySourceRecipe.imageVersionId || '未选择'} / {topologyLabel(copySourceRecipe.topology)}</div>
+            <div className="v3-small v3-text-2">复制后沿用源镜像引用（若已停用仅可读，提交评测/发布前需改选已启用镜像），新配方无基线需独立 QA。</div>
             <div className="v3-small v3-text-2">新配方不继承原配方基线：即使原配方已发布，复制后仍无有效基线，需独立 QA。</div>
           </div>
         )}
@@ -1649,9 +1975,9 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
         {reviseTarget && (
           <>
             <div style={{ marginBottom: 8 }}>
-              将基于 <strong>{reviseTarget.id} · {reviseTarget.name}</strong>（v{reviseTarget.version}）复制生成新配方版本 <strong>v{reviseTarget.version + 1}</strong>（草稿、无基线）；旧版本保留。
+              将基于 <strong>{reviseTarget.id} · {reviseTarget.name}</strong>（v{reviseTarget.version}）复制生成新配方版本 <strong>v{reviseTarget.version + 1}</strong>（草稿、无基线）；旧版本保留原推理镜像、基线与在用产线。
             </div>
-            <AlertBar tone="warn">新版本需重新评测，并在 P08 重新录入并发布 QA 基线后方可投产；旧版本的产线与基线不受影响。</AlertBar>
+            <AlertBar tone="warn">新版本需重新评测，并在 P08 重新录入并发布 QA 基线后方可投产；旧版本的镜像引用、产线与基线不受影响。</AlertBar>
             <div className="m-affect-list">
               <div className="m-affect-item">引用产线：{reviseTargetLines.length ? reviseTargetLines.map((l) => `${l.id}（${l.status}，快照 ${l.baselineSnapshot.code}）`).join('、') : '暂无'}</div>
             </div>
@@ -1665,7 +1991,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
         title={selectedRecipe ? (<span>{selectedRecipe.name} <Tag tone={selectedRecipe.source === 'preset' ? 'brand' : 'ghost'}>{recipeSourceLabel(selectedRecipe)}</Tag></span>) : ''}
         subtitle={selectedRecipe ? (
           <span>
-            {selectedRecipe.id} · v{selectedRecipe.version} · {recipeModelLabel(state, selectedRecipe)} · {selectedRecipe.chipLabel} / {selectedRecipe.engine} / {topologyLabel(selectedRecipe.topology)}
+            {selectedRecipe.id} · v{selectedRecipe.version} · {recipeModelLabel(state, selectedRecipe)} · {selectedRecipe.chipLabel} / 推理框架 {selectedRecipe.engine} {selectedRecipe.engineVersion} / {selectedRecipe.runtime || '—'} {selectedRecipe.runtimeVersion || ''} / {topologyLabel(selectedRecipe.topology)}
           </span>
         ) : ''}
         onClose={closeDetail}
@@ -1730,6 +2056,13 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
                   disabled={!!disableBlock}
                   onClick={() => setConfirmDisableRecipeId(selectedRecipe.id)}
                 >停用配方</LoadingButton>
+                <button
+                  className="v3-btn sm"
+                  data-testid="btn-edit-recipe-draft"
+                  disabled={selectedImageLocked}
+                  title={selectedImageLocked ? '已提交评测/已发布/有基线/被产线引用：镜像引用已锁定，请改版生成新版本并重新 QA' : '编辑配方草稿（仅草稿可原地编辑）'}
+                  onClick={() => openEditDraft(selectedRecipe)}
+                >编辑草稿</button>
                 <LoadingButton
                   busy={busyKey === 'revise-recipe'}
                   className="v3-btn sm"
@@ -1741,6 +2074,14 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
                 </button>
               </div>
 
+              {selectedImageLocked && (
+                <div className="m-msg warn" data-testid="recipe-image-locked">
+                  推理镜像引用已锁定{selectedRecipe.status !== 'draft' ? `（配方状态：${recipeSourceLabel(selectedRecipe)}已提交/已发布/已停用）` : '（已有基线或被产线引用）'}：不可原地修改机型与镜像；改版将生成新版本并需重新 QA，旧版本保留原镜像/基线/在用产线。
+                </div>
+              )}
+              {!selectedImageCheck.ok && (
+                <div className="m-msg err" data-testid="recipe-image-invalid-reason">推理镜像校验：{selectedImageCheck.reason}</div>
+              )}
               {submitEvalBlock && (
                 <div className="m-msg warn">提交评测：{submitEvalBlock}</div>
               )}
@@ -1756,10 +2097,9 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
                   )}
                 </div>
               )}
-              {!selectedEffective && selectedRecipe.status !== 'published' && (selectedVersion?.status !== 'valid' || !selectedEngineOk) && (
+              {selectedVersion?.status !== 'valid' && selectedRecipe.status !== 'published' && (
                 <div className="m-msg err">
-                  {selectedVersion?.status !== 'valid' && `模型版本未通过校验（当前：${selectedVersion ? modelVersionStatusLabel(selectedVersion.status) : '不存在'}），不能提交评测/发布。`}
-                  {!selectedEngineOk && ' 机型与引擎不兼容，请改版重选兼容环境。'}
+                  模型版本未通过校验（当前：{selectedVersion ? modelVersionStatusLabel(selectedVersion.status) : '不存在'}），不能提交评测/发布。
                 </div>
               )}
               {runningLines.length > 0 && selectedRecipe.status !== 'disabled' && (
@@ -1778,8 +2118,30 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
                   { label: '来源', value: `${recipeSourceLabel(selectedRecipe)}${selectedRecipe.templateId ? `（模板 ${selectedRecipe.templateId}）` : ''}` },
                   { label: '模型 / 版本', value: recipeModelLabel(state, selectedRecipe) },
                   { label: '机型', value: `${selectedRecipe.chipLabel}（${selectedRecipe.vendor} / ${selectedRecipe.chipModel}）` },
-                  { label: '引擎及版本', value: `${selectedRecipe.engine} ${selectedRecipe.engineVersion}` },
-                  { label: '镜像引用', value: <span className="m-mono">{selectedRecipe.imageRef}</span> },
+                  { label: '推理框架及版本', value: `${selectedRecipe.engine} ${selectedRecipe.engineVersion}` },
+                  { label: '运行环境', value: `${selectedRecipe.runtime || '—'} ${selectedRecipe.runtimeVersion || ''}`.trim() },
+                  {
+                    label: '推理镜像（版本 + tag）',
+                    value: selectedRecipe.imageVersionId ? (
+                      <span data-testid="recipe-image-context">
+                        {selectedImage ? (
+                          <>
+                            <span className="m-mono">{selectedImage.id}</span> · {selectedImage.name} · 版本 {selectedImage.version} · tag <span className="m-mono">{selectedImage.tag}</span>
+                            {selectedImage.status !== 'enabled' && (
+                              <Tag tone="warn">镜像{selectedImage.status === 'disabled' ? '已停用' : selectedImage.status === 'draft' ? '草稿' : selectedImage.status === 'invalid' ? '校验失败' : '未启用'}</Tag>
+                            )}
+                            <div className="v3-small v3-text-2 m-mono">{selectedImage.repoUrl}</div>
+                          </>
+                        ) : (
+                          <span><span className="m-mono">{selectedRecipe.imageVersionId}</span>（镜像不存在）</span>
+                        )}
+                        {!selectedImageCheck.ok && <div className="v3-small" style={{ color: '#b42318' }}>{selectedImageCheck.reason}</div>}
+                      </span>
+                    ) : (
+                      <span className="v3-muted">未选择推理镜像（提交评测/发布前需选择已启用且匹配的镜像）</span>
+                    ),
+                  },
+                  { label: '镜像引用', value: <span className="m-mono">{selectedRecipe.imageRef || '—'}</span> },
                   { label: '拓扑', value: topologyLabel(selectedRecipe.topology) },
                   { label: '状态', value: <span className="m-row"><RecipeStatusTag status={selectedRecipe.status} />{selectedRecipe.baselineId && <span className="m-tag-muted">baselineId {selectedRecipe.baselineId}</span>}</span> },
                   { label: '说明', value: <span className="m-wrap">{selectedRecipe.description || '—'}</span> },
@@ -1791,8 +2153,8 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
                   <div className="v3-strong">预置模板适配说明</div>
                   <div className="v3-small v3-text-2" style={{ marginTop: 4 }}>{selectedTemplate.description}</div>
                   <div className="v3-small v3-text-2">
-                    适配要点：机型 {selectedRecipe.chipLabel} · 引擎 {selectedRecipe.engine} {selectedRecipe.engineVersion} · 镜像 <span className="m-mono">{selectedRecipe.imageRef}</span>；
-                    若切换机型或模型，需重选兼容引擎与镜像；复制生成的新配方需独立录入并发布 QA 基线。
+                    适配要点：机型 {selectedRecipe.chipLabel} · 推理框架 {selectedRecipe.engine} {selectedRecipe.engineVersion} · 运行环境 {selectedRecipe.runtime || '—'} {selectedRecipe.runtimeVersion || ''} · 推理镜像 {selectedRecipe.imageVersionId || '—'}（<span className="m-mono">{selectedRecipe.imageRef}</span>）；
+                    如需改推理框架或机型，请基于新镜像改版；复制生成的新配方需独立录入并发布 QA 基线。
                   </div>
                   {selectedTemplate.recommendedBaseline && (
                     <div className="v3-small v3-text-2">
@@ -1804,7 +2166,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
               {!selectedTemplate && selectedRecipe.source === 'preset' && (
                 <div className="m-subcard dim">
                   <div className="v3-strong">预置配方适配说明</div>
-                  <div className="v3-small v3-text-2">预置配方已按 {selectedRecipe.chipLabel} / {selectedRecipe.engine} {selectedRecipe.engineVersion} 适配并发布；如需修改机型、引擎或推理参数，请改版或复制为新配方后重新评测与录基线。</div>
+                  <div className="v3-small v3-text-2">预置配方已按 {selectedRecipe.chipLabel} / 推理框架 {selectedRecipe.engine} {selectedRecipe.engineVersion} / 运行环境 {selectedRecipe.runtime || '—'} {selectedRecipe.runtimeVersion || ''} 适配并发布；如需修改机型、推理镜像或推理参数，请改版或复制为新配方后重新评测与录基线。</div>
                 </div>
               )}
             </DrawerSection>
@@ -1900,7 +2262,7 @@ export default function RecipesPage({ navigate, notify, query }: PageProps) {
               )}
             </DrawerSection>
 
-            <DrawerSection title="版本" desc={`当前配方版本 v${selectedRecipe.version}；同模型同机型同引擎的配方版本如下。`}>
+            <DrawerSection title="版本" desc={`当前配方版本 v${selectedRecipe.version}；同模型同机型同推理框架的配方版本如下（旧版本保留原镜像/基线/在用产线）。`}>
               <div className="v3-table-wrap">
                 <table className="v3-table">
                   <thead>
