@@ -47,11 +47,13 @@ const PERIOD_ITEMS: Array<{ key: PeriodKind; label: string; testId: string }> = 
   { key: 'custom', label: '自定义', testId: 'period-custom' },
 ];
 
+type TrendTab = 'in' | 'out' | 'util' | 'volume';
+
 export default function OverviewPage() {
   const state = useV4Store();
   const [period, setPeriod] = useState<PeriodKind>('today');
-  const [trendMode, setTrendMode] = useState<'in' | 'out'>('in');
-  const [utilMode, setUtilMode] = useState<'in' | 'out'>('in');
+  const [trendTab, setTrendTab] = useState<TrendTab>('in');
+  const [utilDim, setUtilDim] = useState<'in' | 'out'>('in');
   const [customDraft, setCustomDraft] = useState(() => defaultCustomDates(state));
   const [customApplied, setCustomApplied] = useState<{ startIso: string; endIso: string } | null>(null);
   const [tasksOpen, setTasksOpen] = useState(false);
@@ -159,7 +161,7 @@ export default function OverviewPage() {
   const ch = summary.currentHour;
   const capFmt = formatCapacityPair(capacity.effective);
 
-  // 快照利用率：基于当前小时桶
+  // 快照利用率：严格取最近一个已实现小时桶
   const curUtilIn =
     capacity.effective.in > 0 && series.mode === 'hourly' && series.utilInPoints.length > 0
       ? [...series.utilInPoints].reverse().find((p) => p.value != null)?.value ?? null
@@ -169,33 +171,31 @@ export default function OverviewPage() {
       ? [...series.utilOutPoints].reverse().find((p) => p.value != null)?.value ?? null
       : null;
 
-  // 成本指标：今日显示当前小时速率口径（对齐 06 验收与 P27），历史周期显示区间累计
-  const costMain = isToday ? formatMoneyShort(ch.productionCost) : formatMoneyShort(summary.productionCost);
-  const costUnit = isToday ? '/ 时' : undefined;
+  // 成本与单位成本主值：严格与 Token 处理量同一 overviewSummary 周期；小时费率单独副展示
+  const costMain = formatMoneyShort(summary.productionCost);
   const costSub = isToday
-    ? `总租 ${formatMoneyShort(ch.totalCost)} · 累计 ${formatMoneyShort(summary.productionCost)}`
+    ? `总租 ${formatMoneyShort(summary.totalCost)} · 费率 ${formatMoneyShort(ch.productionCost)}/时`
     : `总租金 ${formatMoneyShort(summary.totalCost)}`;
 
-  const unitCostProd = isToday ? ch.productionUnitCost : summary.productionUnitCost;
-  const unitCostTotal = isToday ? ch.totalUnitCost : summary.totalUnitCost;
   const unitCostSub =
-    unitCostProd == null
-      ? isToday
-        ? '当前小时无处理量'
-        : '所选时段无处理量'
-      : `工厂综合 ${formatUnitCost(unitCostTotal)}`;
+    summary.productionUnitCost == null
+      ? summary.processed === 0
+        ? '所选周期无处理量'
+        : '—'
+      : `工厂综合 ${formatUnitCost(summary.totalUnitCost)}`;
 
-  const trendPoints = trendMode === 'in' ? series.inputPoints : series.outputPoints;
-  const trendUseWan = trendPoints.some((p) => (p.value ?? 0) >= 10_000 || (p.refValue ?? 0) >= 10_000);
+  const ioPoints = trendTab === 'out' ? series.outputPoints : series.inputPoints;
+  const trendUseWan = ioPoints.some((p) => (p.value ?? 0) >= 10_000 || (p.refValue ?? 0) >= 10_000);
   const trendUnit = trendUseWan ? '万 Token/s' : 'Token/s';
   const fmtCapTick = (v: number) => (trendUseWan ? String(+(v / 10_000).toFixed(1)) : formatInt(v));
   const fmtCapVal = (v: number) => (trendUseWan ? (v / 10_000).toFixed(2) : formatInt(v));
 
-  const utilPoints = utilMode === 'in' ? series.utilInPoints : series.utilOutPoints;
+  const utilPoints = utilDim === 'in' ? series.utilInPoints : series.utilOutPoints;
 
   const urgentCount = tasks.filter((t) => t.severity === 'high').length;
   const displayTasks = tasks.slice(0, 3);
   const riskLine = plRows.find((r) => r.status === '保供风险' || r.status === '需求缺口');
+  const latestRealizedLabel = plRows.find((r) => r.throughputInterval)?.throughputInterval || series.latestBucketInterval;
 
   const openLineDetail = (row: ProductLineOpRow) => {
     navigate(withQuery('/production/products', { line: row.id }));
@@ -227,8 +227,10 @@ export default function OverviewPage() {
     { key: 'maintenance', label: '维护', value: cardDist.maintenance, color: '#b3bdd0' },
   ];
 
+  const isGuaranteeGap = Boolean(riskLine && (riskLine.gap.in > 0 || riskLine.gap.out > 0));
+
   return (
-    <div className="v4-page" data-testid="overview-ops">
+    <div className="v4-page v4-ov-page" data-testid="overview-ops">
       {/* 顶行：标题 + 周期切换 + 待办 */}
       <div className="v4-ov-top">
         <div className="v4-ov-title-row">
@@ -285,7 +287,7 @@ export default function OverviewPage() {
         </div>
       ) : null}
 
-      {/* 6 核心指标卡（单一横排分隔面板，按 overview.png） */}
+      {/* 6 核心指标卡（成本与单位成本严格与处理量同周期，小时费率另标） */}
       <section className="v4-panel v4-ov-metrics" data-testid="overview-metrics">
         <button type="button" className="v4-ov-metric" data-testid="metric-cards" onClick={() => navigate('/compute/pool')}>
           <div className="v4-ov-metric-label">加速卡总数</div>
@@ -310,7 +312,8 @@ export default function OverviewPage() {
             <span>{capFmt.unit}</span>
           </div>
           <div className="v4-ov-metric-sub">
-            当前利用率 {curUtilIn == null ? '—' : `${Math.round(curUtilIn)}%`} / {curUtilOut == null ? '—' : `${Math.round(curUtilOut)}%`}
+            {series.mode === 'hourly' && latestRealizedLabel ? `${latestRealizedLabel} 利用率 ` : '当前利用率 '}
+            {curUtilIn == null ? '—' : `${Math.round(curUtilIn)}%`} / {curUtilOut == null ? '—' : `${Math.round(curUtilOut)}%`}
           </div>
         </button>
 
@@ -333,15 +336,11 @@ export default function OverviewPage() {
           data-testid="metric-cost"
           onClick={() => navigate(withQuery('/analytics/cost', analyticsQuery))}
         >
-          <div className="v4-ov-metric-label">
-            生产成本
-            {isToday ? <span className="v4-ov-metric-scope">当前小时</span> : null}
+          <div className="v4-ov-metric-label">生产成本</div>
+          <div className="v4-ov-metric-num">{costMain}</div>
+          <div className="v4-ov-metric-sub" title={isToday ? `当前小时费率：生产 ${formatMoneyShort(ch.productionCost)}/时 · 闲置 ${formatMoneyShort(ch.idleCost)}/时 · 总租 ${formatMoneyShort(ch.totalCost)}/时` : undefined}>
+            {costSub}
           </div>
-          <div className="v4-ov-metric-num">
-            {costMain}
-            {costUnit ? <span>{costUnit}</span> : null}
-          </div>
-          <div className="v4-ov-metric-sub">{costSub}</div>
         </button>
 
         <button
@@ -350,13 +349,10 @@ export default function OverviewPage() {
           data-testid="metric-unit-cost"
           onClick={() => navigate(withQuery('/analytics/cost', analyticsQuery))}
         >
-          <div className="v4-ov-metric-label">
-            单位成本
-            {isToday ? <span className="v4-ov-metric-scope">当前小时</span> : null}
-          </div>
+          <div className="v4-ov-metric-label">单位成本</div>
           <div className="v4-ov-metric-num">
-            {formatUnitCost(unitCostProd)}
-            {unitCostProd != null ? <span>/ 百万 Token</span> : null}
+            {formatUnitCost(summary.productionUnitCost)}
+            {summary.productionUnitCost != null ? <span>/ 百万 Token</span> : null}
           </div>
           <div className="v4-ov-metric-sub">{unitCostSub}</div>
         </button>
@@ -378,7 +374,7 @@ export default function OverviewPage() {
         </button>
       </section>
 
-      {/* 主视觉行：生产趋势（输入/输出独立切换） + 算力资源环形图与机型分布 */}
+      {/* 首屏主行：生产趋势（输入/输出/利用率/处理量 内聚切换） + 算力资源环形图与机型分布 */}
       <div className="v4-ov-hero-grid">
         <section className="v4-panel v4-ov-card-pad" data-testid="overview-trend-panel">
           <div className="v4-ov-card-head">
@@ -388,37 +384,128 @@ export default function OverviewPage() {
               items={[
                 { key: 'in', label: '输入', testId: 'trend-tab-in' },
                 { key: 'out', label: '输出', testId: 'trend-tab-out' },
+                { key: 'util', label: '利用率', testId: 'trend-tab-util' },
+                { key: 'volume', label: '处理量', testId: 'trend-tab-volume' },
               ]}
-              value={trendMode}
-              onChange={(k) => setTrendMode(k as 'in' | 'out')}
+              value={trendTab}
+              onChange={(k) => setTrendTab(k as TrendTab)}
             />
           </div>
-          <div className="v4-ov-legend">
-            <span>
-              <i />
-              实际吞吐
-            </span>
-            <span>
-              <i className="is-dash" />
-              有效产能
-            </span>
-            <span>
-              <i className="is-miss" />
-              缺测时段
-            </span>
-            <small style={{ marginLeft: 'auto' }}>{trendUnit}</small>
-          </div>
-          <TrendChart
-            points={trendPoints}
-            height={208}
-            unit={trendUnit}
-            primaryLabel={trendMode === 'in' ? '实际输入吞吐' : '实际输出吞吐'}
-            refLabel={trendMode === 'in' ? '有效输入产能' : '有效输出产能'}
-            formatTick={fmtCapTick}
-            formatValue={fmtCapVal}
-            testId="overview-trend-chart"
-          />
-          <div className="v4-muted" style={{ fontSize: 11, marginTop: 4 }}>
+
+          {trendTab === 'in' || trendTab === 'out' ? (
+            <>
+              <div className="v4-ov-legend">
+                <span>
+                  <i />
+                  实际吞吐
+                </span>
+                <span>
+                  <i className="is-dash" />
+                  有效产能
+                </span>
+                {series.coveredCount < series.totalCount ? (
+                  <span>
+                    <i className="is-miss" />
+                    缺测时段
+                  </span>
+                ) : null}
+                <small style={{ marginLeft: 'auto' }}>{trendUnit}</small>
+              </div>
+              {series.totalCount === 0 ? (
+                <StateNotice kind="missing" compact title="尚无已结束小时桶" description={series.coverageNote} />
+              ) : (
+                <TrendChart
+                  points={ioPoints}
+                  height={186}
+                  unit={trendUnit}
+                  primaryLabel={trendTab === 'in' ? '实际输入吞吐' : '实际输出吞吐'}
+                  refLabel={trendTab === 'in' ? '有效输入产能' : '有效输出产能'}
+                  formatTick={fmtCapTick}
+                  formatValue={fmtCapVal}
+                  testId="overview-trend-chart"
+                />
+              )}
+            </>
+          ) : trendTab === 'util' ? (
+            <>
+              <div className="v4-ov-legend">
+                <span>
+                  <i style={{ borderColor: '#1ab59a' }} />
+                  {utilDim === 'in' ? '输入利用率' : '输出利用率'}
+                </span>
+                <span>
+                  <i className="is-dash" />
+                  满载线 (100%)
+                </span>
+                <div className="v4-ov-mini-switch">
+                  <button
+                    type="button"
+                    data-testid="util-dim-in"
+                    className={utilDim === 'in' ? 'is-active' : ''}
+                    onClick={() => setUtilDim('in')}
+                  >
+                    输入
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="util-dim-out"
+                    className={utilDim === 'out' ? 'is-active' : ''}
+                    onClick={() => setUtilDim('out')}
+                  >
+                    输出
+                  </button>
+                </div>
+                <small style={{ marginLeft: 'auto' }}>%</small>
+              </div>
+              {series.totalCount === 0 ? (
+                <StateNotice kind="missing" compact title="尚无已结束小时桶" description={series.coverageNote} />
+              ) : (
+                <TrendChart
+                  points={utilPoints}
+                  height={186}
+                  unit="%"
+                  primaryLabel={utilDim === 'in' ? '输入利用率' : '输出利用率'}
+                  refLabel="满载线"
+                  strokeColor="#1ab59a"
+                  yMaxOverride={100}
+                  formatTick={(v) => `${Math.round(v)}`}
+                  formatValue={(v) => v.toFixed(1)}
+                  testId="overview-trend-chart"
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <div className="v4-ov-legend">
+                <span>
+                  <i className="is-bar" />
+                  Token 处理量
+                </span>
+                <span>
+                  <i className="is-bar-soft" />
+                  缓存命中输入
+                </span>
+                <small style={{ marginLeft: 'auto' }}>
+                  累计 {formatTokens(series.totalProcessed)} · 命中率 {series.hitRate == null ? '—' : formatPercent(series.hitRate, 1)}
+                </small>
+              </div>
+              {series.totalCount === 0 ? (
+                <StateNotice kind="missing" compact title="尚无已结束小时桶" description={series.coverageNote} />
+              ) : (
+                <BarTrendChart
+                  points={series.volumePoints}
+                  height={186}
+                  primaryLabel="Token 处理量"
+                  secondaryLabel="缓存命中输入"
+                  unit="Token"
+                  formatValue={(v) => formatTokens(v)}
+                  testId="overview-trend-chart"
+                />
+              )}
+            </>
+          )}
+
+          <div className="v4-muted" style={{ fontSize: 11, marginTop: 2 }} data-testid="overview-coverage-note">
             {series.coverageNote}
           </div>
         </section>
@@ -432,6 +519,7 @@ export default function OverviewPage() {
           </div>
           <DonutChart
             segments={donutSegments}
+            size={116}
             centerValue={cardDist.deployRate == null ? '—' : `${Math.round(cardDist.deployRate)}%`}
             centerLabel="资源部署率"
             onSegmentClick={(key) => navigate(withQuery('/compute/pool', { status: key }))}
@@ -454,9 +542,7 @@ export default function OverviewPage() {
                   <ProgressBar value={m.computeUtil} color={m.color} label={`${m.label} 计算利用率`} />
                 </div>
                 <div className="v4-ov-gpu-meta">
-                  {m.nodes} 台 {m.cards} 卡 · 部署 {m.deployRate == null ? '—' : `${Math.round(m.deployRate)}%`}
-                  <br />
-                  闲置 {m.idleCards} 卡 · 故障 {m.faultCards} 卡
+                  {m.nodes} 台 {m.cards} 卡 · 闲置 {m.idleCards} · 故障 {m.faultCards}
                 </div>
               </button>
             ))}
@@ -464,83 +550,13 @@ export default function OverviewPage() {
         </section>
       </div>
 
-      {/* 分图展示：产能利用率 & 累计处理量（02-pages.md） */}
-      <div className="v4-ov-sub-grid">
-        <section className="v4-panel v4-ov-card-pad" data-testid="overview-util-panel">
-          <div className="v4-ov-card-head">
-            <h2>产能利用率</h2>
-            <Tabs
-              variant="segmented"
-              items={[
-                { key: 'in', label: '输入', testId: 'util-tab-in' },
-                { key: 'out', label: '输出', testId: 'util-tab-out' },
-              ]}
-              value={utilMode}
-              onChange={(k) => setUtilMode(k as 'in' | 'out')}
-            />
-          </div>
-          <div className="v4-ov-legend">
-            <span>
-              <i style={{ borderColor: '#1ab59a' }} />
-              {utilMode === 'in' ? '输入利用率' : '输出利用率'}
-            </span>
-            <span>
-              <i className="is-dash" />
-              满载线 (100%)
-            </span>
-            <small style={{ marginLeft: 'auto' }}>%</small>
-          </div>
-          <TrendChart
-            points={utilPoints}
-            height={162}
-            unit="%"
-            primaryLabel={utilMode === 'in' ? '输入利用率' : '输出利用率'}
-            refLabel="满载线"
-            strokeColor="#1ab59a"
-            yMaxOverride={100}
-            formatTick={(v) => `${Math.round(v)}`}
-            formatValue={(v) => v.toFixed(1)}
-            testId="overview-util-chart"
-          />
-        </section>
-
-        <section className="v4-panel v4-ov-card-pad" data-testid="overview-volume-panel">
-          <div className="v4-ov-card-head">
-            <h2>处理量分布</h2>
-            <small className="v4-muted">
-              累计 {formatTokens(series.totalProcessed)} · 命中率 {series.hitRate == null ? '—' : formatPercent(series.hitRate, 1)}
-            </small>
-          </div>
-          <div className="v4-ov-legend">
-            <span>
-              <i className="is-bar" />
-              Token 处理量（含输入与输出）
-            </span>
-            <span>
-              <i className="is-bar-soft" />
-              其中缓存命中
-            </span>
-            <small style={{ marginLeft: 'auto' }}>Token</small>
-          </div>
-          <BarTrendChart
-            points={series.volumePoints}
-            height={162}
-            primaryLabel="Token 处理量"
-            secondaryLabel="缓存命中输入"
-            unit="Token"
-            formatValue={(v) => formatTokens(v)}
-            testId="overview-volume-chart"
-          />
-        </section>
-      </div>
-
-      {/* 产品线运营表 */}
+      {/* 产品线运营表（紧随趋势，1440×900 首屏可见） */}
       <section className="v4-panel" data-testid="overview-product-lines">
         <div className="v4-ov-table-head">
           <div className="v4-ov-table-title">
             <h2>产品线运营</h2>
             <small className="v4-hide-sm">
-              输入 / 输出 · Token/s · 快照 {fmtMonthDayTime(state.clock)}
+              输入 / 输出 · Token/s{latestRealizedLabel ? ` · 吞吐取最近已实现桶 ${latestRealizedLabel}` : ''}
             </small>
           </div>
           <button type="button" className="v4-link-btn" onClick={() => navigate('/production/products')}>
@@ -578,9 +594,9 @@ export default function OverviewPage() {
                       <span className="v4-ov-line-sub">{row.precision}</span>
                     </td>
                     <td className="num">{formatVec(row.effective, false)}</td>
-                    <td className="num">
+                    <td className="num" title={row.throughputInterval ? `已实现小时桶：${row.throughputInterval}` : '暂无已实现小时桶'}>
                       {row.hasMissingThroughput ? (
-                        <span className="v4-muted" title="当前小时暂无用量桶采样">—</span>
+                        <span className="v4-muted">—</span>
                       ) : (
                         formatVec(row.throughput, false)
                       )}
@@ -601,7 +617,18 @@ export default function OverviewPage() {
                     </td>
                     <td className="num">{row.processedTokens == null ? '—' : formatTokens(row.processedTokens)}</td>
                     <td className="num">
-                      {row.prodCost == null ? '—' : `${formatMoneyShort(row.prodCost)}${row.costUnitLabel}`}
+                      {row.prodCost == null ? (
+                        '—'
+                      ) : (
+                        <span>
+                          {formatMoneyShort(row.prodCost)}
+                          {row.hourlyProdRate != null ? (
+                            <small className="v4-ov-rate-sub" title="当前小时生产费率（独立于周期累计）">
+                              费率 ¥{Math.round(row.hourlyProdRate)}/时
+                            </small>
+                          ) : null}
+                        </span>
+                      )}
                     </td>
                     <td className="num">{row.successRate == null ? '—' : `${(row.successRate * 100).toFixed(2)}%`}</td>
                     <td style={{ textAlign: 'right' }}>
@@ -630,10 +657,21 @@ export default function OverviewPage() {
           <div className="v4-ov-ledger-note" data-testid="overview-risk-banner">
             <span>
               <strong>{riskLine.name}</strong>：
-              {riskLine.gap.in > 0 || riskLine.gap.out > 0
-                ? `已保障 ${formatVec(riskLine.guaranteed)}，当前有效 ${formatVec(riskLine.effective)}，保障缺口 ${formatVec(riskLine.gap)}`
-                : `待满足需求缺口 ${formatVec(riskLine.demandGap)}（当前剩余 ${formatVec(riskLine.remaining)}）`}
-              {riskLine.affectedCustomers.length > 0 ? ` · 涉及客户：${riskLine.affectedCustomers.join('、')}` : ''}
+              {isGuaranteeGap ? (
+                <>
+                  已保障 {formatVec(riskLine.guaranteed)}，当前有效 {formatVec(riskLine.effective)}，保障缺口 {formatVec(riskLine.gap)}
+                  {riskLine.guaranteedCustomers.length > 0
+                    ? ` · 已保障客户（${riskLine.guaranteedCustomers.length}）：${riskLine.guaranteedCustomers.join('、')}`
+                    : ''}
+                </>
+              ) : (
+                <>
+                  待满足需求缺口 {formatVec(riskLine.demandGap)}（当前剩余 {formatVec(riskLine.remaining)}）
+                  {riskLine.unmetDemandCustomers.length > 0
+                    ? ` · 未满足需求客户（${riskLine.unmetDemandCustomers.length}）：${riskLine.unmetDemandCustomers.join('、')}`
+                    : ''}
+                </>
+              )}
             </span>
             <button type="button" className="v4-link-btn" onClick={() => openLineLedger(riskLine)} data-testid="risk-ledger-link">
               查看台账时间窗 <NavIcon name="right" size={13} />
@@ -652,7 +690,7 @@ export default function OverviewPage() {
         </div>
 
         {displayTasks.length === 0 ? (
-          <div style={{ padding: '0 21px 18px' }}>
+          <div style={{ padding: '0 21px 16px' }}>
             <StateNotice kind="empty" compact title="当前无异常或待办" description="保障额度充足，所有在线节点与生产线健康运行。" />
           </div>
         ) : (
@@ -669,7 +707,7 @@ export default function OverviewPage() {
                 <span className="v4-ov-task-text" title={t.detail}>
                   {t.title}
                 </span>
-                {t.affectedCount > 0 ? <span className="v4-ov-task-meta">{t.affectedCount} 客户</span> : null}
+                {t.affectedCount > 0 ? <span className="v4-ov-task-meta" title={t.affectedLabel}>{t.affectedCount} 客户</span> : null}
                 <NavIcon name="right" size={14} />
               </button>
             ))}
@@ -689,7 +727,11 @@ export default function OverviewPage() {
                 <div className="v4-risk-main">
                   <div className="v4-risk-title">
                     {t.title}
-                    {t.affectedCount > 0 ? <span className="v4-muted" style={{ fontWeight: 400, marginLeft: 8 }}>影响 {t.affectedCount} 个客户</span> : null}
+                    {t.affectedCount > 0 ? (
+                      <span className="v4-muted" style={{ fontWeight: 400, marginLeft: 8 }}>
+                        {t.affectedLabel} {t.affectedCount} 个
+                      </span>
+                    ) : null}
                   </div>
                   <div className="v4-risk-detail">{t.detail}</div>
                 </div>
