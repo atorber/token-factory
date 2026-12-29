@@ -27,7 +27,7 @@ export function formatMoneyShort(n: number | null | undefined): string {
 /** 单位成本：元/百万 Token；零处理量为空显示“—”。 */
 export function formatUnitCost(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return '—';
-  return `¥${n.toFixed(2)}`;
+  return `¥${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function formatPercent(ratio: number | null | undefined, digits = 1): string {

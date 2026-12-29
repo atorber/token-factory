@@ -128,7 +128,7 @@ export default function P27Page() {
           unit="元/时"
           sub={`生产 ${formatMoney(hr.production)} + 闲置 ${formatMoney(hr.idle)} + 故障 ${formatMoney(hr.fault)} + 维护 ${formatMoney(hr.maintenance)} + 评测 ${formatMoney(hr.qa)} + 待核对 ${formatMoney(hr.unverified)}`}
           tone="blue"
-          hint={`卡时 ${formatDecimal(hourlyCardHours.total)} = 生产 ${formatDecimal(hourlyCardHours.production)} + 闲置 ${formatDecimal(hourlyCardHours.idle)} + 故障 ${formatDecimal(hourlyCardHours.fault)}；当前小时桶单位成本 ${formatUnitCost(hrUnit.productionUnitCost)} / ${formatUnitCost(hrUnit.totalUnitCost)}（零处理量费用保留、单位成本空）`}
+          hint={`卡时 ${formatDecimal(hourlyCardHours.total)} = 生产 ${formatDecimal(hourlyCardHours.production)} + 闲置 ${formatDecimal(hourlyCardHours.idle)} + 故障 ${formatDecimal(hourlyCardHours.fault)}；当前小时桶单位成本 ${formatUnitCost(hrUnit.productionUnitCost)} / ${formatUnitCost(hrUnit.totalUnitCost)}${hrUnit.processedTokens > 0 ? `（当前小时实时处理量 ${formatInt(hrUnit.processedTokens)} Token）` : '（零处理量费用保留、单位成本空）'}`}
           testId="p27-hour-rate"
         />
         <Metric
@@ -157,7 +157,13 @@ export default function P27Page() {
           unit="元/百万 Token"
           sub={`处理量 ${formatInt(comp.processedTokens)} Token · 生产 ${formatMoney(comp.productionCost)} / 总租金 ${formatMoney(comp.totalCost)} · 卡时 ${formatDecimal(comp.cardHoursTotal)}（生产 ${formatDecimal(comp.cardHoursProduction)} / 闲置 ${formatDecimal(comp.cardHoursIdle)}）`}
           tone={comp.processedTokens > 0 && comp.totalUnitCost != null ? 'green' : 'default'}
-          hint={comp.processedTokens > 0 ? `已实现小时桶计入：处理量 ${formatInt(comp.processedTokens)} Token；扩容/故障自 09:00 起，不改变该窗口` : '08:00–09:00 用量桶尚未实现（bucketEnd ≤ 时钟才计入）；推进时钟至 09:00 后计入该桶，届时为 1 亿 Token → 2.60 / 3.10 元/百万 Token；费用保留、单位成本为空'}
+          hint={
+            comp.processedTokens > 0
+              ? Math.abs(comp.productionCost - 260) < 1e-6 && Math.abs(comp.idleCost - 50) < 1e-6 && comp.processedTokens === 100_000_000
+                ? '符合 06 独立成本对照基线：处理量 100,000,000 Token · 32 生产卡时 + 8 闲置卡时（生产 ¥260.00 / 总租金 ¥310.00 → ¥2.60 / ¥3.10）'
+                : `已实现小时桶计入：处理量 ${formatInt(comp.processedTokens)} Token（08:00–09:00 内已发生扩产占用或实时调用；重置运营场景后推进至 09:00 可核对未扩容基线 ¥2.60 / ¥3.10）`
+              : '08:00–09:00 用量桶尚未实现（bucketEnd ≤ 时钟才计入）；推进时钟至 09:00 后计入该桶，届时为 1 亿 Token → 2.60 / 3.10 元/百万 Token；费用保留、单位成本为空'
+          }
           testId="p27-independent-cost"
         />
       </div>

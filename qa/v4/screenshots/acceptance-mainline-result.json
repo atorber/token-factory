@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-29T14:44:59.286Z",
+  "capturedAt": "2026-12-29T14:57:07.993Z",
   "base": "http://127.0.0.1:18390",
   "passed": 57,
   "failed": 0,
@@ -131,9 +131,9 @@
       "detail": ""
     },
     {
-      "name": "A4 P27 故障期：生产 160 + 故障 150 = 310",
+      "name": "A4 P27 故障期：生产 160 + 故障 150 = 310；09:00 调用不串入 08–09 且当前小时提示准确",
       "ok": true,
-      "detail": "{\"prod\":160,\"fault\":150,\"idle\":0,\"total\":310,\"hasText\":true}"
+      "detail": "{\"prod\":160,\"fault\":150,\"idle\":0,\"total\":310,\"compProcessed\":100000000,\"hasText\":true,\"hrOk\":true}"
     },
     {
       "name": "A5 恢复复验（10:00）：E=220k/44k、缺口 0、剩余 20k/4k，告警自动已恢复",

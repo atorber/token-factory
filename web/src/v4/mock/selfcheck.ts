@@ -584,9 +584,24 @@ export function runSelfCheck(): SelfCheckResult {
       assert(today9.processed === 900_001_200 && today9.requests === 54_001, `09:00 今日 ${today9.processed}/${today9.requests} ≠ 900,001,200/54,001`);
       const slots9 = hourlyBucketsInRange(s9, T0000, T0900);
       assert(slots9.length === 9 && slots9[8].processed === 100_001_200 && slots9[8].requests === 6001, `09:00 第 9 槽 ${slots9.length}/${slots9[8]?.processed}/${slots9[8]?.requests}`);
-      const callAudit = [...s9.auditLogs].reverse().find((l) => l.action === '模拟调用');
+      // 在 09:00 再发起一笔 live 模拟调用：不得越界串入已关闭的 08:00–09:00 窗口
+      schedulingActions.call('C02', 'PL01');
+      const s9After = getState();
+      assert(
+        usageInWindow(s9After, T0800, T0900).processed === 100_001_200,
+        `09:00 live 调用越界串入 08–09：${usageInWindow(s9After, T0800, T0900).processed}`,
+      );
+      assert(
+        usageInWindow(s9After, T0900, T1000).processed === 1200,
+        `09:00 live 调用应归入 09–10：${usageInWindow(s9After, T0900, T1000).processed}`,
+      );
+      assert(
+        overviewSummary(s9After, 'today').processed === 900_002_400,
+        `09:00 今日累计应含两笔 live：${overviewSummary(s9After, 'today').processed}`,
+      );
+      const callAudit = [...s9After.auditLogs].reverse().find((l) => l.action === '模拟调用');
       assert(callAudit && callAudit.actorId === 'U02' && callAudit.actorName === '李操作' && callAudit.result === '成功', `审计 ${callAudit?.actorId}/${callAudit?.actorName}/${callAudit?.result}`);
-      return 'live：08:00 今日 800,001,200/48,001、08–09 仅 1,200、趋势仍 8 槽；推进 09:00 后 08–09=100,001,200/6,001、今日 900,001,200/54,001';
+      return 'live：08:00 今日 800,001,200/48,001、08–09 仅 1,200、趋势仍 8 槽；09:00 后 08–09=100,001,200/6,001，再调用不串入 08–09 且今日 900,002,400';
     });
 
     check('权限：查看者不可写、不可见操作日志；操作员仅见本人日志；管理员管理用户', () => {

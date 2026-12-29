@@ -216,11 +216,11 @@ export function buildOverviewSeries(state: V4State, range: OverviewRange): Overv
     const interval = dateStr === todayDateStr ? `${dateStr}（今日已实现小时）` : dateStr;
 
     if (dateStr === todayDateStr) {
-      // 今日只累计已实现小时桶（bucketEnd <= clock）
+      // 今日累计已实现小时桶（非 live 要求 bucketEnd <= clock；live 增量 bs <= clock 即时计入）
       const todayBuckets = state.usage.filter((u) => {
         const bs = parseTime(u.bucketStart);
-        const be = bucketEndMs(u);
-        return bs >= todayStart && bs < todayStart + DAY_MS && be <= clockMs;
+        if (!(bs >= todayStart && bs < todayStart + DAY_MS)) return false;
+        return u.live === true ? bs <= clockMs : bucketEndMs(u) <= clockMs;
       });
       if (todayBuckets.length === 0) {
         const reason = '缺测：今日尚无已实现小时桶记录';
@@ -535,7 +535,9 @@ export function buildProductLineRows(state: V4State, range: OverviewRange): Prod
     } else if (isToday) {
       const plBuckets = state.usage.filter((u) => {
         if (u.productLineId !== pl.id) return false;
-        return parseTime(u.bucketStart) >= dayStart && bucketEndMs(u) <= clockMs;
+        const bs = parseTime(u.bucketStart);
+        if (bs < dayStart) return false;
+        return u.live === true ? bs <= clockMs : bucketEndMs(u) <= clockMs;
       });
       if (plBuckets.length > 0) {
         processedTokens = plBuckets.reduce((s, u) => s + (u.input || 0) + (u.output || 0), 0);

@@ -1658,7 +1658,7 @@ export function resolveAnalyticsWindow(state: V4State, kind: AnalyticsRangeKind 
       startIso: toBeijingIso(w.startMs),
       endIso: toBeijingIso(w.endMs),
       seconds: Math.max(0, (w.endMs - w.startMs) / 1000),
-      includeCurrentHour: w.endMs >= clockMs,
+      includeCurrentHour: !custom?.endIso || w.endMs > clockMs,
     };
   }
   return {
@@ -1683,11 +1683,11 @@ export function usageRecordsInWindow(state: V4State, startIso: string, endIso: s
     if (!u.bucketStart) return false;
     const bs = parseTime(u.bucketStart);
     if (bs < start) return false;
-    // 与 shared core 的 live 口径对齐：live 增量桶（模拟调用）立即可计入，右端可等于 end；
-    // 非 live 种子整小时桶仅在 bucketEnd <= 时钟时计入（08:00 不提前计入 08–09）。
+    // 与 shared core 的 live 口径对齐：live 增量桶（模拟调用）在 bs <= clock 时立即可计入，
+    // 仅当 includeCurrentHour=true 时允许右端等于 end；非 live 种子整小时桶仅在 bucketEnd <= 时钟时计入（08:00 不提前计入 08–09）。
     const live = u.live === true;
-    if (!(bs < end || (live && bs <= end))) return false;
-    if (live) return true;
+    if (!(bs < end || (live && includeCurrentHour && bs <= end))) return false;
+    if (live) return bs <= clockMs;
     if (!u.bucketEnd) return false;
     const be = parseTime(u.bucketEnd);
     if (be > clockMs) return false;

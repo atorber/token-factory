@@ -626,35 +626,41 @@ export function isUsageBucketRealized(state: V4State, u: UsageRecord): boolean {
 }
 
 /**
- * 窗口成员判定（左闭右开为主，live 记录在右端放宽）：
+ * 窗口成员判定（左闭右开为主，live 记录在累计窗口右端可放宽）：
  * - start <= bucketStart；
  * - 非 live：bucketStart < end 且 bucketEnd <= clock；
- * - live：bucketStart < end 或 bucketStart <= end（允许落在周期右端整点，如 08:00 今日窗口 [00:00,08:00]），且立即可计入。
+ * - live：bucketStart <= clock；且 bucketStart < end，或当 includeCurrentHour=true 时允许 bucketStart <= end
+ *   （例如 08:00 今日累计窗口 [00:00,08:00] 计入 bucketStart=08:00 的 live 增量；而 09:00 的已关闭窗口 [08:00,09:00)
+ *   传 includeCurrentHour=false，避免 09:00 的 live 调用越界串入）。
  */
-function includeUsageRecordInWindow(u: UsageRecord, startMs: number, endMs: number, clockMs: number): boolean {
+function includeUsageRecordInWindow(
+  u: UsageRecord,
+  startMs: number,
+  endMs: number,
+  clockMs: number,
+  includeCurrentHour: boolean,
+): boolean {
   if (!u.bucketStart) return false;
   const bs = parseTime(u.bucketStart);
   if (bs < startMs) return false;
   const live = u.live === true;
-  if (!(bs < endMs || (live && bs <= endMs))) return false;
-  if (live) return true;
+  if (!(bs < endMs || (live && includeCurrentHour && bs <= endMs))) return false;
+  if (live) return bs <= clockMs;
   if (!u.bucketEnd) return false;
   return parseTime(u.bucketEnd) <= clockMs;
 }
 
 /**
  * 时间窗内已实现业务用量：非 live 桶要求 bucketEnd <= state.clock 且 bucketStart ∈ [start, end)；
- * live 桶立即可见（bucketStart ∈ [start, end]，右端可等于 end）。
- * includeCurrentHour 参数保留签名兼容但已废弃（不再提前纳入当前小时未实现桶）。
+ * live 桶立即可见（bs <= clock）；includeCurrentHour 控制是否允许 live 桶落在窗口右端整点（bs === end）。
  */
 export function usageInWindow(state: V4State, startIso: string, endIso: string, includeCurrentHour = false): UsageAggregate {
-  void includeCurrentHour;
   const start = parseTime(startIso);
   const end = parseTime(endIso);
   const clockMs = parseTime(state.clock);
   const agg = emptyUsageAggregate();
   state.usage.forEach((u) => {
-    if (!includeUsageRecordInWindow(u, start, end, clockMs)) return;
+    if (!includeUsageRecordInWindow(u, start, end, clockMs, includeCurrentHour)) return;
     addUsageAggregate(agg, u);
   });
   return agg;
@@ -766,8 +772,12 @@ function addDailyToAgg(agg: UsageAggregate, d: DailyHistoryStat): void {
   agg.missInput += Math.max(d.input - d.hit, 0);
 }
 
-export function requestStatsInWindow(state: V4State, startIso: string, endIso: string): RequestStats {
-  const agg = aggregateUsageAndHistory(state, startIso, endIso, false);
+export function requestStatsInWindow(state: V4State, startIso: string, endIso: string, includeCurrentHour?: boolean): RequestStats {
+  const startMs = parseTime(startIso);
+  const endMs = parseTime(endIso);
+  const clockMs = parseTime(state.clock);
+  const inc = includeCurrentHour ?? (endMs === clockMs && startMs <= dayStartMs(clockMs));
+  const agg = aggregateUsageAndHistory(state, startIso, endIso, inc);
   const denom = agg.success + agg.failed;
   return {
     requests: agg.requests,
@@ -784,18 +794,17 @@ export function requestStatsInWindow(state: V4State, startIso: string, endIso: s
 
 /**
  * 合并过去日历史（history.daily 整日）与今日已实现用量桶的聚合（供总览/分析）。
- * 非 live 桶仅在 bucketEnd <= state.clock 时计入；live 增量桶立即可计入（右端可等于 end）。
- * includeCurrentHour 参数保留签名兼容但已废弃。
+ * 非 live 桶仅在 bucketEnd <= state.clock 时计入；live 增量桶立即可计入（bs <= clock）；
+ * includeCurrentHour 控制是否允许 live 桶落在窗口右端整点（bs === end）。
  */
 export function aggregateUsageAndHistory(state: V4State, startIso: string, endIso: string, includeCurrentHour = false): UsageAggregate {
-  void includeCurrentHour;
   const start = parseTime(startIso);
   const end = parseTime(endIso);
   const todayStart = dayStartMs(state.clock);
   const clockMs = parseTime(state.clock);
   const agg = emptyUsageAggregate();
   state.usage.forEach((u) => {
-    if (!includeUsageRecordInWindow(u, start, end, clockMs)) return;
+    if (!includeUsageRecordInWindow(u, start, end, clockMs, includeCurrentHour)) return;
     addUsageAggregate(agg, u);
   });
   state.history.daily.forEach((d) => {
@@ -876,8 +885,15 @@ export function overviewSummary(state: V4State, kind: OverviewRange['kind'] = 't
   const range = resolveRange(state, kind, custom);
   const startMs = parseTime(range.startIso);
   const endMs = parseTime(range.endIso);
-  // 周期累计：仅聚合已实现小时桶（bucketEnd <= clock）；与 currentHour 费率快照分开。
-  const agg = aggregateUsageAndHistory(state, range.startIso, range.endIso, false);
+  // 周期累计：非 live 仅聚合已实现小时桶（bucketEnd <= clock）；累计至当前时刻的周期含 bs === clock 的 live 增量，
+  // 显式已关闭自定义子窗口不吸收右端整点的 live 增量；与 currentHour 费率快照分开。
+  const clockMs = parseTime(state.clock);
+  const includeNow =
+    range.kind === 'today' ||
+    range.kind === 'last7' ||
+    range.kind === 'last30' ||
+    (range.kind === 'custom' && endMs > clockMs);
+  const agg = aggregateUsageAndHistory(state, range.startIso, range.endIso, includeNow);
   const cost = aggCostForRange(state, startMs, endMs);
   const cap = plantCapacityAt(state, state.clock);
 

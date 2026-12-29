@@ -345,10 +345,22 @@ try {
   const p27fault = await ev(`(() => {
     const s = window.__v4.getState();
     const rate = window.__v4.selectors.costRateAt(s, s.clock);
+    const ca = window.__v4.selectors.costAnalytics(s, 'day');
     const t = document.querySelector('[data-testid="page-P27"]')?.innerText || '';
-    return { prod: rate.production, fault: rate.fault, idle: rate.idle, total: rate.total, hasText: t.includes('¥160.00') && t.includes('¥150.00') && t.includes('¥310.00') };
+    const hrText = document.querySelector('[data-testid="p27-hour-rate"]')?.innerText || '';
+    return {
+      prod: rate.production,
+      fault: rate.fault,
+      idle: rate.idle,
+      total: rate.total,
+      compProcessed: ca.comparisonWindow.summary.processedTokens,
+      hasText: t.includes('¥160.00') && t.includes('¥150.00') && t.includes('¥310.00'),
+      hrOk: hrText.includes('当前小时实时处理量 1,200 Token') && hrText.includes('¥133,333.33') && !hrText.includes('零处理量费用保留'),
+    };
   })()`);
-  pass('A4 P27 故障期：生产 160 + 故障 150 = 310', near(p27fault.prod, 160) && near(p27fault.fault, 150) && near(p27fault.idle, 0) && near(p27fault.total, 310) && p27fault.hasText, JSON.stringify(p27fault));
+  pass('A4 P27 故障期：生产 160 + 故障 150 = 310；09:00 调用不串入 08–09 且当前小时提示准确',
+    near(p27fault.prod, 160) && near(p27fault.fault, 150) && near(p27fault.idle, 0) && near(p27fault.total, 310) && p27fault.hasText && p27fault.compProcessed === 100000000 && p27fault.hrOk,
+    JSON.stringify(p27fault));
   await shot('P27-cost-fault.png');
 
   // A5. 推进 10:00 → 恢复复验 → 告警自动恢复 → 空原因关闭被阻 → 填原因关闭成功
